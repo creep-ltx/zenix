@@ -2371,7 +2371,7 @@ $(BUILD)/zlibs/icon.library: user/zine/libs/icon.c display/zfiles/amicon.c displ
 	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/icon-s.o $(BUILD)/zlibs/icon-c.o $(BUILD)/zlibs/icon-a.o $(BUILD)/zlibs/icon-t.o $(BUILD)/zlibs/icon-lc.o -o $(BUILD)/zlibs/icon.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/icon.o $@
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(GUESTLIBS:%=$(BUILD)/zlibs/%.library)
-GUESTTESTS := gcgx gsock ghello gwin gblit ggels gpoke gpeek gfpu gmiss gneed gfall gdet ggad ggfx gcalls gasl gboopsi gfakemui gmui38 gcon gcdev gscreen gdbuf gsmore gplay gaud gexe gopen gold13
+GUESTTESTS := gcgx gsock ghello gwin gblit ggels gpoke gpeek gfpu gmiss glof gneed gfall gdet ggad ggfx gcalls gasl gboopsi gfakemui gmui38 gcon gcdev gscreen gdbuf gsmore gplay gaud gexe gopen gold13
 $(BUILD)/zinetests/gold13: tools/tests/zine/ztlib.S
 # ggad (13.8) in C: its sections joined into one (ggad.ld), then the same hunk writer
 $(BUILD)/zinetests/ggad: tools/tests/zine/ggad.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)

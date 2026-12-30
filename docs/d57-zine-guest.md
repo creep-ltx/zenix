@@ -5137,3 +5137,10 @@ added there and seen by the program.
 - **The desktop screen's pixels on a true-colour desktop**: its BitMap has a depth of 32 and no pixels, and `ReadPixelLine8`, `ReadPixelArray8`, `WritePixelArray8` and their kin took address
   0 for its planes (SmallPlugin2 showed stripes; a write would have hit low memory). A read gives pen 0 now, a write does nothing, as on the desktop with pens. Checked by `gcgx` and
   `gcalls`.
+- **The colours a new screen and a new ColorMap have** were a guess past the first four. Measured on AmigaOS 3.1 at every depth: `GetColorMap` gives a fixed table (black, red, green, yellow,
+  blue, ... greys at 16-31, then 32 tints of seven brightnesses each), and a screen has the Workbench's four and the pointer's 17-19 on top (`user/zine/defcol.h`, a rule and 16
+  numbers). They are what a program without colours of its own shows. The whole-machine mode starts the chips' colours 4-31 so; 0-3 stay the console's. A ColorMap a program makes
+  with `GetColorMap` is its own in the window mode too: `GetRGB32`, `SetRGB32CM`, `GetRGB4`, `SetRGB4CM` and `FindColor` answered for it with the desktop's colours. Checked by `gcalls`.
+- **A Copper list hung into GfxBase** (PerOneMine4, and the partner's "Should have black bg"): the game opens a screen and then writes the address of its own Copper list, with its
+  own colours, into `GfxBase->LOFlist`, which graphics' vertical blank server shows. The whole-machine mode does so now (and shows the screen again when the old address is put back); the window mode says
+  that the program needs the whole machine, as for `LoadView`. (A grab that reads the screen's planes and ColorMap, as `wasabi grab` does, shows such a program wrongly on AmigaOS too.)

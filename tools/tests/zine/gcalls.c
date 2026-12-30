@@ -929,6 +929,33 @@ static void check_closewb(void)
     ok("names and bases", !bad, bad, s);
     ok("the screen's pixels", got == 100 && !odd && px[0] < 16 && px[100] == 0xAA, got, odd << 8 | px[0]);
 }
+/* the colours a new ColorMap and a new screen have (28, measured on 3.1) */
+static void check_colours(void)
+{
+    static const u8 at[8] = { 0, 4, 11, 17, 19, 40, 100, 255 };
+    static const u16 map[8] = { 0x000, 0x00F, 0xEB0, 0x111, 0x333, 0x488, 0xAFF, 0x77E },
+                     scr[8] = { 0xAAA, 0x00F, 0xEB0, 0xE44, 0xEEC, 0x488, 0xAFF, 0x77E };
+    u32 tg[] = { 0x80000025, 8, 0x80000028, 0, 0 };
+    u32 cm = C(Gfx, -570, _r[D0] = 256), s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)tg), bad = 0, rgb[3];
+    for (int k = 0; k < 2 && cm && s; k++)
+        for (int i = 0; i < 8; i++) {
+            C(Gfx, -900, _r[A0] = k ? *(u32 *)(s + 48) : cm, _r[D0] = at[i], _r[D1] = 1, _r[A1] = (u32)rgb);
+            u32 v = rgb[0] >> 28 << 8 | rgb[1] >> 28 << 4 | rgb[2] >> 28;
+            if (v != (k ? scr[i] : map[i]) && !bad)
+                bad = (u32)(k + 1) << 28 | (u32)i << 16 | v;
+        }
+    if (cm) {                           /* the map is the program's: a colour set in it is read back */
+        C(Gfx, -630, _r[A0] = cm, _r[D0] = 200, _r[D1] = 1, _r[D2] = 2, _r[D3] = 3);
+        u32 v = C(Gfx, -582, _r[A0] = cm, _r[D0] = 200);
+        if (v != 0x123 && !bad)
+            bad = 3u << 28 | v;
+    }
+    if (s)
+        C(Int, -66, _r[A0] = s);
+    if (cm)
+        C(Gfx, -576, _r[A0] = cm);
+    ok("default colours", cm && s && !bad, s, bad);
+}
 /* a window that opens smaller than its own WA_MinWidth and WA_MinHeight keeps the size it opened with */
 static void check_small(void)
 {
@@ -1565,6 +1592,7 @@ int gmain(void)
     check_old();
     check_oldprop();
     check_small();
+    check_colours();
     check_insert(), check_onepic(), check_old_look(), check_box(), check_bar();
     check_registers();
     check_traps();

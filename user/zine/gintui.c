@@ -1560,9 +1560,25 @@ void g_FreeRemember(u32 *key, u16 forget)
 }
 /* the public screen's colours are the desktop's: asked, never changed (12.4); a custom screen's are the program's,
  * set through its library (20.5) */
+static int owncm(u8 *cm, u32 first, u32 n, u32 *rgb, int set)
+{                                       /* a ColorMap GetColorMap made (its tables lie behind it): in memory only */
+    if ((u32)cm & 1 || !c_TypeOfMem((u32)cm) || P32(cm, 4) != (u32)cm + 52 || P8(cm, 1) != 2 ||
+        P32(cm, 12) != (u32)cm + 52 + 2 * P16(cm, 2))
+        return -1;
+    u32 have = P16(cm, 2);
+    u16 *hi = (u16 *)(cm + 52) + first, *lo = hi + have;
+    for (; rgb && n && first < have; n--, first++, hi++, lo++)
+        for (int s = 8; s >= 0; s -= 4, rgb++)
+            if (set)
+                *hi = (u16)((*hi & ~(15 << s)) | (*rgb >> 28) << s), *lo = (u16)((*lo & ~(15 << s)) | (*rgb >> 24 & 15) << s);
+            else
+                *rgb = ((*hi >> s & 15u) << 4 | (*lo >> s & 15u)) * 0x01010101u;
+    return (int)have;
+}
 static int zcol(u8 *vpcm, u32 first, u32 n, u32 *rgb, int set)
 {
-    return gx_zs && vpcm ? gx_zs->colours(vpcm, first, n, rgb, set) : -1;
+    int have = gx_zs && vpcm ? gx_zs->colours(vpcm, first, n, rgb, set) : -1;
+    return have < 0 && vpcm ? owncm(vpcm, first, n, rgb, set) : have;
 }
 static u32 c4(u32 v) { return (v & 15) * 0x11111111u; }
 void g_SetRGB4(u8 *vp, u16 n, u8 r, u8 gr, u8 b)
@@ -2271,6 +2287,8 @@ void gx_pump_now(void)
         if (now >= 0)
             gx_zs->vdue((u32)now);
     }
+    if (P32(G.gfx, ZO_GfxBase_LOFlist)) /* a Copper list of the program's own put there: shown by no window (28) */
+        gx_need("its own display: GfxBase's LOFlist", P32(G.gfx, ZO_GfxBase_LOFlist));
     if (!dpy_ok || in)
         return;
     in = 1;

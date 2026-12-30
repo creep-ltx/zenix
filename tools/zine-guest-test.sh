@@ -153,6 +153,8 @@ send sh /tests/zine/zargu; echo zu-$((40+7))\r
 wait zu-47 60
 send zine -g /tests/zine/gmiss; echo gmiss-rc=$?-$((40+3))\r
 wait -43 60
+send zine -g /tests/zine/glof; echo glof-rc=$?-$((40+6))\r
+wait -46 60
 send zine -w /tests/zine/gneed; echo gneed-rc=$?-$((40+4))\r
 wait -44 60
 send zine -w /tests/zine/gfall; echo gfall-rc=$?-$((40+51))\r
@@ -1120,6 +1122,8 @@ hello_checks() {    # $1 the part
     has '^ghello-r[c=]*0-41'; check "$1: ghello ends with status 0" $?
     has 'zine: gmiss called graphics.library QBlit (offset -276), which guest mode does not have yet' && has '^gmiss-rc=3-43'
     check "$1: a missing call stops the guest with the line naming it (status 3)" $?
+    has 'zine: glof needs the whole machine (its own display: GfxBase' && has '^glof-rc=3-46'
+    check "$1: a Copper list of the program's own in GfxBase's LOFlist: the whole machine asked for (28)" $?
     has 'zine: gneed: closed without a window; not found: nosuch.library (if you have it: zine add FILE)' && has '^gneed-rc=0-44'
     check "$1: a tool that closes at once for want of a library: the library named" $?
     has 'zine: gfall ended by a fault; not found: nowhere.library (if you have it: zine add FILE)' && has '^gfall-rc=139-91'
@@ -1142,7 +1146,7 @@ calls_checks() {    # $1 the part
     for t in 'blitter calls keep registers' initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh 'many files' 'locale patches' selectoutput \
         setfilesize parentoffh setfiledate links exall 'exall pattern' notify 'notify signal' 'notify wait' 'notify ended' checksignal segments runcommand packets \
         'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'bltpattern jam2' 'bltpattern pattern' 'mask blit' 'text of -1' \
-        setmaxpen 'sprites, views' 'topaz latin-1' fontextent "a strip's picture" getprefs battclock 'memory for DMA' MemList 'fast first' 'a task that computes' turns 'tc_Switch, tc_Launch' 'SetFont, DrawImage' CloseWorkBench 'names and bases' "the screen's pixels" 'an active window' 'an old library' pr_SegList 'SetSR, GetCC' 'a short port' 'a lock given back twice' 'a small stack' 'a stack left' PackStructureTags AttachCxObj 'no Akiko' 'a woken task runs' 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" 'small window' "string's place" 'one picture' 'one picture kept' 'one picture again' 'insert at the end' 'file packets' 'old look' borderless 'borderless bar' 'string pens' 'changed box' 'changed box, own screen' 'under the bar' 'the bar stays' "by the window's BitMap" 'behind the bar' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
+        setmaxpen 'sprites, views' 'topaz latin-1' fontextent "a strip's picture" getprefs battclock 'memory for DMA' MemList 'fast first' 'a task that computes' turns 'tc_Switch, tc_Launch' 'SetFont, DrawImage' CloseWorkBench 'names and bases' "the screen's pixels" 'default colours' 'an active window' 'an old library' pr_SegList 'SetSR, GetCC' 'a short port' 'a lock given back twice' 'a small stack' 'a stack left' PackStructureTags AttachCxObj 'no Akiko' 'a woken task runs' 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" 'small window' "string's place" 'one picture' 'one picture kept' 'one picture again' 'insert at the end' 'file packets' 'old look' borderless 'borderless bar' 'string pens' 'changed box' 'changed box, own screen' 'under the bar' 'the bar stays' "by the window's BitMap" 'behind the bar' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
         'mode flags' 'graphics base' 'monitor info' 'best mode' keymap 'layer scroll' \
         'window place' 'list callback' 'image keeps pens' \
         'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' "a task's own traps" 'instructions the CPU lacks' 'damage after growing' 'input timer' trapv 'a date to nowhere' 'lowlevel ports' 'lowlevel interrupts' 'lowlevel time' gameport 'gameport time' 'open a folder' "process's stack" 'grouped numbers' 'keymap resource' assigns 'keyboard.device listed' 'keyboard.device read' 'keyboard.device aborted' "packer's flicker" 'own folder as a volume' 'own Libs and Fonts'; do

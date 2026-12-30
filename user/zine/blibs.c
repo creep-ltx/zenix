@@ -2859,6 +2859,22 @@ void zb_screen_report(void)
 
 /* every frame (the vertical blank, before the program's servers): the shown screen's plane pointers from its
  * BitMap as it is now (a program's own BitMap may get its planes after OpenScreen, or swap them) */
+/* graphics' vertical blank server shows GfxBase's LOFlist: a program that puts a Copper list of its own there has it
+ * from the next frame on, and the screen shown (or the blank display) when it puts ours back (PerOneMine4) */
+void zb_lof_frame(void)
+{
+    static u32 was = ZBLANK;
+    u32 l = *(u32 *)(Z.lib[1] + ZO_GfxBase_LOFlist);
+    if (l == was)
+        return;
+    was = l;
+    if (Z.aga && l != ZBLANK) {         /* (its list may know nothing of AGA: as it was before our screen's set them) */
+        FMODE = zg_sprfm;
+        BPLCON3 = 0x0C00;
+        BPLCON4 = 0x0011;
+    }
+    COP1LC = l != ZBLANK ? l : Z.shown ? *(u32 *)(Z.shown + SC_SIZEOF + 68) : ZBLANK;
+}
 void zb_screen_frame(void)
 {
     u8 *sc = (u8 *)Z.shown;

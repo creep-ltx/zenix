@@ -4,6 +4,7 @@
  * RKRM's graphics autodocs; the glyphs are Zenix's own console font's (zfont.h). */
 #include "bshare.h"
 #include "zfont.h"
+#include "defcol.h"
 typedef zu8 u8;
 typedef zu16 u16;
 typedef zu32 u32;
@@ -660,7 +661,8 @@ void c_DrawBorder(u8 *rp, const u8 *b, s16 left, s16 top)
 }
 
 /* GetColorMap(entries d0) (-570), FreeColorMap(colorMap a0) (-576): a V39 ColorMap (cm_Type 2; Count 2, ColorTable
- * 4, LowColorBits 12, VPModeID 36), its two tables of 12-bit colours after it */
+ * 4, LowColorBits 12, VPModeID 36), its two tables of 12-bit colours after it, with AmigaOS's
+ * colours (defcol.h) */
 u32 c_GetColorMap(u32 n)
 {
     if (n > 256)
@@ -673,6 +675,8 @@ u32 c_GetColorMap(u32 n)
     *(u32 *)(cm + 4) = (u32)(cm + 52);
     *(u32 *)(cm + 12) = (u32)(cm + 52 + 2 * n);     /* LowColorBits */
     *(u32 *)(cm + 36) = ~0u;                        /* VPModeID: none yet */
+    for (u32 i = 0; i < n; i++)
+        ((u16 *)(cm + 52))[i] = ((u16 *)(cm + 52))[n + i] = (u16)def_col(i);
     return (u32)cm;
 }
 void c_FreeColorMap(u8 *cm)

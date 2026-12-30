@@ -16,6 +16,7 @@
 #include "../zscreen.h"
 #include "../zcx.h"
 #include "../zgels.h"
+#include "../defcol.h"
 
 int zerrno;                             /* (usys.h's system calls set it) */
 
@@ -1394,10 +1395,6 @@ static int c_colours(u8 *vpcm, u32 first, u32 n, u32 *rgb, int set)
         pal_set(s, (int)first, (int)n);
     return (int)have;
 }
-/* the palette a new screen starts with: the Workbench's first four, then the default's, the pointer's 17-19 */
-static const u16 defpal[32] = { 0xAAA, 0x000, 0xFFF, 0x68B, 0x999, 0xBBB, 0xBA9, 0xFBA, 0x000, 0xD22, 0x0B0, 0xEE0,
-                                0x22D, 0xD0D, 0x0DD, 0xCCC, 0x444, 0xE44, 0x000, 0xEEB, 0x555, 0x666, 0x777, 0x888,
-                                0x900, 0x090, 0x009, 0x990, 0x099, 0x909, 0xBBB, 0xDDD };
 static u32 c12(u16 v) { return (u32)(v >> 8 & 15) * 0x110000u | (u32)(v >> 4 & 15) * 0x1100u | (u32)(v & 15) * 0x11u; }
 
 /* ---- OpenScreenTagList (20.5) ---- */
@@ -1659,7 +1656,7 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
     }
     /* the palette: the defaults, the pointer's colours (17-19), then SA_Colors and SA_Colors32 */
     for (i = 0; i < 256; i++)
-        s->pal[i] = i < 32 ? c12(defpal[i]) : (u32)(i & 255) * 0x010101u;
+        s->pal[i] = c12((u16)def_scr((unsigned)i));
     for (int k = 0; colors && k < 256; k++, colors += 8) {     /* ColorSpec: index, r, g, b (4 bits), -1 ends */
         s16 ix = *(const s16 *)colors;
         if (ix < 0)

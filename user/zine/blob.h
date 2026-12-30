@@ -138,6 +138,7 @@ u32 c_NextTagItem(u32 **pp);
 u32 c_TypeOfMem(u32 a);                 /* blob.c: the memory attributes of a, 0 outside the program's memory */
 u32 zb_cia_irq(int c, u32 icr);
 void zb_screen_frame(void);
+void zb_lof_frame(void);
 void zb_screen_report(void);
 void zb_wait_lines(u32 n);
 void zb_waitblit(void);

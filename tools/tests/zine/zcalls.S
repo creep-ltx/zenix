@@ -427,6 +427,41 @@ main:
     sub.l   %a0,%a0
     move.l  %d5,%a1
     jsr     LVO_UnlockPubScreen(%a6)
+    move.l  4.w,%a6             /* a Copper list of our own in GfxBase's LOFlist runs: it asks for the Copper interrupt */
+    moveq   #12,%d0
+    moveq   #2,%d1              /* MEMF_CHIP */
+    jsr     LVO_AllocMem(%a6)
+    move.l  %d0,%d4
+    beq     fail
+    move.l  %d4,%a0
+    move.l  #0x009C8010,(%a0)+
+    move.l  #0xFFFFFFFE,(%a0)
+    move.l  V_gfx(%a4),%a6
+    move.l  50(%a6),%d5
+    move.w  #0x0010,0xDFF09C    /* INTREQ: COPER cleared */
+    jsr     LVO_WaitTOF(%a6)
+    move.w  0xDFF01E,%d2        /* (nothing sets it before) */
+    move.l  %d4,50(%a6)
+    jsr     LVO_WaitTOF(%a6)
+    jsr     LVO_WaitTOF(%a6)
+    jsr     LVO_WaitTOF(%a6)
+    move.w  0xDFF01E,%d3
+    move.l  %d5,50(%a6)
+    jsr     LVO_WaitTOF(%a6)
+    jsr     LVO_WaitTOF(%a6)
+    move.w  #0x0010,0xDFF09C
+    jsr     LVO_WaitTOF(%a6)
+    jsr     LVO_WaitTOF(%a6)
+    move.w  0xDFF01E,%d0        /* (nor after it was put back) */
+    or.w    %d0,%d2
+    move.l  4.w,%a6
+    move.l  %d4,%a1
+    moveq   #12,%d0
+    jsr     LVO_FreeMem(%a6)
+    btst    #4,%d2
+    bne     fail
+    btst    #4,%d3
+    beq     fail
     SAY     m_int
     /* ---- utility.library ---- */
     STEP    15

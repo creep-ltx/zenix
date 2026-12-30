@@ -6,6 +6,7 @@
 #include "blob.h"
 #include "hunk.h"
 #include "zvol.h"
+#include "defcol.h"
 
 struct zstate Z;
 u32 zr_how, zr_code, zr_ret6, zr_callpc, zr_d1;
@@ -277,6 +278,8 @@ static void chips_for_program(void)
     *c++ = 0xFFFF, *c++ = 0xFFFE;
     zmemset((void *)ZNULLSPR, 0, 16);
     zb_blank_view();
+    for (unsigned i = 4; i < 32; i++)   /* (0-3 stay the console's: a program without colours of its own is read on black) */
+        ((volatile u16 *)0xDFF180)[i] = (u16)def_scr(i);
     ADKCON = 0x7FFF;
     INTREQ = 0x7FFF;
     CIAA(CIA_ICR) = 0x88;               /* CIA-A: only the keyboard's serial port (8.1) */
@@ -967,6 +970,7 @@ void zb_irq(u32 vec)
     }
     if (lv == 3 && (pend & 0x0020)) {
         zb_screen_frame();
+        zb_lof_frame();
         extern u32 zb_tracing, zb_irq_pc;
         static u32 frames;
         if (zb_tracing && ++frames % 250 == 0) {    /* the trace build: where the program is, every 5 s, and the
