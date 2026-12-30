@@ -2325,8 +2325,8 @@ $(BUILD)/zlibs/%.library: user/zine/libs/%.c user/zine/libs/%.S user/zine/bprop.
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/$*.o $@
 # layers for the whole-machine mode (d29 16.25): the window mode's drawing files built once more, what is not called left out
 TLSRC := bdraw butil glayer garea gdraw gimage gmore gutil g47
-TLOBJS := $(TLSRC:%=$(BUILD)/zlibs/tl-%.o) $(BUILD)/zlibs/tl-tlayers.o $(BUILD)/zlibs/tl-zlibc.o
-TLHDRS := user/zine/zhook.i $(ZINEH) user/libz.h user/usys.h user/zine/libs/zlib.i user/zine/zcf.i
+TLOBJS := $(TLSRC:%=$(BUILD)/zlibs/tl-%.o) $(BUILD)/zlibs/tl-tlayers.o $(BUILD)/zlibs/tl-zlibc.o $(BUILD)/zlibs/tl-zgels.o
+TLHDRS := user/zine/zhook.i user/zine/libs/zlib.h $(ZINEH) user/libz.h user/usys.h user/zine/libs/zlib.i user/zine/zcf.i
 define TLOBJ
 	@mkdir -p $(BUILD)/zlibs
 	$(CC) $(ZLCF) -DZINE_NOCX -ffunction-sections -fdata-sections -c $< -o $@
@@ -2334,7 +2334,7 @@ define TLOBJ
 endef
 $(TLSRC:%=$(BUILD)/zlibs/tl-%.o): $(BUILD)/zlibs/tl-%.o: user/zine/%.c $(TLHDRS) | $(BUILD)
 	$(TLOBJ)
-$(BUILD)/zlibs/tl-tlayers.o $(BUILD)/zlibs/tl-zlibc.o: $(BUILD)/zlibs/tl-%.o: user/zine/libs/%.c $(TLHDRS) | $(BUILD)
+$(BUILD)/zlibs/tl-tlayers.o $(BUILD)/zlibs/tl-zlibc.o $(BUILD)/zlibs/tl-zgels.o: $(BUILD)/zlibs/tl-%.o: user/zine/libs/%.c $(TLHDRS) | $(BUILD)
 	$(TLOBJ)
 $(BUILD)/zlibs/tlayers.library: $(TLOBJS) user/zine/libs/tlayers.S user/zine/libs/libs.ld $(TLHDRS) tools/mkhunktest.py | $(BUILD)
 	$(CC) $(ASFLAGS) -Iuser/zine/libs user/zine/libs/tlayers.S -o $(BUILD)/zlibs/tl-s.o

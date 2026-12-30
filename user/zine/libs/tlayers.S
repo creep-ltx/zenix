@@ -3,7 +3,7 @@
  * vectors in layers_lib.fd's order (0: a call no program has asked for) and graphics' and Intuition's calls (TG: the offset, the C
  * function, its registers), which tl_setup puts into their slots when the library is loaded. */
 #include "zlib.i"
-    LIBRARY layers.library, 40, 1, "layers 40.1 (28.12.2026) Zenix", tl_setup
+    LIBRARY layers.library, 40, 2, "layers 40.2 (30.12.2026) Zenix", tl_setup
     VEC tl_InitLayers               /* -30 */
     VEC tl_CreateUpfront            /* -36 */
     VEC tl_CreateBehind             /* -42 */
@@ -78,6 +78,20 @@ tl_table:
     TG  60, g_Text, 3, %a1, %a0, %d0
     TG  84, g_AskSoftStyle, 1, %a1
     TG  90, g_SetSoftStyle, 3, %a1, %d0, %d1
+    TG  96, c_AddBob, 2, %a0, %a1               /* the GELs (zgels.c, as window mode's) */
+    TG  102, c_AddVSprite, 2, %a0, %a1
+    TG  108, c_DoCollision, 1, %a1
+    TG  114, c_DrawGList, 2, %a1, %a0
+    TG  120, c_InitGels, 3, %a0, %a1, %a2
+    TG  126, c_InitMasks, 1, %a0
+    TG  132, c_RemIBob, 3, %a0, %a1, %a2
+    TG  138, c_RemVSprite, 1, %a0
+    TG  144, c_SetCollision, 3, %d0, %a0, %a1
+    TG  150, c_SortGList, 1, %a1
+    TG  156, c_AddAnimOb, 3, %a0, %a1, %a2
+    TG  162, c_Animate, 2, %a0, %a1
+    TG  168, c_GetGBuffers, 3, %a0, %a1, %d0
+    TG  174, c_InitGMasks, 1, %a0
     TG  180, g_DrawEllipse, 5, %a1, %d0, %d1, %d2, %d3
     TG  186, g_AreaEllipse, 5, %a1, %d0, %d1, %d2, %d3
     TG  234, g_SetRast, 2, %a1, %d0
@@ -107,6 +121,7 @@ tl_table:
     TG  534, g_DisposeRegion, 1, %a0
     TG  552, g_ClipBlit, 9, %a0, %d0, %d1, %a1, %d2, %d3, %d4, %d5, %d6
     TG  558, g_XorRectRegion, 2, %a0, %a1
+    TG  600, c_FreeGBuffers, 3, %a0, %a1, %d0
     TG  606, g_BltBitMapRastPort, 9, %a0, %d0, %d1, %a1, %d2, %d3, %d4, %d5, %d6
     TG  612, g_OrRegionRegion, 2, %a0, %a1
     TG  618, g_XorRegionRegion, 2, %a0, %a1
@@ -141,8 +156,18 @@ tl_table:
     .globl  tl_itable
 tl_itable:
     .text
-    TG  114, g_DrawImage, 4, %a0, %a1, %d0, %d1
-    TG  216, g_PrintIText, 4, %a0, %a1, %d0, %d1
+    CF  ti_114, g_DrawImage, 4, %a0, %a1, %d0, %d1
+    TGE 114, ti_114
+    CF  ti_216, g_PrintIText, 4, %a0, %a1, %d0, %d1
+    TGE 216, ti_216
+    CF  ti_168, t_MoveWindow, 3, %a0, %d0, %d1  /* a window here is its place and its messages: nothing to redraw */
+    TGE 168, ti_168
+    CF  ti_276, t_SetWindowTitles, 3, %a0, %a1, %a2
+    TGE 276, ti_276
+    TGE 306, tl_nop                     /* WindowToBack, WindowToFront, RefreshWindowFrame */
+    TGE 312, tl_nop
+    TGE 318, tl_true                    /* WindowLimits */
+    TGE 456, tl_nop
     .section .rodata.tltable,"a"
     .long   0, 0
     .text

@@ -692,8 +692,8 @@ zb_putch:
     CFKEEP  zs_OwnBlitter, c_OwnBlitter
     CFKEEP  zs_DisownBlitter, c_DisownBlitter
     CF  zs_VBeamPos, c_VBeamPos, 0
-    CF  zs_SetRGB4, c_SetRGB4, 4, %d0, %d1, %d2, %d3
-    CF  zs_LoadRGB4, c_LoadRGB4, 2, %a1, %d0
+    CF  zs_SetRGB4, c_SetRGB4, 5, %a0, %d0, %d1, %d2, %d3
+    CF  zs_LoadRGB4, c_LoadRGB4, 3, %a0, %a1, %d0
     CF  zs_InitBitMap, c_InitBitMap, 4, %a0, %d0, %d1, %d2
     CF  zs_AllocRaster, c_AllocRaster, 2, %d0, %d1
     CF  zs_FreeRaster, c_FreeRaster, 3, %a0, %d0, %d1
@@ -909,6 +909,7 @@ zs_ReleaseSemaphore:
     CF  zs_FWrite, c_FWrite, 4, %d1, %d2, %d3, %d4
     CF  zs_GetProgramName, c_GetProgramName, 2, %d1, %d2
     CFDD zs_GetProgramDir, c_GetProgramDir, 0
+    CFDD zs_SetProgramDir, c_SetProgramDir, 1, %d1
     CF  zs_GetArgStr, c_GetArgStr, 0
     CF  zs_ReadArgs, c_ReadArgs, 3, %d1, %d2, %d3
     CF  zs_FreeArgs, c_FreeArgs, 1, %d1

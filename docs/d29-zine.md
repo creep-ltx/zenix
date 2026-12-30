@@ -2700,6 +2700,33 @@ as before (Elude's demos, 16.17). A program that is packed is not searched. The 
 A run-time error in a Blitz program is trap #0 with the address of its text in d0. ZINE says the text, in both modes: "NAME stopped
 with its own error: TEXT". (Many programs were built with the texts taken out: nothing is said then.)
 
+### 16.32 Several screens in the whole machine, and GELs (2026-12-30)
+
+Gravity Attack (Grav099) stopped at `InitGels`. With the GELs there it ran, black: it keeps its pictures on two more
+screens opened with their top edge at line 216, and has its game on the screen behind those.
+
+**GELs in layers.library.** The GELs' calls (`AddBob` to `InitGMasks`, -96 to -174, and `FreeGBuffers`, -600) are the window mode's own code
+(`zgels.c`) in tlayers.library: Bobs, AnimObs, collisions, on any RastPort. VSprites made of hardware sprites are not
+shown; the terminal says so once.
+
+**One screen is shown at a time**, whole: the frontmost whose top edge is in the display's upper half, or the first one
+when none is. A real Amiga shows the lower screen's lines below the edge of the one in front; ZINE does not. `OpenScreen`
+stores the top edge it is asked for (`SA_Top`, NewScreen's `TopEdge`), and `MoveScreen` changes it, so a program that drags
+a screen down shows the one behind.
+
+**Each screen has its own colours.** `SetRGB4`, `LoadRGB4`, `SetRGB32` and `LoadRGB32` write into the ViewPort's ColorMap
+(32 entries or more, AmigaOS's own colours at the start), and into the hardware when that screen is the shown one or the
+ViewPort is the program's own. Another screen coming to the front brings its colours. Before, all screens shared one set.
+
+**A window's small calls.** `MoveWindow` and `SetWindowTitles` change the Window's fields, `WindowToFront`, `WindowToBack`,
+`RefreshWindowFrame` and `WindowLimits` do nothing: this mode draws no frames, and a window's RastPort is its screen's.
+dos.library's `SetProgramDir` changes what `GetProgramDir` answers.
+
+**Size:** zine.blob 159,464 bytes (158,300 before), tlayers.library 40,252 (34,504 before). *Seen* in FS-UAE: Gravity Attack
+shows its title and its menu. *Verified* in FS-UAE: `tools/zine-emu-test.sh` runs `gcalls draw` ("two screens", "a low
+screen", "window calls", "program dir") and `ggels sum`: the test program's 906 lines about GELs, compared by their sum with what AmigaOS 3.2.1 gave
+(`tools/tests/zine/ggels.txt`). Never on the A1200.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

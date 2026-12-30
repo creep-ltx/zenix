@@ -1630,6 +1630,42 @@ static void check_assign(void)
     if (!drawing)
         ok("own Libs and Fonts", there("LIBS:gcown.library") && there("FONTS:gcown.font") && there("FONTS:gcbeside.font"), 0, 0);
 }
+/* two screens of the program's own: each keeps its own colours, and one opened low does not hide the other (d29 16.32) */
+static void check_screens(void)
+{
+    static u32 at[] = { 0x80000025u, 2, 0 }, bt[] = { 0x80000022u, 216, 0x80000025u, 2, 0 };
+    u32 a = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)at);
+    if (!a) {
+        ok("two screens", 0, 1, 0);
+        return;
+    }
+    C(Gfx, -288, _r[A0] = a + 44, _r[D0] = 1, _r[D1] = 15, _r[D2] = 2, _r[D3] = 3);     /* SetRGB4 */
+    u32 b = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)bt);
+    if (b)
+        C(Gfx, -288, _r[A0] = b + 44, _r[D0] = 1, _r[D1] = 4, _r[D2] = 5, _r[D3] = 6);
+    u32 ca = C(Gfx, -582, _r[A0] = *(u32 *)(a + 48), _r[D0] = 1) & 0xfff;                /* GetRGB4 */
+    u32 cb = b ? C(Gfx, -582, _r[A0] = *(u32 *)(b + 48), _r[D0] = 1) & 0xfff : 0;
+    ok("two screens", b && ca == 0xf23 && cb == 0x456, ca, cb);
+    ok("a low screen", b && *(s16 *)(b + 10) == 216 && !*(s16 *)(a + 10), b ? *(s16 *)(b + 10) : -1, *(s16 *)(a + 10));
+    if (b)
+        C(Int, -66, _r[A0] = b);
+    /* a window's small calls, and the program's directory */
+    static u32 wt[] = { 0x80000070u, 0, 0x80000064u, 20, 0x80000065u, 30, 0x80000066u, 100, 0x80000067u, 50, 0 };
+    wt[1] = a;
+    u8 *w = (u8 *)C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt);
+    if (w) {
+        C(Int, -168, _r[A0] = (u32)w, _r[D0] = 5, _r[D1] = (u32)-10);                   /* MoveWindow */
+        C(Int, -276, _r[A0] = (u32)w, _r[A1] = (u32)"own title", _r[A2] = ~0u);         /* SetWindowTitles */
+        ok("window calls", *(s16 *)(w + 4) == 25 && *(s16 *)(w + 6) == 20 && *(char **)(w + 32) && seq(*(char **)(w + 32), "own title") &&
+           C(Int, -318, _r[A0] = (u32)w) == 1, *(s16 *)(w + 4), *(s16 *)(w + 6));       /* WindowLimits */
+        C(Int, -72, _r[A0] = (u32)w);
+    } else
+        ok("window calls", 0, 0, 0);
+    C(Int, -66, _r[A0] = a);
+    u32 d = C(Dos, -600), was = C(Dos, -594, _r[D1] = 0x1234), now = C(Dos, -600);      /* GetProgramDir, SetProgramDir */
+    C(Dos, -594, _r[D1] = d);
+    ok("program dir", d && was == d && now == 0x1234 && C(Dos, -600) == d, was, now);
+}
 __asm__("vblank: moveq #0,%d0\n rts");
 extern void vblank(void);
 
@@ -1676,6 +1712,7 @@ int gmain(void)
         check_hook();
         check_d1();
         check_misc();
+        check_screens();
         pr("gcalls: end\n", 0, 0, 0);
         return 0;
     }

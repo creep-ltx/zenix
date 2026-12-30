@@ -39,9 +39,18 @@ static u32 used, seed;
 static void *coll[16];
 static u32 rnd(void) { seed = seed * 1103515245u + 12345u; return seed >> 8; }
 static void *get(u32 n) { void *p = chip + used; used += (n + 7) & ~7u; return p; }
+static u32 summing, fnv = 2166136261u;  /* "sum": the lines' FNV-1a instead of the lines (the whole machine keeps the first 16 KB) */
 static void pr(const char *f, u32 a, u32 b, u32 c, u32 d)
 {
+    static const u16 putch[] = { 0x16C0, 0x4E75 };      /* move.b d0,(a3)+; rts */
+    static char o[256];
     u32 v[4] = { a, b, c, d };
+    if (summing) {
+        C(Sys, -522, _r[A0] = (u32)f, _r[A1] = (u32)v, _r[A2] = (u32)putch, _r[A3] = (u32)o);   /* RawDoFmt */
+        for (char *p = o; *p; p++)
+            fnv = (fnv ^ (u8)*p) * 16777619u;
+        return;
+    }
     C(Dos, -954, _r[D1] = (u32)f, _r[D2] = (u32)v);
 }
 static u32 sum(const void *p, u32 n)
@@ -298,6 +307,8 @@ int gmain(void)
         for (int p = 0; p < DEPTH; p++)
             M[m].pl[p] = chip + (m * DEPTH + p) * W / 8 * H;
     }
+    const char *arg = (const char *)C(Dos, -534);       /* GetArgStr */
+    summing = arg && arg[0] == 's';
     seed = 1985;
     t_lists();
     t_kinds();
@@ -312,5 +323,7 @@ int gmain(void)
     C(Gfx, -228);
     C(Sys, -210, _r[A1] = (u32)chip, _r[D0] = 32768);
     pr("ggels: end\n", 0, 0, 0, 0);
+    if (summing)
+        summing = 0, pr("ggels-sum: %08lx\n", fnv, 0, 0, 0);
     return 0;
 }

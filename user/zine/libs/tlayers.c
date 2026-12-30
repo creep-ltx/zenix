@@ -5,6 +5,7 @@
  * program opens layers.library or first makes one of these calls (blob.c zb_late): the others pay nothing for it. The
  * CPU draws, so the blitter is waited for before each call. */
 #include "../guest.h"
+#include "../zgels.h"
 
 extern u8 *zl_sys, *zl_dos;
 u32 zl_call(void *base, s32 lvo, u32 *r);
@@ -83,6 +84,30 @@ size_t strlen(const char *s) { const char *p = s; while (*p) p++; return (size_t
 u8 *gx_dri_rp(u8 *rp) { (void)rp; return 0; }
 u32 gx_dometh(u8 *obj, const u32 *msg) { (void)obj, (void)msg; return 0; }
 
+/* the GELs (zgels.c): a VSprite needs the Copper's sprites, which this mode does not give it */
+u32 c_zgels_setup(const struct zgels_rt *r);
+static void t_vsprites(u8 *vp, u8 **v, u32 n)
+{
+    static int said;
+    (void)vp, (void)v;
+    if (n && !said++)
+        gx_say("VSprites are not shown in this mode (Bobs are)");
+}
+
+/* MoveWindow, SetWindowTitles (d29 16.32): the Window's fields, for the program that reads them back; no frame is drawn */
+void t_MoveWindow(u8 *w, s16 dx, s16 dy)
+{
+    if (w)
+        *(s16 *)(w + 4) += dx, *(s16 *)(w + 6) += dy;
+}
+void t_SetWindowTitles(u8 *w, u32 t, u32 st)    /* -1: as it is */
+{
+    if (w && t != ~0u)
+        *(u32 *)(w + 32) = t;
+    if (w && st != ~0u)
+        *(u32 *)(w + 104) = st;
+}
+
 struct tl_call { s32 lvo; void (*fn)(void); };
 extern const struct tl_call tl_table[], tl_itable[];
 static void put(u8 *lib, const struct tl_call *t)
@@ -100,6 +125,9 @@ void tl_setup(void)                     /* at the library's initialisation: the 
     if (!G.gfx)
         return;
     zd_topaz = (u8 *)P32(G.gfx, ZO_GfxBase_DefaultFont);
+    static struct zgels_rt rt = { .abi = ZGELS_ABI, .vsprites = t_vsprites };
+    rt.gfx = G.gfx;
+    c_zgels_setup(&rt);
     put(G.gfx, tl_table);
     u32 i[14] = { [A(1)] = (u32)"intuition.library", [D(0)] = 0 };
     put((u8 *)zl_call(zl_sys, -552, i), tl_itable);

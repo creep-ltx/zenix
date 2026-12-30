@@ -25,7 +25,7 @@ ok() { echo "PASS $1"; }
 no() { echo "FAIL $1"; pass=0; }
 log=$(tr -d '\r' < $L)
 n=$(echo "$log" | grep -ac '^zine: back after [0-9]* s (0)')
-[ "$n" = 62 ] && ok "every session came back (the kernel's 'back' line 62 times)" || no "the kernel's 'back' line $n times, not 62 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zwb, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, the UTF-8 name, znext, zlibs, zwrite, zcase, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zdetach, zsound, gcalls draw)"
+[ "$n" = 63 ] && ok "every session came back (the kernel's 'back' line 63 times)" || no "the kernel's 'back' line $n times, not 63 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zwb, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, the UTF-8 name, znext, zlibs, zwrite, zcase, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zdetach, zsound, gcalls draw, ggels)"
 echo "$log" | grep -aq '^count=20 ok=20' && ok "the console's shell ran zine twenty times and went on" || no "the console's loop: $(echo "$log" | grep -a '^count=')"
 # the best of three readings each: the process before may still be taken apart (some 9 KB)
 best() { echo "${3:-$log}" | grep -a "^$1 RAM free" | sed -n "$2p" | tr -dc '0-9\n' | sort -n | tail -1; }
@@ -159,10 +159,16 @@ echo "$log" | grep -aq '^zgroup2=7' && ok "after gpasswd -a user zine the user r
 echo "$log" | grep -aq '^zgroup3=7' && ok "zine reads a 640 program of the group zine for a user in it as a supplementary group" || no "zine group, a group-readable program: $(echo "$log" | grep -a 'zgroup3' | tail -1)"
 echo "$log" | grep -aq '^zgroup4=1' && ok "zine refuses a 640 program of root's group to that user (it reads only what the user may)" || no "zine group, root's group: $(echo "$log" | grep -a 'zgroup4' | tail -1)"
 # 16.25: the rest of graphics' drawing and layers, from layers.library read when they are first asked for; the blitter's calls
-for t in "display facts" "own font" drawimage printitext "a hook's a4" "dos answers in d1" "misc and potgo" "blitter calls keep registers" assigns "pixel array written" "pixel array read" "pixel lines" "chunky pixels" "flood" "flood outline" bltpattern "mask blit" setmaxpen fontextent "layer scroll" "own layer" "line pattern"; do
+for t in "display facts" "own font" drawimage printitext "a hook's a4" "dos answers in d1" "misc and potgo" "blitter calls keep registers" assigns "pixel array written" "pixel array read" "pixel lines" "chunky pixels" "flood" "flood outline" bltpattern "mask blit" setmaxpen fontextent "layer scroll" "own layer" "line pattern" "two screens" "a low screen" "window calls" "program dir"; do
     echo "$log" | grep -aq "^gcalls: $t ok\$" && ok "the whole machine: gcalls $t" || no "the whole machine: gcalls $t: $(echo "$log" | grep -a "^gcalls: $t\|^ZINE: gcalls" | tail -2)"
 done
 echo "$log" | grep -aq '^draw-rc=0' && ok "gcalls draw ends with status 0" || no "gcalls draw: $(echo "$log" | grep -a '^draw-rc\|^ZINE: gcalls' | tail -2)"
+want=$(python3 -c 'h = 2166136261
+for b in open("tools/tests/zine/ggels.txt", "rb").read(): h = (h ^ b) * 16777619 & 0xffffffff
+print("%08x" % h)')
+echo "$log" | grep -aq '^ggels-rc=0' && echo "$log" | grep -aiq "^ggels-sum: $want" &&
+    ok "the whole machine: GELs (Bobs, collisions, AnimObs) as AmigaOS 3.2.1 gives them (tools/tests/zine/ggels.txt, its sum)" ||
+    no "the whole machine: ggels, not $want: $(echo "$log" | grep -a '^ggels-\|^ZINE: ggels' | tail -2)"
 echo "$log" | grep -aq '^zine-null-done' || no "the script did not reach its end"
 # audit 2026-12-24 ZINE-01: the same stray write without memory protection: the kernel's own sum finds it
 echo "$log" | grep -aq "^zine: Zenix's memory was changed while the Amiga program had the machine" &&

@@ -129,11 +129,9 @@ u32 c_GetProgramName(char *buf, s32 len)
 
 u32 c_Lock(const char *name, s32 mode);
 /* GetProgramDir (-600): a lock on PROGDIR:, kept: never UnLocked by the caller (the autodoc) */
-u32 c_GetProgramDir(void)
-{
-    static u32 pd;
-    return pd ? pd : (pd = c_Lock("PROGDIR:", -2));
-}
+static u32 pd;
+u32 c_GetProgramDir(void) { return pd ? pd : (pd = c_Lock("PROGDIR:", -2)); }
+u32 c_SetProgramDir(u32 lk) { u32 o = c_GetProgramDir(); pd = lk; return o; }       /* (-594) */
 
 /* GetArgStr (-534): the arguments the program was started with */
 u32 c_GetArgStr(void) { return TASKP(ZO_Process_pr_Arguments); }
