@@ -1001,7 +1001,21 @@ static void check_onepic(void)
        rpx(sr, 41, 61) == 3 && rpx(wr, 41, 61) == 3, rpx(sr, 41, 41) << 8 | rpx(sr, 61, 41) << 4 | rpx(sr, 41, 61), over);
     rbox(sr, 1, 100, 100);
     ok("one picture again", rpx(wr, 101, 101) == 1, rpx(wr, 101, 101), 0);
-    C(Int, -72, _r[A0] = w), C(Int, -66, _r[A0] = s);
+    C(Int, -72, _r[A0] = w);
+    /* (25.7) a strip at the bottom with a mere place to click: what the program puts on its screen there stays */
+    static u32 gd[11];
+    *(u16 *)((u8 *)gd + 4) = 20, *(u16 *)((u8 *)gd + 6) = 10, *(u16 *)((u8 *)gd + 8) = 40, *(u16 *)((u8 *)gd + 10) = 14;
+    *(u16 *)((u8 *)gd + 16) = 1;
+    u32 w3t[] = { 0x80000064, 0, 0x80000065, 150, 0x80000066, 320, 0x80000067, 50, 0x80000070, s, 0x8000006B, 0x800,
+                  0x8000006C, (u32)gd, 0 };
+    w = C(Int, -606, _r[A0] = 0, _r[A1] = (u32)w3t);
+    rbox(sr, 2, 24, 164), rbox(sr, 1, 100, 164);
+    C(Dos, -198, _r[D1] = 10);
+    ok("a strip's picture", w && rpx(sr, 25, 165) == 2 && rpx(*(u32 *)(w + 50), 25, 15) == 2 && rpx(sr, 101, 165) == 1,
+       rpx(sr, 25, 165), w ? rpx(*(u32 *)(w + 50), 25, 15) : 9);
+    if (w)
+        C(Int, -72, _r[A0] = w);
+    C(Int, -66, _r[A0] = s);
 }
 /* Insert after the list's end, &lh_Tail: added last (23.60; written through its null successor it would be address 4) */
 static void __attribute__((noinline)) check_insert(void)
@@ -1447,7 +1461,7 @@ static void check_assign(void)
     if (!drawing)                       /* (d57 23.26: the test made both beside this program) */
         ok("own folder as a volume", there("GCOWN:gcalls") && there("gcown:Libs/gcown.library") && !there("GCNONE:nosuch"), 0, 0);
     if (!drawing)
-        ok("own Libs and Fonts", there("LIBS:gcown.library") && there("FONTS:gcown.font"), 0, 0);
+        ok("own Libs and Fonts", there("LIBS:gcown.library") && there("FONTS:gcown.font") && there("FONTS:gcbeside.font"), 0, 0);
 }
 __asm__("vblank: moveq #0,%d0\n rts");
 extern void vblank(void);

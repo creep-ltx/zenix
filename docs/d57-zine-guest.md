@@ -3965,7 +3965,7 @@ Five programs from Aminet that ended by a fault, each looked at until its cause 
 - **A process made by `CreateNewProc`** finds its stack's size at 4(sp), as the main program does, and `pr_ReturnAddr` is set for both.
 - **A window over most of its screen is the screen** (22.13 had it for one window exactly as big). FileMaster has a backdrop window
   below the bar and a small one on it, and writes its lists into the screen's planes; those were covered by the window's own canvas. Now the
-  backmost window draws on the screen's planes when it is half the screen or more, starts at a multiple of 16 and the bar is not in front
+  backmost window draws on the screen's planes when it is half the screen or more (or the only one: 25.7), starts at a multiple of 16 and the bar is not in front
   of it. On a screen shown in a desktop window others may lie over it: the planes are then either *covered* (what is shown) or
   *bare* (the backmost window whole). `zd_enter`, which every drawing and reading call passes, asks for bare when it is that window's
   turn; the next flush puts the others back. What is under them is kept in the window's own canvas, so nothing is lost and the
@@ -4929,3 +4929,21 @@ size and the most colours it has. The answers were measured on AmigaOS 3.1 with 
 `RawPutChar` was dropped. Libraries and ports from other systems say there why they give up (biniax, an SDL game: no graphics card mode).
 With `ZINE_GDEBUG` each line is said on the error output, as "debug: ..."; without it the call does nothing, as before.
 **Checks:** `gcalls view` ("the debug output").
+
+### 25.7 A strip of buttons on the program's own screen (2026-12-30)
+
+LightView opens a borderless window over the bottom 50 lines of its screen, with eight gadgets that have no imagery, and draws the
+picture of the buttons through the screen's RastPort. The buttons were black: the window had a canvas of its own (it is less than half the
+screen), and drawing a gadget marks its place and a little around it as changed, so the empty canvas was put over the picture.
+
+- **A window alone on its screen draws on the screen's planes, whatever its size** (22.13, 23.19). With a second window the half still
+  counts: each change of turn copies what lies over.
+- **A gadget that draws nothing marks nothing as changed.**
+
+**Checks:** `gcalls` ("a strip's picture").
+
+### 25.8 A font that lies beside the program (2026-12-30)
+
+Ishid-o-matic's archive has `narrowpenguin.font` and its folder beside the program, for its installer to copy to FONTS:. The program ended with
+"OpenFont failed!". The program's own folder is now the last one FONTS: looks in, after its `Fonts` (23.26). As there, AmigaOS does not do this; it can only
+find what nothing else has. **Checks:** `gcalls` ("own Libs and Fonts").

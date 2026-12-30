@@ -210,6 +210,7 @@ void gx_progdir(const char *dir)
         if (sys_stat(p, &st) >= 0 && (st.mode & S_IFMT) == S_IFDIR)
             assign_add(as_find(own[i][0]), p);
     }
+    assign_add(as_find("FONTS"), dir);  /* (25.8: a font that lies beside the program, for its installer to copy) */
 }
 
 void gx_dos_init(void)

@@ -350,8 +350,9 @@ DESCRIPTION
     used instead; its classes go where its own installer puts them, with
     a line "MUI: FOLDER" in the prefix's assigns file. An assigns line
     for LIBS: replaces both folders: add /lib/zine/openmui/Libs to it to
-    keep OpenMUI. Folders Libs and Fonts beside the program are looked
-    in last, whatever the assigns file says. A volume or assign that is
+    keep OpenMUI. Folders Libs and Fonts beside the program, and for
+    fonts the program's own folder, are looked in last, whatever the
+    assigns file says. A volume or assign that is
     not there (an installer's, as in Schedule:Data/x) is taken as the
     program's own folder, when that has this name or holds what is asked
     for; zine says so once. A program started with -w that closes

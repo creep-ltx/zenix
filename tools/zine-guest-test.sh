@@ -153,7 +153,7 @@ send zine -w /tests/zine/gdet; echo gdet-rc=$?-$((40+52))\r
 wait -92 60
 send until [ -s /tests/zine/gdet.txt ]; do sleep 1; done; cat /tests/zine/gdet.txt; echo gdet-$((40+53))\r
 wait gdet-93 30
-send mkdir -p /tests/zine/Libs /tests/zine/fonts; echo > /tests/zine/Libs/gcown.library; echo > /tests/zine/fonts/gcown.font; echo own-$((40+8))\r
+send mkdir -p /tests/zine/Libs /tests/zine/fonts; echo > /tests/zine/Libs/gcown.library; echo > /tests/zine/fonts/gcown.font; echo > /tests/zine/gcbeside.font; echo own-$((40+8))\r
 wait own-48 60
 send zine -g /tests/zine/gcalls; echo gcalls-rc=$?-$((40+39))\r
 wait -79 120
@@ -1085,7 +1085,7 @@ calls_checks() {    # $1 the part
     for t in 'blitter calls keep registers' initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh 'many files' 'locale patches' selectoutput \
         setfilesize parentoffh setfiledate links exall 'exall pattern' notify 'notify signal' 'notify wait' 'notify ended' checksignal segments runcommand packets \
         'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'bltpattern jam2' 'bltpattern pattern' 'mask blit' 'text of -1' \
-        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'memory for DMA' MemList 'fast first' 'a task that computes' turns 'tc_Switch, tc_Launch' 'SetFont, DrawImage' CloseWorkBench 'names and bases' 'an active window' 'an old library' pr_SegList 'SetSR, GetCC' 'a short port' 'a lock given back twice' 'a small stack' 'a stack left' PackStructureTags AttachCxObj 'no Akiko' 'a woken task runs' 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" 'small window' "string's place" 'one picture' 'one picture kept' 'one picture again' 'insert at the end' 'file packets' 'old look' borderless 'borderless bar' 'string pens' 'changed box' 'changed box, own screen' 'under the bar' 'the bar stays' "by the window's BitMap" 'behind the bar' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
+        setmaxpen 'sprites, views' 'topaz latin-1' fontextent "a strip's picture" getprefs battclock 'memory for DMA' MemList 'fast first' 'a task that computes' turns 'tc_Switch, tc_Launch' 'SetFont, DrawImage' CloseWorkBench 'names and bases' 'an active window' 'an old library' pr_SegList 'SetSR, GetCC' 'a short port' 'a lock given back twice' 'a small stack' 'a stack left' PackStructureTags AttachCxObj 'no Akiko' 'a woken task runs' 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" 'small window' "string's place" 'one picture' 'one picture kept' 'one picture again' 'insert at the end' 'file packets' 'old look' borderless 'borderless bar' 'string pens' 'changed box' 'changed box, own screen' 'under the bar' 'the bar stays' "by the window's BitMap" 'behind the bar' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
         'mode flags' 'graphics base' 'monitor info' 'best mode' keymap 'layer scroll' \
         'window place' 'list callback' 'image keeps pens' \
         'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' "a task's own traps" 'input timer' trapv 'a date to nowhere' 'lowlevel ports' 'lowlevel interrupts' 'lowlevel time' gameport 'gameport time' 'open a folder' "process's stack" 'grouped numbers' 'keymap resource' assigns 'keyboard.device listed' 'keyboard.device read' 'keyboard.device aborted' "packer's flicker" 'own folder as a volume' 'own Libs and Fonts'; do
@@ -1794,7 +1794,7 @@ send zine -g /tests/zine/gfpu 3 & zine -g /tests/zine/gfpu 7; wait; echo gfpu-do
 wait gfpu-done-42 120
 send ZINE_GDEBUG=1 zine -g /tests/zine/ggad checks COUNT 3 QUIET; echo ggad-rc=$?-$((40+3))\r
 wait -43 120
-send mkdir -p /tests/zine/Libs /tests/zine/fonts; echo > /tests/zine/Libs/gcown.library; echo > /tests/zine/fonts/gcown.font; echo own-$((40+8))\r
+send mkdir -p /tests/zine/Libs /tests/zine/fonts; echo > /tests/zine/Libs/gcown.library; echo > /tests/zine/fonts/gcown.font; echo > /tests/zine/gcbeside.font; echo own-$((40+8))\r
 wait own-48 60
 send zine -g /tests/zine/gcalls; echo gcalls-rc=$?-$((40+39))\r
 wait -79 120

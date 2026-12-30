@@ -457,7 +457,7 @@ static void show(struct zw *w, R r)     /* r in the window's coordinates */
 /* ---- a window that draws on the screen itself (22.13, 23.19) ----
  * On an Amiga a window has no picture of its own: a program with one window over most of its screen draws through the
  * window's RastPort and the screen's, or into the planes, and it is one picture. So the backmost window, when it is half
- * the screen or more, gets the screen's planes for its canvas (and is never copied). Its own canvas takes the picture
+ * the screen or more or the only one, gets the screen's planes for its canvas (and is never copied). Its own canvas takes the picture
  * back before the windows change, a menu, a drag or a screen buffer comes.
  * Other windows may lie over it on a screen shown in a desktop window. The planes then have two states: covered (what is
  * shown), and bare, the backmost window whole. The runtime asks for bare (c_uncover) before that window is drawn on or
@@ -519,7 +519,7 @@ static void direct_on(struct zs *s)
 {
     struct zw *w = s->nl ? s->L[0] : 0;
     if (s->direct || !w || !w->known || (w->x & 15) || w->x < 0 || w->y < 0 || w->x + w->w > s->w || w->y + w->h > s->h ||
-        (u32)w->w * w->h * 2 < (u32)s->w * s->h || w->c.w != w->w || w->c.h != w->h || w->c.depth != s->depth ||
+        (s->nl > 1 && (u32)w->w * w->h * 2 < (u32)s->w * s->h) || w->c.w != w->w || w->c.h != w->h || w->c.depth != s->depth ||
         !w->c.planes || (s->nl > 1 && s->mode != 2) ||
         busy(s) || s->curbm != s->sc + SC_BitMap || has_buffers(s))
         return;

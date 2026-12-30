@@ -648,7 +648,9 @@ void gx_gad_draw(struct gw *g, u8 *gad)
         complement(rp, x, y, x + w - 1, y + h - 1);
     if (f & GFLG_DISABLED)
         ghost(rp, x, y, w, h);
-    gx_dirty(g, x - 4, y - 12, x + w + 4, y + h + 12);   /* its text may lie around it */
+    if (r || P32(gad, GG_Text) || sel || f & GFLG_DISABLED)     /* (a mere place to click draws nothing: what the program put on
+                                                                 * its screen there stays, LightView's picture of buttons) */
+        gx_dirty(g, x - 4, y - 12, x + w + 4, y + h + 12);      /* its text may lie around it */
 }
 
 /* n gadgets from first (-1: all), the last one first: where two overlap the first in the list, which gets the click too, is on
@@ -1003,6 +1005,7 @@ static void onoff(u8 *gad, u8 *w, u8 *req, int off)
             int x, y, wd, h;
             gx_gad_box(g, gad, &x, &y, &wd, &h);
             fillr(gx_rp(g), BGPEN, x, y, x + wd - 1, y + h - 1);
+            gx_dirty(g, x, y, x + wd, y + h);
         }
         gx_gad_draw(g, gad);
     }
