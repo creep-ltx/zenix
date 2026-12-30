@@ -1286,7 +1286,13 @@ void g_ActivateWindow(u8 *w)
         gx_wreq(g, ZSR_ACTIVE, 0, 0, 0);
 }
 void g_BeginRefresh(u8 *w) { (void)w; }
-void g_EndRefresh(u8 *w, u32 done) { (void)w, (void)done; }
+/* (LAYERREFRESH, set when the window grew: MUI redraws nothing without it, 25.12) */
+void g_EndRefresh(u8 *w, u32 done)
+{
+    u8 *l = w ? (u8 *)P32(w, WD_WLayer) : 0;
+    if (l && done)
+        P16(l, 30) &= (u16)~0x80;
+}
 void g_DisplayBeep(u8 *s) { (void)s; dprintf(1, "\a"); }
 u32 g_WindowLimits(u8 *w, s32 a, s32 b, u32 c, u32 d)
 {
@@ -2156,6 +2162,8 @@ static void event(const struct dpyev *raw)
             frame(g);
             gx_gads_draw(g, (u8 *)P32(w, WD_FirstGadget), -1);
         }
+        if (bigger && P32(w, WD_WLayer) && !(P32(w, WD_Flags) & 0x20000))      /* not NOCAREREFRESH */
+            P16(P32(w, WD_WLayer), 30) |= 0x80;
         post(g, IDCMP_NEWSIZE, 0, 0, 0, 0, 0, 0);
         post(g, IDCMP_CHANGEWINDOW, 0, 0, 0, 0, 0, 0);
         if (bigger)

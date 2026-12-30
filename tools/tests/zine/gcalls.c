@@ -1081,7 +1081,7 @@ static void __attribute__((noinline)) check_old_look(void)
 static void __attribute__((noinline)) check_box(void)
 {
     u32 st[] = { 0x80000023, 320, 0x80000024, 200, 0x80000025, 2, 0x80000028, (u32)"Box", 0 };
-    u32 s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st), z[4];
+    u32 s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st), z[4], dm = 0;
     for (int i = 0; i < 4; i++) {
         u32 wt[] = { 0x80000064, 20, 0x80000065, 20, 0x80000066, 100, 0x80000067, 50, i & 2 ? 0x80000070 : 1, s, 0x8000006B, i & 1 ? 0x100F : 0x100E,
                      0x80000072, 80, 0x80000073, 40, 0x80000074, 200, 0x80000075, 90, 0 };
@@ -1093,12 +1093,17 @@ static void __attribute__((noinline)) check_box(void)
         C(Int, -486, _r[A0] = w, _r[D0] = 40, _r[D1] = 30, _r[D2] = 250, _r[D3] = 120);     /* ChangeWindowBox */
         C(Dos, -198, _r[D1] = 25);
         z[i] = *(u32 *)(w + 8);
+        volatile u16 *lf = (u16 *)(*(u32 *)*(u32 *)(w + 50) + 30);      /* its layer's Flags: LAYERREFRESH until EndRefresh(TRUE) */
+        dm = dm * 2 + !!(*lf & 0x80);
+        C(Int, -354, _r[A0] = w), C(Int, -366, _r[A0] = w, _r[D0] = 1);
+        dm = dm * 2 + !!(*lf & 0x80);
         C(Int, -288, _r[A0] = w, _r[D0] = (u32)-190, _r[D1] = (u32)-90);    /* SizeWindow */
         C(Dos, -198, _r[D1] = 25);
         z[i] = z[i] == (i & 1 ? 200u << 16 | 90 : 250u << 16 | 120) ? *(u32 *)(w + 8) : z[i];
         C(Int, -72, _r[A0] = w);
     }
     C(Int, -66, _r[A0] = s);
+    ok("damage after growing", dm == 0xAA, dm, 0);
     ok("changed box", z[0] == (60u << 16 | 30) && z[1] == (80u << 16 | 40), z[0], z[1]);
     ok("changed box, own screen", z[2] == (60u << 16 | 30) && z[3] == (80u << 16 | 40), z[2], z[3]);
 }

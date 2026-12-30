@@ -4974,3 +4974,9 @@ asl's screen mode window lists up to 48 modes (16 before), as a graphics card's 
 GrafX2 runs an instruction only the Apollo 68080 has, with a handler in `tc_TrapCode` that notes the failure and steps over it. The task's handler
 now gets the vectors 4, 10 and 11 (an illegal instruction, line-A, line-F) as it got traps and divisions (23.23, 23.52); without a handler the
 program ends with its line, as before. **Checks:** `gcalls` ("instructions the CPU lacks").
+
+### 25.12 The damage of a window that grew (2026-12-30)
+
+An installer's window (InstallerLG, a MUI program) grew for a longer text and kept its buttons cut in half: MUI looks at `LAYERREFRESH` in the
+layer's flags before it draws anything for `IDCMP_REFRESHWINDOW`, and the bit was never set. It is set when a window grew (not with
+`WFLG_NOCAREREFRESH`) and cleared by `EndRefresh(window, TRUE)`; the whole window counts as damaged. **Checks:** `gcalls` ("damage after growing").
