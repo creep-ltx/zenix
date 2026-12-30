@@ -241,6 +241,10 @@ static void check_rexx(void)
     }
     if (a)
         C(Rx, -132, _r[A0] = (u32)a);
+    for (int off = 168; Rx && off <= 232; off += 16) {                                 /* RxsLib's lists: empty, clips 200 */
+        u8 *l = (u8 *)Rx + off;
+        good = good && *(u8 **)l == l + 4 && !*(u32 *)(l + 4) && *(u8 **)(l + 8) == l;
+    }
     ok("rexxsyslib", good, len, filled);
 }
 

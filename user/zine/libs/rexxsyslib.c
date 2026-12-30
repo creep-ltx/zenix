@@ -130,3 +130,19 @@ void c_RxFreePort(u8 *p)
     P8(p, 14) = 2, P8(p, 15) = 0xFF;
 }
 u32 c_RxLock(u32 res) { (void)res; return 1; }
+
+/* The base's own fields (struct RxsLib, rexx/rxslib.h): programs walk its lists between LockRexxBase and UnlockRexxBase
+ * (ClipEdit the clips); all empty here, as there is no RexxMast. */
+void c_RxSetup(void)
+{
+    u8 *b = (u8 *)zl_base;
+    static const u8 lists[] = { 168, 184, 200, 216, 232 };      /* tasks, libraries, clips, messages, programs */
+    P32(b, 36) = (u32)zl_sys, P32(b, 40) = (u32)zl_dos;
+    for (u32 i = 0; i < sizeof lists; i++) {
+        u8 *l = b + lists[i];
+        P32(l, 0) = (u32)(l + 4), P32(l, 4) = 0, P32(l, 8) = (u32)l;
+    }
+    u8 *p = b + 128;                    /* rl_RexxPort: not public, nobody waits at it */
+    P8(p, 8) = 4, P8(p, 14) = 2;        /* NT_MSGPORT, PA_IGNORE */
+    P32(p, 20) = (u32)(p + 24), P32(p, 28) = (u32)(p + 20), P8(p, 32) = 5;
+}

@@ -3,10 +3,10 @@
  * each one's single code hunk. LIBRARY name, version, revision, idstring, then VEC lines (a function's stub, or 0: a
  * call not written yet, which the runtime turns into its stop line) and ENDLIB. The library's C code (freestanding: only
  * exec and dos through their bases, zl_call) gets ExecBase and DOSBase in zl_sys and zl_dos at its initialisation.
- * A setup function (C, no arguments) runs last in the initialisation, when one is named.
+ * A setup function (C, no arguments) runs last in the initialisation, when one is named; size: the base's bytes, cleared.
  * The RomTag, the auto-init table and Open/Close/Expunge as the RKRM Libraries ("Exec Libraries") describe them. */
 #include "../zcf.i"
-.macro LIBRARY name, ver, rev, id, setup
+.macro LIBRARY name, ver, rev, id, setup, size=34 + 2
     .section .text.start,"ax"
     .globl  _start
 _start:
@@ -28,7 +28,7 @@ zl_name: .asciz "\name"
 zl_id:   .asciz "\id"
     .even
 zl_inittab:
-    .long   34 + 2                  /* struct Library, and a word */
+    .long   \size                  /* struct Library, and a word (or more: rexxsyslib's own fields) */
     .long   zl_vectors
     .long   0
     .long   zl_init

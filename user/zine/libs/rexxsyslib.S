@@ -2,7 +2,7 @@
 /* rexxsyslib.library's start and vectors (DESIGN D57, docs/d57-zine-guest.md 17.6; rexxsyslib_lib.fd's order: the
  * private slots and the V45 ones after -456 stop as missing calls) */
 #include "zlib.i"
-    LIBRARY rexxsyslib.library, 36, 1, "rexxsyslib 36.1 (8.12.2026) Zenix guest"
+    LIBRARY rexxsyslib.library, 36, 2, "rexxsyslib 36.2 (30.12.2026) Zenix guest", c_RxSetup, 256
     VEC 0                      /* -30 private */
     VEC 0                      /* -36 private */
     VEC 0                      /* -42 private */
