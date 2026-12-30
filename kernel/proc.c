@@ -1441,6 +1441,7 @@ void proc_kill(struct proc *p)
     if (p->wait_msg)
         ipc_cancel_mark(p);             /* D23 5.1: its server may answer -EINTR (a call taken back above is done) */
 }
+static u8 gt_held;                      /* guests that write the timer's registers themselves (GUEST_TIMER 2) */
 
 static __attribute__((noinline)) void gtimer_off(struct proc *p);
 void proc_exit(int code)
@@ -1502,6 +1503,8 @@ void proc_exit(int code)
     mem_free((void *)p->gcia);
     p->gcia = p->gblit = p->gsnd = p->gstray = 0;
     gtimer_off(p);
+    gt_held -= p->gheld;
+    p->gheld = 0;
     kfree(p->sig_mask);                 /* D16: the handlers' masks (no handler runs once exiting) */
     p->sig_mask = 0;
     cwd_drop(p->cwd);                   /* OS-6: a zombie's working directory is "/" (umount's busy check) */
@@ -1868,7 +1871,7 @@ static void gtimer_off(struct proc *p)
     CIAA(CIA_CRB) = 0;
     gt_proc = 0;
 }
-int gtimer_busy(void) { return gt_proc != 0; }
+int gtimer_busy(void) { return gt_proc || gt_held; }
 void gtimer_isr(void)
 {
     if (!input_wheel_isr() && gt_proc)  /* (between guests the mouse's wheel has the timer: D135) */
@@ -1896,6 +1899,12 @@ static long gtimer_set(struct proc *c, u32 a)
 {
     if (!c->g4)
         return -EPERM;
+    if (a == 2) {                       /* (until it ends: a program sets the timer first and asks for the interrupt then) */
+        if (!c->gheld)
+            c->gheld = 1, gt_held++;
+        input_wheel_isr();
+        return 0;
+    }
     if (gt_proc && gt_proc != c)
         return -EBUSY;
     if (!a) {

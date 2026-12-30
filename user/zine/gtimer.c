@@ -207,7 +207,7 @@ s32 gx_timer_soon(u32 now)
 /* ---- exec's IO calls ---- */
 /* the runtime's devices loaded from files on demand (/lib/zine/libs/NAME.device, guest.c's loader): their BeginIO
  * (-30), AbortIO (-36), Open (-6) and Close (-12) are called as exec calls them */
-#define NFDEV 4
+#define NFDEV 8
 static u8 *fdev[NFDEV];
 u32 gx_dev_file(const char *name);      /* guest.c */
 static u8 *fdev_open(const char *name)
@@ -230,7 +230,10 @@ static u8 *fdev_of(u8 *io)
     for (int i = 0; d && i < NFDEV; i++)
         if (fdev[i] == d)
             return d;
-    return 0;
+    /* one that gives every opener a base of its own (25.1: ibmcon.device), named by its Open in the request */
+    if (d == gx_timer || d == gx_audio || d == gx_inputdev || d == gx_kbddev)
+        return 0;                       /* (the runtime's own have no Open or Close to call) */
+    return d && !((u32)d & 1) && c_TypeOfMem((u32)d) && P8(d, ZO_Node_ln_Type) == NT_DEVICE && P16(d, -30) == 0x4EF9 ? d : 0;
 }
 /* console.device's units on windows (22.9): the file's own calls -60 (a unit opened or closed) and -54 (a window's
  * event its IDCMP did not take), known by its base once a unit was opened */
@@ -286,7 +289,7 @@ s32 g_OpenDevice(const char *name, u32 unit, u8 *io, u32 flags)
         P8(io, IO_Error) = (u8)e;
         return e;
     }
-    u8 *dev = p ? fdev_open(p) : 0;     /* a device of the runtime's from a file (17.6: clipboard.device) */
+    u8 *dev = p ? fdev_open(name) : 0;  /* a device from a file: the runtime's (17.6: clipboard.device), the program's (25.1) */
     if (dev) {
         P32(io, IO_Device) = (u32)dev;
         P32(io, IO_Unit) = unit;

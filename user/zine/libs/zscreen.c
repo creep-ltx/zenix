@@ -133,8 +133,9 @@ struct zw {                             /* a window on a custom screen, or a scr
     s16 hx0, hy0, hx1, hy1;             /* its changes held while a drag or a menu is on the screen (window's own) */
     u8 held;
     u8 known;                           /* (22.13) the runtime has its id: ZSR_DIRECT */
-    u8 pend;                            /* activated at its first request (the runtime knows its id by then) */
+    u8 pend;                            /* activated at its first request, or (ZSR_DIRECT 2) when it is open */
     struct dpyptr *ptr;                 /* (21.3) its own pointer (WS_POINTER from the runtime, a copy), 0 none */
+    u32 turn;                           /* (25.1) the count when it became the active one last, 0 never */
 };
 struct zcop { u16 y, x, reg, pad; u32 rgb; };    /* from line y, pixel x: colour reg */
 struct zs {
@@ -1812,8 +1813,11 @@ static void activate(struct zs *s, struct zw *w)
 {
     if (s->active == w)
         return;
+    static u32 turns;
     struct zw *old = s->active;
     s->active = w;
+    if (w)
+        w->turn = ++turns;
     if (old)
         tell(old, EV_FOCUS, 0, 0, 0, 0, 0);
     if (w)
@@ -1912,7 +1916,15 @@ static void win_gone(struct zw *w)
     if (w->ptr)
         FreeVec(w->ptr), w->ptr = 0;
     if (s->active == w) {
-        s->active = 0, bar_draw(s);
+        struct zw *b = 0;               /* the keys go back to the one that had them before it (25.1) */
+        s->active = 0;
+        for (int i = 0; i < s->nl; i++)
+            if (s->L[i]->turn && (!b || s->L[i]->turn > b->turn))
+                b = s->L[i];
+        if (b)
+            activate(s, b);
+        else
+            bar_draw(s);
         if (hadptr)
             show_ptr(s);
     }
@@ -1961,7 +1973,7 @@ static int c_req(int id, int type, u32 a1, u32 a2, u32 a3)
     struct zw *w = of_win(id);
     if (!w)
         return -ENOENT;
-    if (w->pend && type != DPY_WIN_CLOSE && type != ZSR_DIRECT)
+    if (w->pend && type != DPY_WIN_CLOSE && (type != ZSR_DIRECT || a1 == 2))
         w->pend = 0, win_activate_new(w);
     switch (type) {
     case DPY_CANVAS: {
@@ -1974,10 +1986,15 @@ static int c_req(int id, int type, u32 a1, u32 a2, u32 a3)
         return 0;
     case ZSR_DIRECT:
         w->known = 1;
+        if (a1 == 2)
+            return 0;
         if (a1)
             direct_on(w->s);
         else
             direct_off(w->s, 1);
+        return 0;
+    case ZSR_ACTIVE:
+        activate(w->s, w);
         return 0;
     case DPY_WIN_CLOSE:
         win_gone(w);

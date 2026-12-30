@@ -113,6 +113,7 @@ typedef signed char s8;
 #define LY_SIZEOF 160
 #define NCR 64                          /* a clip region's rectangles that are drawn */
 u32 l_InstallLayerHook(u8 *l, u32 hook);
+u32 l_InstallLayerInfoHook(u8 *li, u32 hook);
 void l_DoHookClipRects(u32 hook, u8 *rp, const s16 *r);     /* g47.c */
 #define DRI_SIZEOF 50                   /* dri_Version 0, NumPens 2, Pens 4, Font 8, Depth 12, Resolution 14, Flags 18 */
 
@@ -501,6 +502,7 @@ void gx_task_start_main(u8 *t);
 void gx_idle(void);                     /* nothing ready: pump events and wait */
 void gx_wake(u8 *task, u32 sigs);       /* Signal without the switch (the pump) */
 void gx_sleeper(u8 *task, u32 at);      /* SIGF_SINGLE to task at the tick at */
+void gx_no_sleeper(u8 *task);
 void gx_vsleeper(u8 *task, u32 vc);     /* ... when the vertical-blank count reaches vc (WaitTOF, 21.1) */
 u32 c_FindTask(const char *name);
 u32 c_AllocSignal(u32 n);
@@ -526,7 +528,8 @@ int gx_top(const u8 *ly, const u8 *bm); /* how many lines that is for this layer
 void gx_under(const u8 *bm, int on);    /* the BitMap is that window's own canvas for a moment (1), the screen's planes again (0) */
 extern int gx_covered;                  /* (23.19) such windows with others over them in the planes now */
 void gx_cover(int d);
-void gx_uncover(u8 *ly);                /* layer ly's window whole in the planes before it is drawn on or read */
+void gx_uncover(u8 *ly);                /* layer ly's window (0: every one) whole in the planes before it is drawn on or read */
+void l_LockAll(void);
 void gx_dos_init(void);
 void gx_dos_root(u8 *port);               /* gdos.c: DosBase's RootNode and the list from it (22.11) */
 u32 gx_fh_new(int fd, int own);         /* a FileHandle on descriptor fd (a BPTR) */
@@ -553,6 +556,17 @@ struct zc_ops {
     void (*drain)(void);
 };
 extern const struct zc_ops *gx_zc;
+/* the network (25): bsdsocket.library's waiting sockets, 0 until a program opened it (libs/bsdsocket.c has the same) */
+struct bs_ops {
+    u32 abi;
+    int (*fds)(struct pollfd *pf, int max);
+    void (*after)(const struct pollfd *pf, int n);
+    u32 (*home)(u32 slot);
+    void (*close)(u8 *base);
+};
+extern const struct bs_ops *gx_bs;
+void gx_net_look(void);                 /* gexec.c: its sockets looked at, once a tick */
+int gx_alive(u8 *task);
 const struct zc_ops *gx_zcon(void);
 extern u8 gx_vport[];                  /* gdosm.c: the volume's (23.9) */
 extern u8 gx_hport[], gx_cport[];      /* gdosm.c: the terminal's port (23.7), the console windows' (23.44) */

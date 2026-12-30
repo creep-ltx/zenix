@@ -259,14 +259,14 @@ DESCRIPTION
     30, and not "added". (An AmigaOS program named install, uninstall, list,
     add or workbench in the current folder runs as zine ./list.)
 
-    zine add FILE... puts a library or a font of yours into the prefix: a
-    file named *.library, *.class, *.gadget, *.image or *.datatype into
-    SYS/Libs (the last three into its folder gadgets, images or
-    datatypes), an add-on class of MUI (*.mcc, *.mcp, *.mui) into its
-    folder MUI, a *.font file with the folder of its sizes, which must
-    lie beside it, into SYS/Fonts. One of that name there already is
-    replaced. zine list shows them under "added", and zine uninstall
-    added removes them all.
+    zine add FILE... puts a library, a font or a device of yours into the
+    prefix: a file named *.library, *.class, *.gadget, *.image or
+    *.datatype into SYS/Libs (the last three into its folder gadgets,
+    images or datatypes), an add-on class of MUI (*.mcc, *.mcp, *.mui)
+    into its folder MUI, a *.device into SYS/Devs, a *.font file with the
+    folder of its sizes, which must lie beside it, into SYS/Fonts. One of
+    that name there already is replaced. zine list shows them under
+    "added", and zine uninstall added removes them all.
 
     A program that zine -w started and that ends without having opened a
     window, after a library or font was not found, gets a last line that
@@ -278,70 +278,67 @@ DESCRIPTION
 
     zine workbench FOLDER points the prefix at your own AmigaOS files: a
     folder with Libs (it is refused without) and any of Classes, Fonts,
-    Locale, C and Devs from a Workbench disk or drawer, copied there or
-    on a mounted AmigaOS
-    volume (mount -t pfs3 or ffs, read-only). Programs in guest mode (-g
-    and -w) then find a library, font, catalog or command there when
-    nothing before it has it: Zenix's own come first, then the prefix's
-    SYS folders, then OpenMUI. A program can read the files there, not
-    change or delete them. exec, dos, graphics, intuition and the other
-    parts that live in the Amiga's ROM are always ZINE's, and libraries
-    that drive hardware or need AmigaOS's own insides (68040, 68060,
-    bsdsocket, Picasso96API, cybergraphics, poseidon, ahi, ixemul, mmu
-    and a few more) are not taken from there: the program hears that they
-    are not installed. A program that asks for a newer version of a
-    library than Zenix's own gets the Workbench's. Its datatypes.library
-    goes before Zenix's (it shows every picture type it has a class for;
-    C/AddDataTypes and Devs/DataTypes are needed too). Its
+    Locale, C and Devs from a Workbench disk or drawer, copied there or on a
+    mounted AmigaOS volume (mount -t pfs3 or ffs, read-only). Programs in
+    guest mode (-g and -w) then find a library, font, catalog or command
+    there when nothing before it has it: Zenix's own come first, then the
+    prefix's SYS folders, then OpenMUI. A program can read the files there,
+    not change or delete them. exec, dos, graphics, intuition and the other
+    parts that live in the Amiga's ROM are always ZINE's, and libraries that
+    drive hardware or need AmigaOS's own insides (68040, 68060, bsdsocket,
+    Picasso96API, cybergraphics, poseidon, ahi, ixemul, mmu and a few more)
+    are not taken from there: the program hears that they are not installed
+    (bsdsocket: it gets ZINE's own). A program that asks for a newer version
+    of a library than Zenix's own gets the Workbench's. Its
+    datatypes.library goes before Zenix's (it shows every picture type it
+    has a class for; C/AddDataTypes and Devs/DataTypes are needed too). Its
     Devs/Keymaps and Devs/Printers are KEYMAPS: and PRINTERS:. zine
-    workbench prints the folder (or none), zine workbench none takes
-    it away; the files stay. It is a link named Workbench in the
-    prefix. The programs with a tool icon in its drawers Utilities,
-    Tools and Programs are put in ~/.config/zdesk/amiga, so Zenith's
-    Amiga Programs and zdesk's Amiga menu start them (run it again
-    after adding one); another folder, or none, takes those lines out
-    and leaves the others.
+    workbench prints the folder (or none), zine workbench none takes it
+    away; the files stay. It is a link named Workbench in the prefix. The
+    programs with a tool icon in its drawers Utilities, Tools and Programs
+    are put in ~/.config/zdesk/amiga, so Zenith's Amiga Programs and zdesk's
+    Amiga menu start them (run it again after adding one); another folder,
+    or none, takes those lines out and leaves the others.
 
     Guest mode has exec, dos (files, folders, ReadArgs, patterns, variables,
-    Assign), the window
-    parts of graphics (areas, ellipses, blits, clip regions) and
-    intuition with Intuition's gadgets, GimmeZeroZero windows, gadtools
-    (its twelve kinds and its menus), layers, utility, the math
+    Assign), the window parts of graphics (areas, ellipses, blits, clip
+    regions) and intuition with Intuition's gadgets, GimmeZeroZero windows,
+    gadtools (its twelve kinds and its menus), layers, utility, the math
     libraries, keymap, timer.device, input.device (its handlers see the
-    program's own windows' events) and console.device on a window (text
-    with its colours and styles, keys; no memory of the text, no copy
-    and paste);
+    program's own windows' events) and console.device on a window (text with
+    its colours and styles, keys; no memory of the text, no copy and paste);
     icon.library, locale.library (English built in; catalogs from
-    LOCALE:Catalogs/LANGUAGE for the language in ENV:Language),
-    asl.library (the file, font and screen mode requesters) and
-    diskfont.library (the fonts in FONTS:, the prefix's SYS/Fonts then
-    /usr/share/fonts/amiga) are loaded from /lib/zine/libs only when a
-    program opens them, and a program's own libraries from the prefix's
-    LIBS:. So is cybergraphics.library: a graphics card program's true
-    colours become the nearest of the screen's pens (it has no screens
-    or modes of its own, and says so). Real Aminet
-    programs run: VClock, Lister and Calci. The window's menus are in
-    the desktop's bar (sub-items, check marks, Right Amiga shortcuts);
-    EasyRequest shows a small requester, and a requester of the program's
-    own lies on its window; the title bar drags the window
-    and the depth gadget raises or lowers it, as MoveWindow,
-    WindowToFront and WindowToBack do from the program. A program that
-    detaches from the shell (its main task ends while another lives on)
-    gives the prompt back at once, zine ending with the main task's
-    return code; the guest ends with its last task (a helper task that
-    a library started for itself does not count). A menu closed
-    without a pick gives the program MENUNULL; MENUVERIFY is sent before
-    its menus show, but they do not wait for the answer. A
-    program that calls a function guest mode does not have yet stops
-    with a line naming it (status 3), one that needs the hardware with
-    "zine -t" in its line. Names are found without case in every part
-    of a path, as AmigaDOS finds them (PROGDIR:Images/x opens
-    images/x). A window opened with WA_Zoom has the zoom gadget in its
-    title bar, left of the depth gadget. The font requester shows the
-    pen, style and draw mode gadgets a program asks for (FOF_DOFRONTPEN,
-    FOF_DOBACKPEN, FOF_DOSTYLE, FOF_DODRAWMODE). zine install, and
-    "Install" in the desktop's file view for an Amiga archive, remove
-    an unpack folder an install that crashed left behind.
+    LOCALE:Catalogs/LANGUAGE for the language in ENV:Language), asl.library
+    (the file, font and screen mode requesters) and diskfont.library (the
+    fonts in FONTS:, the prefix's SYS/Fonts then /usr/share/fonts/amiga) are
+    loaded from /lib/zine/libs only when a program opens them, and a
+    program's own libraries from the prefix's LIBS:. So is bsdsocket.library
+    (AmiTCP's interface, version 4): network programs, a telnet or an IRC
+    client, use Zenix's network as it is set up; about ten connections at
+    once, no urgent data, and a number is not looked up to a name. So is
+    cybergraphics.library: a graphics card program's true colours become the
+    nearest of the screen's pens (it has no screens or modes of its own, and
+    says so). Real Aminet programs run: VClock, Lister and Calci. The
+    window's menus are in the desktop's bar (sub-items, check marks, Right
+    Amiga shortcuts); EasyRequest shows a small requester, and a requester
+    of the program's own lies on its window; the title bar drags the window
+    and the depth gadget raises or lowers it, as MoveWindow, WindowToFront
+    and WindowToBack do from the program. A program that detaches from the
+    shell (its main task ends while another lives on) gives the prompt back
+    at once, zine ending with the main task's return code; the guest ends
+    with its last task (a helper task that a library started for itself does
+    not count). A menu closed without a pick gives the program MENUNULL;
+    MENUVERIFY is sent before its menus show, but they do not wait for the
+    answer. A program that calls a function guest mode does not have yet
+    stops with a line naming it (status 3), one that needs the hardware with
+    "zine -t" in its line. Names are found without case in every part of a
+    path, as AmigaDOS finds them (PROGDIR:Images/x opens images/x). A window
+    opened with WA_Zoom has the zoom gadget in its title bar, left of the
+    depth gadget. The font requester shows the pen, style and draw mode
+    gadgets a program asks for (FOF_DOFRONTPEN, FOF_DOBACKPEN, FOF_DOSTYLE,
+    FOF_DODRAWMODE). zine install, and "Install" in the desktop's file view
+    for an Amiga archive, remove an unpack folder an install that crashed
+    left behind.
 
     MUI programs (step (e)) run with OpenMUI, the open MUI work-alike, a
     package of its own (zpkg -S openmui) installed in /lib/zine/openmui;
@@ -585,9 +582,10 @@ EXAMPLES
     zine -w ~/.zine/default/Work/HippoPlayer/HiP     (HippoPlayer)
 
 EXIT STATUS
-    The program's return code; 1 when it could not run, crashed or was
-    stopped; 2 for bad arguments. A guest (-g): 3 when it called what
-    guest mode does not have yet, 139 when it ended by a fault.
+    The program's return code (0 for a program started with -w, which has
+    none); 1 when it could not run, crashed or was stopped; 2 for bad
+    arguments. A guest (-g): 3 when it called what guest mode does not have
+    yet, 139 when it ended by a fault.
     install, uninstall, list, add: 0, 1 when something failed (said), 2 for
     bad arguments.
 

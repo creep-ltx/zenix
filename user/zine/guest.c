@@ -4,6 +4,7 @@
  * address 4, faults as SIGILL, the FPU), the program loaded by ZINE's hunk loader, its main Process with a CLI, and
  * the stop line for a library call guest mode does not have yet. */
 #include "guest.h"
+#include "../zhost.h"
 #include "hunk.h"
 #include "lvo.h"
 #include "zscreen.h"
@@ -45,8 +46,11 @@ static const char *libname[G_NMAX] = { "exec.library", "dos.library", "graphics.
  * guest mode lacks (the program may then go wrong: what it says after the first line is not to be trusted) */
 static int probe = -1;
 void gx_missing_c(u32 slot);
+const struct bs_ops *gx_bs;
 void gx_missing_c(u32 slot)
 {
+    if (gx_bs)
+        slot = gx_bs->home(slot);
     if (probe < 0)
         probe = getenv("ZINE_GPROBE") != 0;
     for (int i = 0; i < G.nlib; i++) {
@@ -109,7 +113,7 @@ static struct gtr { u8 *base; u32 *to; } gtr[G_NMAX];
 u32 gx_trace_c(u32 ret, const u32 *r);
 u32 gx_trace_c(u32 ret, const u32 *r)
 {
-    u32 slot = ret - 6;
+    u32 slot = gx_bs ? gx_bs->home(ret - 6) : ret - 6;
     for (int i = 0; i < G_NMAX; i++) {
         u8 *b = gtr[i].base;
         if (!b || slot >= (u32)b || slot < (u32)b - P16(b, ZO_Library_lib_NegSize))
@@ -526,6 +530,22 @@ int gx_in_lib(u32 pc)
 }
 /* a library from a file: the runtime's own (/lib/zine/libs) first; when that is older than ver, or there is none, the
  * prefix's LIBS:, the user's Workbench last (23): a second one of the same name beside ours is fine */
+/* the network's library gets the runtime's half (25) */
+#define BS_ABI 1                        /* (as bsdsocket.c's: they ship together) */
+static void bs_sleep(u8 *t, u32 at) { if (at) gx_sleeper(t, at); else gx_no_sleeper(t); }
+static void bs_log(const char *s) { if (getenv("ZINE_GDEBUG")) gx_say("syslog: %s", s); }
+static const struct { u32 abi; u32 (*now)(void); void (*sleeper)(u8 *, u32); void (*wake)(u8 *, u32); int (*alive)(u8 *);
+                      const char *(*host)(char *); void (*log)(const char *); }
+    bs_rt = { BS_ABI, gx_now, bs_sleep, gx_wake, gx_alive, zhostname, bs_log };
+static void bs_give(u8 *lib)
+{
+    gx_bs = (const struct bs_ops *)gx_libcall((u32)lib - 360, (u32)lib, 0, (u32)&bs_rt, 0, 0);
+    if (gx_bs && gx_bs->abi != BS_ABI)
+        gx_bs = 0;
+    if (!gx_bs)
+        gx_say("bsdsocket.library is not this runtime's: no network");
+}
+/* ours_only: 1 the runtime's own only, 2 a device of the program's or the prefix's (25.1) */
 static u32 lib_file(const char *name, int ours_only, u32 ver)
 {
     char p[300], msg[200];
@@ -539,22 +559,22 @@ static u32 lib_file(const char *name, int ours_only, u32 ver)
     /* the Workbench's datatypes.library is the whole one (its classes, every format): before ours, which shows ILBM only */
     int whole = !path && !ours_only && name_is(bn, "datatypes.library") && gx_path("LIBS:datatypes.library", p, sizeof p) >= 0 &&
                 gx_in_wb(p);
-    if (!path && !whole) {                        /* a plain name: the runtime's own first */
+    if (!path && !whole && ours_only != 2) {      /* a plain name: the runtime's own first */
         snprintf(p, sizeof p, "/lib/zine/libs/%s", bn);
         seg = gx_loadseg(p, msg, sizeof msg);
         const u8 *ort = seg && !ours_only ? zr_romtag(seg) : 0;
         if (ort && too_old(ort[11], bn, ver))
             gx_unloadseg(seg), seg = 0, snprintf(msg, sizeof msg, "no such file");
     }
-    if (!seg && (path || whole || strstr(msg, "no such file")) && !ours_only) {   /* the prefix's LIBS: (a path: as given, a
+    if (!seg && (path || whole || ours_only == 2 || strstr(msg, "no such file")) && ours_only != 1) {   /* the prefix's LIBS: (a path: as given, a
                                                                           * relative one in LIBS:, as ramlib looks) */
         char an[160];
         own = 0;
         if (strchr(name, ':'))
             snprintf(an, sizeof an, "%s", name);
         else
-            snprintf(an, sizeof an, "LIBS:%s", name);
-        int in = gx_path(an, p, sizeof p) >= 0 && !(gx_in_wb(p) && wb_not(bn));
+            snprintf(an, sizeof an, "%s:%s", ours_only == 2 ? "DEVS" : "LIBS", name);
+        int in = gx_path(an, p, sizeof p) >= 0 && !(gx_in_wb(p) && (ours_only == 2 || wb_not(bn)));
         if (in)
             seg = gx_loadseg(p, msg, sizeof msg);
         if (!seg && (!in || strstr(msg, "no such file")) && !strchr(name, ':') && gx_path(name, p, sizeof p) >= 0)
@@ -596,6 +616,8 @@ static u32 lib_file(const char *name, int ours_only, u32 ver)
         return 0;
     }
     memcpy(cp, bn, n);
+    if (own && name_is(bn, "bsdsocket.library"))
+        bs_give(lib);
     if (getenv("ZINE_GDEBUG"))
         gx_say("%s %u.%u loaded from %s", bn, P16(lib, ZO_Library_lib_Version), P16(lib, ZO_Library_lib_Revision), p);
     return (u32)lib;
@@ -613,7 +635,19 @@ u32 gx_dev_file(const char *name)
                 return (u32)G.lib[i];
         return lib_file(ours[k], 1, 0);
     }
-    return 0;
+    /* a device in a file (25.1: DCTelnet's ibmcon.device): from DEVS: or the path given, never a real Workbench's (those
+     * drive the chips) */
+    const char *b = name;
+    for (const char *q = name; *q; q++)
+        if (*q == ':' || *q == '/')
+            b = q + 1;
+    u32 n = strlen(b);
+    if (n < 8 || strcmp(b + n - 7, ".device"))
+        return 0;
+    for (int i = 0; i < G.nlib; i++)
+        if (name_is(b, libname[i]))
+            return i == G_TIMER ? 0 : (u32)G.lib[i];
+    return lib_file(name, 2, 0);
 }
 
 static u8 said_lib[8];
@@ -735,6 +769,8 @@ void g_CloseLibrary(u8 *b)
             gx_libcall((u32)b - 12, (u32)b, 0, 0, 0, 0);
         else if (b == G.lib[i] && P16(b, ZO_Library_lib_OpenCnt))
             P16(b, ZO_Library_lib_OpenCnt)--;
+    if (b && gx_bs)
+        gx_bs->close(b);                /* (an opener's own base: 25) */
 }
 
 /* ---- BOOPSI on demand (16.4): intuition's object functions start as "jsr gx_boopsi"; the first call loads the runtime's
@@ -1068,14 +1104,15 @@ static void bases(void)
     /* step (c) (14.3): layers.library, small: the clip region and the locks as counters */
     extern void gs_NewLayerInfo(void), gs_DisposeLayerInfo(void), gs_InitLayers(void), gs_CreateUpfront(void),
         gs_CreateBehind(void), gs_DeleteLayer(void), gs_WhichLayer(void), gs_InstallLayerHook(void),
-        gs_DoHookClipRects(void), gs_UpfrontHook(void), gs_BehindHook(void), gs_ScrollLayer(void);       /* (the program's own layers, 22.18) */
+        gs_DoHookClipRects(void), gs_UpfrontHook(void), gs_BehindHook(void), gs_ScrollLayer(void), gs_InstallLayerInfoHook(void), gs_LockAll(void);       /* (the program's own layers, 22.18) */
     static const u16 ly_lvo[] = { 174, 96, 102, 120, 138, 108, 114, 78, 84, 144, 150, 30, 36, 42, 90, 132, 156, 162, 222, 228, 234, 240, 198, 216,
-                                  186, 192, 72 };
-    static void (*const ly_fn[])(void) = { gs_InstallClipRegion, gs_lnop, gs_lnop, gs_lnop, gs_lnop, gs_lnop, gs_lnop,
+                                  186, 192, 72, 204 };
+    static void (*const ly_fn[])(void) = { gs_InstallClipRegion, gs_LockAll, gs_lnop, gs_LockAll, gs_lnop, gs_LockAll, gs_lnop,
                                            gs_ltrue, gs_lnop, gs_NewLayerInfo, gs_DisposeLayerInfo, gs_InitLayers,
                                            gs_CreateUpfront, gs_CreateBehind, gs_DeleteLayer, gs_WhichLayer, gs_ltrue,
                                            gs_lnop, gs_lnop, gs_ltrue, gs_ltrue, gs_ltrue,    /* (V45: 23.2) */
-                                           gs_InstallLayerHook, gs_DoHookClipRects, gs_UpfrontHook, gs_BehindHook, gs_ScrollLayer };
+                                           gs_InstallLayerHook, gs_DoHookClipRects, gs_UpfrontHook, gs_BehindHook, gs_ScrollLayer,
+                                           gs_InstallLayerInfoHook };
     gx_lib_add("layers.library", base_new("layers.library", 40, 64, ly_lvo, ly_fn, sizeof ly_lvo / 2));
     /* console.device for RawKeyConvert, keymap.library (14.5, bkeys.c) */
     extern void gs_RawKeyConvert(void), gs_MapANSI(void), gs_AskKeyMapDefault(void);
@@ -1754,9 +1791,11 @@ int main(int argc, char **argv)
         P32(pr, ZO_Process_pr_CIS) = P32(pr, ZO_Process_pr_COS) = 0;
         u32 nargs = (u32)argc - 1;
         wbmsg = (u8 *)gx_alloc(SM_SIZEOF + nargs * WA_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR);
-        wbport = (u8 *)c_CreateMsgPort();
+        wbport = (u8 *)gx_alloc(ZO_MsgPort_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR);
         if (!wbmsg || !wbport)
             gx_die("starting", zwhy("out of memory"));
+        gx_port_init(wbport, 0, 0);     /* the Workbench's, so no signal of the program's: DCTelnet asks for number 31 */
+        P8(wbport, ZO_MsgPort_mp_Flags) = 2;            /* PA_IGNORE */
         u8 *wa = wbmsg + SM_SIZEOF;
         for (u32 i = 0; i < nargs; i++)
             if (wbarg(wa + i * WA_SIZEOF, argv[1 + i]) < 0)
@@ -1812,6 +1851,8 @@ int main(int argc, char **argv)
     if (wb && !c_GetMsg(wbport))        /* the startup code replies its message at its end (after Forbid) */
         gx_say("the program ended without replying its Workbench message");
     int quiet = !gx_had_win && !had_scr;
+    if (wb)                             /* (what d0 happened to hold: Workbench never looks at it) */
+        rc = 0;
     if (wb && gx_gone[0] && quiet) {    /* closed at once, nothing seen: why, most likely (23.26) */
         gx_say("closed without a window; not found: %s (if you have it: zine add FILE)", gx_gone);
         if (!sys_isatty(2))             /* started from the desktop: ask for it (24) */

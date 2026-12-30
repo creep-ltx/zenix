@@ -342,8 +342,9 @@ static const char *load(const u8 *d, unsigned n, struct af_font *f, void *(*allo
         u32 off = be16(l), w = be16(l + 2);
         if (w > AF_MAXW)
             return "a glyph wider than 64 pixels";
-        if (off + w > mod * 8)
-            return "a glyph outside its row";
+        for (int k = 0; w && k < np; k++)               /* a picture that runs past its row goes on in the next, as on AmigaOS */
+            if ((u32)(plane[k] - h) + (ys - 1) * mod + ((off + w + 7) >> 3) > hl)
+                return "a glyph outside its hunk";
         int kern = ptr[3] ? (short)be16(h + ptr[3] + 2 * e) : 0;
         int space = ptr[2] ? (short)be16(h + ptr[2] + 2 * e) : (int)xs;
         if (kern < -64 || kern > 64)

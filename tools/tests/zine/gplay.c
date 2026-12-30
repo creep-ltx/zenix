@@ -268,9 +268,10 @@ u32 gmain(void)
     }
     if (mode != 'c' && mode != 'h') {
         start();
+        u32 b = eclo();
         Delay(100);
-        u32 a = n;
-        say("timer", a >= 98 && a <= 102, a, longest);
+        u32 a = n, ran = (eclo() - b) / PERIOD;     /* (the clock's word: Delay may end late, the desktop paints the window) */
+        say("timer", a + 2 >= ran && a <= ran + 1 && ran >= 98 && longest < PERIOD * 3 / 2, a, longest);
         stop();
         lates();
     }

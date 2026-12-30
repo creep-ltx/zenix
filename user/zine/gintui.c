@@ -661,9 +661,12 @@ int gx_covered;
 void gx_cover(int d) { gx_covered += d; }
 void gx_uncover(u8 *ly)
 {
-    struct gw *g = gx_gw_of_layer(ly);
+    struct gw *g = ly ? gx_gw_of_layer(ly) : 0;
     if (g && g->oplanes)
         gx_zs->uncover(g->id);
+    for (int i = 0; !ly && i < NWIN; i++)
+        if (wins[i].w && wins[i].oplanes)
+            gx_zs->uncover(wins[i].id);
 }
 /* the canvas at the window's size: allocated (fast RAM where there is some), the old pixels kept where they fit */
 static int canvas(struct gw *g, int W, int H)
@@ -1010,6 +1013,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     }
     if (busy)
         pointer(g, busy_ptr, 16, 0, 0);
+    if (g->scr)
+        gx_wreq(g, ZSR_DIRECT, 2, 0, 0);
     return (u32)w;
 }
 
@@ -1194,7 +1199,13 @@ void g_RefreshWindowFrame(u8 *w)        /* (every gadget too, as on Kickstart 3.
     frame(g);
     gx_gads_draw(g, (u8 *)P32(w, WD_FirstGadget), -1);
 }
-void g_ActivateWindow(u8 *w) { (void)w; }
+/* ActivateWindow (-450): on a screen of the program's own; on the desktop the user says which window has the keys */
+void g_ActivateWindow(u8 *w)
+{
+    struct gw *g = gx_gw_of(w);
+    if (g && g->id && g->scr)
+        gx_wreq(g, ZSR_ACTIVE, 0, 0, 0);
+}
 void g_BeginRefresh(u8 *w) { (void)w; }
 void g_EndRefresh(u8 *w, u32 done) { (void)w, (void)done; }
 void g_DisplayBeep(u8 *s) { (void)s; dprintf(1, "\a"); }
@@ -2128,6 +2139,7 @@ void gx_pump_now(void)
 {
     static int in;                      /* a gadget's method (a BOOPSI class's, a program's) that waits or polls runs
                                          * inside event(): the desktop's next events wait until it returns (16.12) */
+    gx_net_look();                      /* (25) */
     gx_timer_soon(gx_now());            /* due timer requests replied (a polling program too: 13.9) */
     u32 vc;
     if (gx_zs && gx_zs->vnext(&vc)) {   /* a screen buffer's messages whose frame came (21.1) */

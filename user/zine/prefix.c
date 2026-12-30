@@ -811,7 +811,7 @@ static void add_font(const char *src, const char *base)
 }
 static int add(int n, char **files)
 {
-    static const struct { char end[12], dir[20]; } to[] = { { ".library", "SYS/Libs" }, { ".class", "SYS/Libs" },
+    static const struct { char end[12], dir[20]; } to[] = { { ".library", "SYS/Libs" }, { ".class", "SYS/Libs" }, { ".device", "SYS/Devs" },
         { ".gadget", "SYS/Libs/gadgets" }, { ".image", "SYS/Libs/images" }, { ".datatype", "SYS/Libs/datatypes" },
         { ".mcc", "SYS/Libs/MUI" }, { ".mcp", "SYS/Libs/MUI" }, { ".mui", "SYS/Libs/MUI" } };
     if ((u32)snprintf(listp, sizeof listp, "%s/Installed/" ADDED, prefix) >= sizeof listp)

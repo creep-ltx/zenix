@@ -285,7 +285,7 @@ audio      700     36
 a3000     2400    100
 blk        460     16
 rtc       2400     12
-proc     20350    504
+proc     20450    504
 syscall   8400      0
 # 2026-12-26 (D132, /dev/crashlogN: Emu68's flight recorder as files): crashlog new 400; vfs 12,400 -> 12,650 (the name,
 # its open, its stat, its read); about 600 bytes of kernel together.
@@ -353,5 +353,6 @@ embed    55250      0
 # 2026-12-29 (lcopy.h: memcpy, memmove and memset eight long words a round, in the kernel, its built-in fsd and diskd): + 432, embed 55,000 -> 55,250,
 # TOTAL 279,400 -> 279,850.
 # 2026-12-29 (memset's big clears with MOVEM, eight registers at a time): + 144, TOTAL 279,850 -> 280,000.
+# 2026-12-30 (GUEST_TIMER 2: the mouse's wheel leaves CIA-A's timer B to a guest that sets it itself): proc 20,350 -> 20,450
 TOTAL   280000
 ROOM       800

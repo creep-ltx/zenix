@@ -848,8 +848,8 @@ built), `~/.fonts/` (displayd is root's and reads one setting), several fonts at
 and the 8 x 8), dlogin's greeter, TrueType.
 
 **Tests.** `tools/amifont-host-test.sh` (host, AddressSanitizer): tools/mkamifont.py makes fonts (a proportional and
-a fixed one, a colour one, `HUNK_RELOC32SHORT`, `HUNK_DATA`, `HUNK_NAME`/`HUNK_DEBUG`) and 24 damaged files and 14
-contents files; each read and compared (metrics, glyph count, a checksum of the converted pictures, widths) or
+a fixed one, a colour one, `HUNK_RELOC32SHORT`, `HUNK_DATA`, `HUNK_NAME`/`HUNK_DEBUG`) and 24 damaged files, one whose default
+glyph runs past its row (read on in the next, as on AmigaOS, never past the file) and 14 contents files; each read and compared (metrics, glyph count, a checksum of the converted pictures, widths) or
 refused; then 20,000 mutations and every cut of a good font, each read or refused, nothing read outside. In FS-UAE,
 `tools/font-test.sh` on the stock A1200 with 4 MB fast: a damaged font refused in one line with the 8 x 8 kept, then
 ztest 11 read, its widths through `DPY_FONT_INFO`, the bar and title bars 3 lines taller, a window's title "D.D" in

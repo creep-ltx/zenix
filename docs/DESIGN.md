@@ -758,7 +758,8 @@ instead: not read.
 reading of the pointer, and CIA-A's timer B's interrupt takes the answer: nothing waits, the cost is one short interrupt
 a frame. While the lines carry the code they are no movement (the next reading takes all of it), and it does not ask
 while a button of that port is down: an ordinary mouse's right button would pass for an answer. A guest of ZINE that has
-the timer keeps it; the wheel rests meanwhile. A question whose interrupt never came ends at the next frame.
+the timer keeps it, and on a machine without memory protection one that opened ciaa.resource; the wheel rests
+meanwhile. A question whose interrupt never came ends at the next frame.
 **The code.** A step is a key code without a character and without an "up", 0x7A up and 0x7B down: NewMouse's on
 AmigaOS, which the remote control already sent, so one path serves the mouse, the remote desktop and AmigaOS programs in
 ZINE. No new record or event: an older program sees a key it does not know.

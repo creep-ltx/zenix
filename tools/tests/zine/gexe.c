@@ -81,6 +81,8 @@ u32 gmain(void)
         const u32 *wa = *(const u32 **)(m + 36);
         if (*(u32 *)(m + 28) == 2 && C(Dos, -402, _r[D1] = wa[2], _r[D2] = (u32)b, _r[D3] = sizeof b)) {
             C(Dos, -882, _r[D1] = (u32)b, _r[D2] = wa[3], _r[D3] = sizeof b);
+            if (C(Sys, -330, _r[D0] = 31) != 31)        /* AllocSignal: every signal is the program's (d57 25) */
+                b[0] = '?';
             put("T:gexe.wb", b);
         }
         C(Sys, -378, _r[A1] = m);

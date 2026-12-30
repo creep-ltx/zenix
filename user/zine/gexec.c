@@ -799,6 +799,22 @@ void gx_sleeper(u8 *t, u32 at)
         g->wake = at ? at : 1;
 }
 
+void gx_no_sleeper(u8 *t) { struct gt *g = gt_of(t); if (g) g->wake = 0; }
+int gx_alive(u8 *t) { return gt_of(t) != 0; }
+#define NPF 32                          /* items one SYS_evwait takes */
+void gx_net_look(void)
+{
+    static u32 last = ~0u;
+    u32 now = gx_now();
+    if (!gx_bs || now == last)
+        return;
+    last = now;
+    struct pollfd pf[NPF];
+    int n = gx_bs->fds(pf, NPF);
+    if (n && sys_evwait(pf, (u32)n, 0) > 0)
+        gx_bs->after(pf, n);
+}
+
 /* WaitTOF's wait (21.1): SIGF_SINGLE to task t when the vertical-blank count reaches vc */
 u8 gx_tof;                              /* the next Wait is WaitTOF's (23.48) */
 void gx_vsleeper(u8 *t, u32 vc)         /* (vc ~0: the wait cancelled) */
@@ -915,9 +931,11 @@ void gx_idle(void)
                 vgone();
             continue;
         }
-        struct pollfd pf[5] = { { gx_dpy_port(), POLLPORT | POLLRDBAND, 0 } };   /* (a descriptor -1: ignored) */
+        struct pollfd pf[NPF] = { { gx_dpy_port(), POLLPORT | POLLRDBAND, 0 } };   /* (a descriptor -1: ignored) */
         int n = 1 + (gx_zc ? gx_zc->fds(pf + 1, 4) : 0);
-        sys_evwait(pf, (u32)n, ticks);
+        int ns = gx_bs ? gx_bs->fds(pf + n, NPF - n) : 0;        /* sockets that calls wait for (25) */
+        if (sys_evwait(pf, (u32)(n + ns), ticks) > 0 && ns)
+            gx_bs->after(pf + n, ns);
     }
 }
 

@@ -271,7 +271,11 @@ static struct ent *el_add(struct elist *l, const char *name, int dir)
     l->v[l->n++] = e;
     return e;
 }
-static int before(const struct ent *a, const struct ent *b) { return a->dir != b->dir ? a->dir > b->dir : icmp(a->name, b->name) < 0; }
+/* folders first, then by name (a font's sizes by number) */
+static int before(const struct ent *a, const struct ent *b)
+{
+    return a->size != b->size ? a->size < b->size : a->dir != b->dir ? a->dir > b->dir : icmp(a->name, b->name) < 0;
+}
 /* the Nodes linked in order (Shell's sort on the pointers), each shown as its name with "Drawer" at the right */
 static void el_link(struct elist *l, int room)
 {
@@ -524,7 +528,8 @@ static int font_list(struct req *q, struct elist *names, struct elist *sizes, co
         if (names && !names->n)
             el_add(names, "topaz", 0);
         if (of && !icmp(of, "topaz") && (!q->minh || 8 >= q->minh) && (!q->maxh || 8 <= q->maxh))
-            el_add(sizes, "8", 0);
+            if (el_add(sizes, "8", 0))
+                sizes->v[0]->size = 8;
         return 0;
     }
     u32 cnt = P16(buf, 0);
@@ -558,6 +563,18 @@ static int font_list(struct req *q, struct elist *names, struct elist *sizes, co
     }
     FreeVec(buf);
     return n;
+}
+/* the row of the size nearest to want */
+static int near_size(struct elist *l, u32 want)
+{
+    int best = 0;
+    u32 bd = ~0u;
+    for (u32 i = 0; i < l->n; i++) {
+        u32 v = l->v[i]->size, d = v > want ? v - want : want - v;
+        if (d < bd)
+            bd = d, best = (int)i;
+    }
+    return best;
 }
 static int byte_size(struct elist *l, int i) { return i >= 0 && i < (int)l->n ? l->v[i]->size : 0; }
 static void sample(u8 *w, struct req *q, int x, int y, int iw)
@@ -618,7 +635,13 @@ static int font_req(struct req *q)
     el_link(&nm, (iw - 112) / 8);
     el_link(&sz, 6);
     u8 *g = (u8 *)C(Gt, -114, _r[A(0)] = (u32)&glist);
-    u32 t1[] = { GTLV_Labels, (u32)nm.head, 0 }, t2[] = { GTLV_Labels, (u32)sz.head, 0 };
+    int ni = 0, si = near_size(&sz, q->fsize);          /* the rows chosen: shown, and in sight */
+    u32 want = q->fsize;                /* the size asked for or clicked: kept from font to font where it can be */
+    for (u32 k = 0; k < nm.n; k++)
+        if (!icmp(nm.v[k]->name, q->fname))
+            ni = (int)k;
+    u32 t1[] = { GTLV_Labels, (u32)nm.head, GTLV_ShowSelected, 0, GTLV_Selected, (u32)ni, GTLV_Top, (u32)(ni < rows ? 0 : ni - rows + 1), 0 };
+    u32 t2[] = { GTLV_Labels, (u32)sz.head, GTLV_ShowSelected, 0, GTLV_Selected, (u32)si, GTLV_Top, (u32)(si < rows ? 0 : si - rows + 1), 0 };
     u8 *ln = g = gad_new(g, LISTVIEW, x, y, iw - 80, lh, 0, F_NAMES, 0, vi, t1);
     u8 *ls = g = gad_new(g, LISTVIEW, x + iw - 72, y, 72, lh, 0, F_SIZES, 0, vi, t2);
     u32 depth = b.scr ? P8(b.scr, SC_BitMap + 5) : 2;
@@ -656,10 +679,6 @@ static int font_req(struct req *q)
         return 0;
     }
     C(Gt, -84, _r[A(0)] = (u32)w, _r[A(1)] = 0);
-    int si = 0;
-    for (u32 k = 0; k < sz.n; k++)
-        if (sz.v[k]->size == q->fsize)
-            si = (int)k;
     q->fsize = (u16)byte_size(&sz, si);
     sample(w, q, x, sy, iw);
     int answer = -1;
@@ -681,10 +700,13 @@ static int font_req(struct req *q)
                     font_list(q, 0, &sz, q->fname);
                     el_link(&sz, 6);
                     gset(ls, w, GTLV_Labels, (u32)sz.head);
-                    q->fsize = (u16)byte_size(&sz, 0);
+                    si = near_size(&sz, want);
+                    gset(ls, w, GTLV_Top, si < rows ? 0 : (u32)(si - rows + 1));
+                    gset(ls, w, GTLV_Selected, (u32)si);
+                    q->fsize = (u16)byte_size(&sz, si);
                     sample(w, q, x, sy, iw);
                 } else if (id == F_SIZES && code < sz.n) {
-                    q->fsize = (u16)byte_size(&sz, (int)code);
+                    want = q->fsize = (u16)byte_size(&sz, (int)code);
                     sample(w, q, x, sy, iw);
                 } else if (id == F_FPEN || id == F_BPEN) {
                     *(id == F_FPEN ? &q->fpen : &q->bpen) = (u8)code;

@@ -354,6 +354,13 @@ u32 l_InstallClipRegion(u8 *ly, u8 *rg)
     return old;
 }
 void l_nop(void) {}                     /* LockLayer, UnlockLayer, LockLayerInfo, ...: only the guest's own tasks */
+/* LockLayerInfo, LockLayers (25.1): a program that draws into its window's ClipRects itself (DCTelnet 2's renderer) locks
+ * first, and finds the window whole in the planes, not what lies over it, until its next wait */
+void l_LockAll(void)
+{
+    if (gx_covered)
+        gx_uncover(0);
+}
 /* ScrollLayer(li a0, layer a1, dx d0, dy d1) (-72): the coordinates moved, nothing drawn (no layer here has a SuperBitMap) */
 void l_ScrollLayer(u8 *ly, s32 dx, s32 dy)
 {

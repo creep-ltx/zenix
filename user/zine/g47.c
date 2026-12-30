@@ -39,6 +39,17 @@ u32 l_InstallLayerHook(u8 *l, u32 hook)
     P32(l, LY_BackFill) = hook;
     return old;
 }
+/* the same for the ground behind all of a Layer_Info's layers (V36): kept there, and the one before it is the answer.
+ * A guest's screen has no such ground of its own (its windows are drawn on the screen's bitmap), so it is not called */
+#define LI_BlankHook 94            /* graphics/layers.h */
+u32 l_InstallLayerInfoHook(u8 *li, u32 hook)
+{
+    if (!li)
+        return 0;
+    u32 old = P32(li, LI_BlankHook);
+    P32(li, LI_BlankHook) = hook;
+    return old;
+}
 /* the hook once for each rectangle of the layer's clip inside r (its own coordinates; 0: all of it). A hook may draw,
  * and so begin a clip of its own: the rectangles are copied first */
 void l_DoHookClipRects(u32 hook, u8 *rp, const s16 *r)

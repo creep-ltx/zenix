@@ -1113,7 +1113,25 @@ static void check_over(void)
     C(Int, -168, _r[A0] = v, _r[D0] = 40, _r[D1] = 30); /* MoveWindow */
     C(Dos, -198, _r[D1] = 20);
     ok("moved over", rpx(sr, 105, 73) == 2 && rpx(sr, 161, 101) == 3 && rpx(sr, 41, 32) == 3, rpx(sr, 105, 73), rpx(sr, 161, 101));
+    /* a program that draws by hand under the lock: into the window whole, though the other lies over it (25.1) */
+    void *lb = (void *)C(Sys, -552, _r[A1] = (u32)"layers.library", _r[D0] = 0);
+    C(Dos, -198, _r[D1] = 10);
+    C(lb, -120, _r[A0] = s + 224);
+    byhand(s, 200, 100);
+    C(lb, -138, _r[A0] = s + 224);
+    r = rpx(wr, 201, 88);               /* (the other is at 140, 80 now) */
+    C(Dos, -198, _r[D1] = 10);
+    a = rpx(sr, 201, 100), b = rpx(wr, 201, 88);
+    ok("locked under", r == 3 && a != 3 && b == 3, r, a << 4 | b);
+    /* the active window: the first one opened, the one ActivateWindow names, and when that closes the one before (25.1) */
+#define ACTIVE(x) (*(u32 *)((x) + 24) & 0x2000)
+    u32 a0 = ACTIVE(w), a1 = ACTIVE(v);
+    C(Int, -450, _r[A0] = v);
+    C(Dos, -198, _r[D1] = 5);
+    ok("activatewindow", a0 && !a1 && !ACTIVE(w) && ACTIVE(v), a0 | a1 >> 4, ACTIVE(w) | ACTIVE(v) >> 4);
     C(Int, -72, _r[A0] = v);
+    C(Dos, -198, _r[D1] = 5);
+    ok("active again", ACTIVE(w), *(u32 *)(w + 24), 0);
     ok("gone over", rpx(sr, 105, 73) == 2 && rpx(sr, 161, 101) == 0 && rpx(sr, 41, 32) == 3 && rpx(wr, 61, 41) == 1, rpx(sr, 105, 73), rpx(sr, 161, 101));
     C(Int, -72, _r[A0] = w), C(Int, -66, _r[A0] = s);
 }

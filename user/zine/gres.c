@@ -418,6 +418,8 @@ u32 g_OpenResource(const char *name)
             static const u16 lvo[] = { 6, 12, 18, 24 };
             static void (*const fn[])(void) = { gs_AddICRVector, gs_RemICRVector, gs_AbleICR, gs_SetICR };
             cia[i] = gx_base_new(cname[i], NT_RESOURCE, 4, 64, lvo, fn, 4);
+            if (!i && !prot_full())     /* (it sets the real timer, then asks for its interrupt: not the wheel's from here on) */
+                sys3(103, GUEST_TIMER_OP, 2, 0);
         }
         return (u32)cia[i];
     }

@@ -559,6 +559,8 @@ gs_ReleaseSemaphore:
     CF  gs_ScrollLayer, l_ScrollLayer, 3, %a1, %d0, %d1
     CF  gs_WhichLayer, l_WhichLayer, 3, %a0, %d0, %d1
     CF  gs_InstallLayerHook, l_InstallLayerHook, 2, %a0, %a1
+    CF  gs_LockAll, l_LockAll, 0
+    CF  gs_InstallLayerInfoHook, l_InstallLayerInfoHook, 2, %a0, %a1
     CF  gs_DoHookClipRects, l_DoHookClipRects, 3, %a0, %a1, %a2
     CF  gs_UpfrontHook, l_UpfrontHook, 9, %a0, %a1, %d0, %d1, %d2, %d3, %d4, %a3, %a2
     CF  gs_BehindHook, l_BehindHook, 9, %a0, %a1, %d0, %d1, %d2, %d3, %d4, %a3, %a2

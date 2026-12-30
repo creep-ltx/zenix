@@ -295,13 +295,16 @@ def cases(d):
         b = bytearray(data)
         struct.pack_into(fmt, b, off, *(v if isinstance(v, tuple) else (v,)))
         font(name, hunkfile(bytes(b), relocs), "bad")
-    # a glyph's location past its row, a huge width, a huge kerning
+    # a glyph's location past the hunk, a huge width, a huge kerning
     mod, planes, loc = zt.strike()
     ploc = struct.unpack_from(">I", data, TF + 40)[0]
     pkern = struct.unpack_from(">I", data, TF + 48)[0]
-    for name, off, v in (("glyph-outside", ploc + 4 * 10, (mod * 8 - 1, 5)), ("glyph-wide", ploc + 4 * 3, (0, 200))):
+    for name, off, v in (("glyph-outside", ploc + 4 * 10, (0xFFF0, 5)), ("glyph-wide", ploc + 4 * 3, (0, 200))):
         b = bytearray(data); struct.pack_into(">HH", b, off, *v)
         font(name, hunkfile(bytes(b), relocs), "bad")
+    # the default glyph just past its row, inside the hunk (DCTelnet's IBM 11): AmigaOS reads on in the next row
+    b = bytearray(data); struct.pack_into(">HH", b, ploc + 4 * (zt.hi - zt.lo + 1), mod * 8, 8)
+    font("default-past-row", hunkfile(bytes(b), relocs), expect_ok(zt))
     b = bytearray(data); struct.pack_into(">h", b, pkern + 2 * 5, 1000)
     font("kern-huge", hunkfile(bytes(b), relocs), "bad")
     b = bytearray(data_c); b[TF + 54] = 9

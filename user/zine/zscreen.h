@@ -6,12 +6,14 @@
  * DPY_WIN_SET, DPY_CANVAS, DPY_MENU, DPY_WIN_CLOSE) when the window is on a custom screen, and the library answers
  * with the same events (struct dpyev) through rt->event. Plain types only: included by freestanding library code. */
 
-#define ZS_ABI 7
+#define ZS_ABI 8
 #define ZS_WIN 0x4000                   /* a custom screen's window ids: ZS_WIN + n (the desktop's are small numbers) */
 #define ZSR_CANVAS 100                  /* (req, private) a window's canvas is new: a1 struct zs_canvas * */
 
 #define ZSR_DIRECT 101                  /* (req, private, 22.13) a1 1: the window is known to the runtime (it may draw on the
-                                         * screen's planes from now on), 0: its own canvas again */
+                                         * screen's planes from now on), 0: its own canvas again, 2: it is open
+                                         * and has its port (it may become the active one) */
+#define ZSR_ACTIVE 102                  /* (req, private, 25.1) the window gets the keys: ActivateWindow */
 
 struct zs_canvas {                      /* a window's canvas: plane after plane */
     unsigned planes, pstride;

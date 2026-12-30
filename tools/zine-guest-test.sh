@@ -54,10 +54,12 @@
 #  p, q  music players (22): the comment at play()
 #  x  the stock A1200 with 4 MB fast (22.5): gexe: Execute and SystemTagList (a program of its own with its arguments,
 #     output and folder, LhA's x, Delete, a script, SYS_Asynch), DisplayAlert answered from the keyboard
-# usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [g] [h] [m] [f] [k] [s] [j] [p] [q] [x]   (default: all). ZENIX_SERIAL, ZENIX_OUT as the other tests.
+#  n  the network (25): gsock, an AmiTCP program's calls on bsdsocket.library against nettest's servers on the loopback, on the
+#     stock A1200 with 4 MB fast and on a 68030 with memory protection; Ctrl-C ends a recv that waits
+# usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [g] [h] [m] [f] [k] [s] [j] [p] [q] [x] [n]   (default: all). ZENIX_SERIAL, ZENIX_OUT as the other tests.
 cd "$(dirname "$0")/.." || exit 1
 export ZSIGN_TEST_DIR=${ZSIGN_TEST_DIR:-$PWD/build/sign-test}   # one TEST key for every build this test makes (the Makefile's default is each build's own)
-PARTS="${*:-a b c d e g h m f k s j p q x}"
+PARTS="${*:-a b c d e g h m f k s j p q x n}"
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zguest-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zguest.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
@@ -1012,7 +1014,7 @@ s_checks() {    # $1 the part
     check "$1: ZINE_SCREEN=window: the screen in a desktop window" $?
     grep -a -A20 'gq-' "$L" | grep -aq 'gscreen: button 1 68 104 54' || has 'gscreen: button 1 68 104 54$'
     check "$1: the fallback window: a click reaches window one at its own 104,54" $?
-    for s in 'written over' 'drawn under' 'shown while busy' 'moved over' 'gone over'; do
+    for s in 'written over' 'drawn under' 'shown while busy' 'moved over' 'locked under' activatewindow 'active again' 'gone over'; do
         has "^gcalls: $s ok\$"; check "$1: two windows on one screen in a desktop window: gcalls $s" $?
     done
     has '^gcalls: lowlevel keys ok$'; check "$1: lowlevel.library's keys of the active window: GetKey, QueryKeys, AddKBInt" $?
@@ -1484,6 +1486,27 @@ EOS
         has '^gplay: poke ok' && has '^gplay: dropped ok' && ! has '^gplay: survived' && has '^poke-rc=139-49'
         check "q: with memory protection the sound chip is the guest's only while it has the channels (then 139)" $?
         has '^gplay: refused ok'; check "q: a user outside the group zine gets no sound chip under protection" $?
+        ;;
+    n)
+        cat > "$OUT/n.txt" <<'EOS'
+send nettest serve tcp 7001 echo & nettest serve udp 7003 echo &\r
+send zine -g /tests/zine/gsock; echo gsock-rc=$?-$((40+1))\r
+wait -41 240
+send zine -g /tests/zine/gsock wait; echo wait-rc=$?-$((40+2))\r
+wait gsock: waiting 30
+send \x03
+wait -42 60
+send kill %1 %2; netstat; echo net-$((40+3))\r
+wait net-43 30
+EOS
+        for c in fsuae/a1200-020-fast.fs-uae fsuae/matrix/a1200-030.fs-uae; do
+            w=n; [ $c = fsuae/a1200-020-fast.fs-uae ] || w=n030
+            run $w $c "$OUT/n.txt" "${ZGUEST_SET-}"
+            n=$(grep -ac '^gsock: .* ok$' "$L")
+            has '^gsock: end 0$' && has '^gsock-rc=0-41' && ! grep -aq '^gsock: .* BAD' "$L"
+            check "$w: bsdsocket.library: gsock's $n checks: $(grep -a '^gsock: .* BAD' "$L" | head -3 | tr '\n' ' ')" $?
+            has '^gsock: Ctrl-C ok$' && has '^wait-rc=0-42'; check "$w: Ctrl-C ends a recv that waits (EINTR, the signal still set)" $?
+        done
         ;;
     a)
         { hello; desk; } > "$OUT/a.txt"

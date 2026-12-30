@@ -729,6 +729,7 @@ struct proc {                   /* start.S relies on the first three: */
     u32 gtick;                  /* ... GUEST_TICKS' long, 0 none (cleared before its memory goes) */
     u8 gchips;                  /* ... GUEST_ALLOW was said for it (its children too) */
     u8 gsnd;                    /* ... GUEST_CHIPS 2: its writes to Paula's registers are done for it */
+    u8 gheld;                   /* ... it writes CIA-A's timer B itself: the wheel leaves it alone (GUEST_TIMER 2) */
     u8 gstray;                  /* ... its reads of memory not its own that were let through (guest_access) */
     u32 upsp, upf;              /* ... its handler runs in the middle of a server call (signal.c sig_upcall): the kernel's stack
                                  * there (0: no), the frame it gives back */
@@ -1411,7 +1412,8 @@ struct ucalldecl { u32 n; struct ucallbuf b[NCALLB]; };     /* n 0..NCALLB */
                               * ADKCON, stopped by memory protection, is done by the kernel (MOVEM, and where the CPU runs the
                               * instruction again: vector 2, and the guest asks GUEST_PAULA) */
 #define GUEST_TIMER     5    /* D57 22: CIA-A's timer B as SIGVTALRM to this guest, every a E-clocks (1000 to 65536), a 1: as the
-                              * program itself has set the timer, a 0: off -> 0, -EPERM (no guest), -EBUSY (another's), -EINVAL */
+                              * program itself has set the timer, a 0: off, a 2: the program will write its registers itself, Zenix keeps
+                              * its hands off it until the guest ends (without memory protection) -> 0, -EPERM (no guest), -EBUSY (another's), -EINVAL */
 #define GUEST_BLIT      6    /* D57 23.21: a: a struct gblits in the caller's memory, 0: none. A write of the guest's to the blitter's
                               * registers, stopped by memory protection, is noted there; at one that starts a blit, or when it is full,
                               * the guest gets SIGILL with vector 2 -> 0, -EINVAL */

@@ -771,7 +771,7 @@ are given.
   asked, `Border*`, `Width/Height`, `GZZWidth/Height`, `MouseX/Y`, `Flags`, `Title`, `WScreen`, `IFont`); a desktop
   window of kind `WK_GUEST`; `CloseWindow` (pending messages freed), `ModifyIDCMP`, `SetWindowTitles`,
   `RefreshWindowFrame`, `WindowLimits`, `SizeWindow`/`ChangeWindowBox` (the new size asked through `WS_SIZE`; zdesk
-  decides), `ActivateWindow`, `BeginRefresh`/`EndRefresh` (nothing to do: every window is smart refresh).
+  decides), `ActivateWindow` (on a screen of the program's own it works: 25.1), `BeginRefresh`/`EndRefresh` (nothing to do: every window is smart refresh).
 - **IDCMP** (4.3's table, this milestone's rows): `EV_KEY` -> `IDCMP_RAWKEY` (the code, qualifiers from `GQ_*`, which
   are IEQUALIFIER's bits; key-up with bit 7; a repeat with `IEQUALIFIER_REPEAT`) and, for a key-down whose character is
   one Latin-1 byte (Ctrl+letter 1-26, Backspace 8, Tab 9, Return 13, Esc 27, Del 127 included), `IDCMP_VANILLAKEY`
@@ -1556,7 +1556,8 @@ library would): every window it opens is an ordinary guest window, and it is a s
   gadget -> FALSE with `IoErr` 0. The strings live in the request's state until the next `AslRequest` or
   `FreeAslRequest` (the autodoc's rule).
 - **The font requester**: the font names from `AvailFonts` (diskfont.library, 15.5; built-in topaz always), a list of
-  the chosen font's sizes, OK and Cancel; a sample line drawn in the chosen font; `fo_Attr`/`fo_TAttr` filled
+  the chosen font's sizes (by number; the size nearest to the one before is kept when another font is clicked), the
+  rows chosen shown, OK and Cancel; a sample line drawn in the chosen font; `fo_Attr`/`fo_TAttr` filled
   (`InitialName/Size/Style/Flags`, `FixedWidthOnly`, `MinHeight`/`MaxHeight` honoured; the pens and style gadgets of
   `DoFrontPen`/`DoStyle` are not drawn yet, said).
 - **The screen mode requester**: one list of the modes the desktop can show its guests on (the public screen's: its
@@ -3250,6 +3251,8 @@ display server's answer. On AmigaOS an interrupt runs whatever a task waits for.
 
 - `GUEST_TIMER`: the real timer B, its interrupt as `SIGVTALRM`. Without protection the program sets the timer itself;
   with it the runtime tells the kernel the period it finds in the guest's page, after every interrupt.
+  Without protection the first `OpenResource` of ciaa.resource says so to the kernel (`GUEST_TIMER` 2, 2026-12-30): since D135 the
+  mouse's wheel is asked by the same timer, and that stopped the timer a program had set just before `AddICRVector`.
 - The two signals run their handler inside a server call (docs/architecture.md, "ZINE's guest mode"). The handler may
   ask the kernel for the time and little else (-EBUSY): the message under way is in the program's memory, and a second
   one would lose it. A fault or an exit there waits for the answer, then ends the guest (139). An interrupt that never
@@ -4539,8 +4542,8 @@ scsi.device), and five Shell tools; three AMOS programs need the whole machine. 
   `fh_Arg1` says which window; the window's program tells without waiting whether a line is there (`ZC_POLL`).
 - Not ZINE's: ASCIITable, viewbmp and PaletteDeck ask for libraries of their own (`gtlayout`, `vilintuisup`, `cando`), am for MultiUser;
   UL writes to an address that is not its own.
-- Open: AmiCFA (a CanDo deck) stops with "No window open" at its file requester, PlayMud ends by itself (there is no
-  `bsdsocket.library` for a guest).
+- Open: AmiCFA (a CanDo deck) stops with "No window open" at its file requester, PlayMud ends by itself (there was no
+  `bsdsocket.library` for a guest then: section 25).
 - **Checks:** `tools/zine-guest-test.sh` (gcalls `notify`, `notify signal`, `notify wait`, `notify ended`; gcon `packets`, `read at close`).
 
 ### 23.45 Thirty-two more programs (2026-12-29)
@@ -4805,3 +4808,61 @@ it by hand: ZINE does not carry every library there is.
 - **Checks:** `tools/zine-desk-test.sh` (the window, a wrong file refused, the right one kept, the program started again, the
   file listed and taken out), `tools/zine-guest-test.sh` part a (the line in a terminal, also after a fault: `gfall`) and part d (a font added, then
   opened by a program).
+
+## 25. The network for a guest: bsdsocket.library (2026-12-30)
+
+Approved with the browser route (docs/decisions.md 2026-12-14: "bsdsocket over Zenix's network"). Amiga programs reach the
+network through one library, `bsdsocket.library` (AmiTCP's interface, version 4; Roadshow, Miami and Genesis have the same). A
+guest gets ZINE's own, `/lib/zine/libs/bsdsocket.library`, over Zenix's sockets (D19): the machine's one network, no
+second TCP/IP. Written from Roadshow's public autodoc and headers (names, numbers, documented behaviour), never from its code.
+
+- **A base for every opener**, as AmiTCP has it: a copy of the jump table with the opener's own table of sockets (numbers from
+  0), `errno`, `h_errno`, signals and answers of `gethostbyname`. `CloseLibrary` closes its sockets.
+- **No call stops the other tasks.** A guest's tasks share one process, so a Zenix call that waits would stop them all, their
+  windows too. Every Zenix socket is therefore non-blocking, whatever the program asked for; a call that has to wait puts its
+  descriptors on a list and `Wait`s, and the runtime's one idle wait (12.4) looks at them together with the display's port. A
+  name lookup is a socket too (`SOCK_RESOLVE`), so it waits the same way. A task that computes or polls (`SetSignal(0, 0)`)
+  has its sockets looked at once a tick, where its window's events are.
+- **Waits end** by the socket, by a time limit (`SO_RCVTIMEO`, `SO_SNDTIMEO`, `WaitSelect`'s), by `WaitSelect`'s signals, or by
+  the break signal (Ctrl-C, `SBTC_BREAKMASK`): then `EINTR`, and the signal is still set, as documented.
+- **Numbers.** Zenix's sockets speak Linux's values, AmiTCP BSD's: `errno`, `SOL_SOCKET` and the `SO_` options, `MSG_DONTWAIT`,
+  `FIONBIO` and its like, and the length byte of a `sockaddr` are translated both ways.
+- **Events** (`SBTC_SIGEVENTMASK`, `SO_EVENTMASK`, `GetSocketEvents`; `FIOASYNC` with `SBTC_SIGIOMASK`): an event is told once
+  and again only after the call that belongs to it (`recv` for `FD_READ`, `accept` for `FD_ACCEPT`, a `send` that would have
+  waited for `FD_WRITE`).
+- **Limits, said here:** Zenix gives a process 16 files, so a guest has about 10 sockets at once (then `EMFILE`), though
+  `getdtablesize` says 64, which is what programs size their sets by. No urgent data: `MSG_OOB` is sent as ordinary data, never
+  received. `ReleaseSocket` hands a socket to another task of the same guest only. `gethostbyaddr` knows this machine's own
+  addresses, no others. No raw sockets for an ordinary user (D19). Roadshow's extensions (packet filter, interface and route
+  calls, `getaddrinfo`) are not there: the `SBTC_HAVE_` questions say so.
+- **`zine -t`** has none: Zenix, and its network with it, stands still meanwhile.
+- **Checks:** `tools/zine-guest-test.sh` part n: `gsock`'s calls against two echo servers outside the Amiga (TCP and UDP), on the
+  stock A1200 and the 68030 with protection, and Ctrl-C in a waiting call.
+
+### 25.1 What DCTelnet asked for besides
+
+DCTelnet, a telnet program for BBSes with a screen of its own, was the first goal.
+
+- **A device in a file.** It draws its terminal through a console device of its own, `ibmcon.device` in DEVS:. `OpenDevice` of a
+  name the runtime does not have loads `NAME` from DEVS: or the path given (`gx_dev_file`), makes its base by its resident tag as
+  a library's, and calls its Open, BeginIO, AbortIO and Close vectors. At most eight. Its Open may put a base of its own for that opener into
+  `io_Device`, as `ibmcon.device` does: the calls go to the base the request names. Never from a real Workbench's Devs: those
+  drive hardware. `zine add` puts a `*.device` into SYS/Devs.
+- **All sixteen signals.** Workbench's reply port in the guest was made on the program's task and took signal 31, which the
+  program asks for by number. On AmigaOS 3.1 (measured) a program has all sixteen at its start, `AllocSignal(-1)` gives 31, 30,
+  29 in that order. The port has no signal now.
+- **`InstallLayerInfoHook`** keeps the hook and gives back the one before. It is not called: a guest's screen has no ground
+  behind its layers to fill.
+- **`LockLayerInfo` and `LockLayers`.** DCTelnet 2 draws its text itself: it locks and writes into the bitmaps of its window's
+  ClipRects. While a small window lay over its own, what it wrote there was lost when that closed. The locks now make the planes hold
+  the large window whole (23.19's *bare*) until the next flush.
+- **The active window on a screen of the program's own.** When it closes, the one that had the keys before it gets them back, as
+  documented (RKRM Libraries, Intuition Windows); none had them, so DCTelnet's terminal was deaf once its "Connecting" window was gone.
+  A window that draws on its screen's planes (22.13) was not made active until something else was asked of it. `ActivateWindow` works on
+  such a screen; on the desktop the user says who has the keys.
+- **Its fonts.** A PC board's art needs an IBM font, chosen in the ASL font requester. The archive's `IBM` 11 has a default glyph
+  whose place is just past its row; the reader refused the whole font, where AmigaOS reads on into the next row. A glyph may run
+  past its row now, never past the file. The requester offered 11 first (sizes sorted as text) and showed no row as chosen: 15.4.
+- **On the emulator's fast mode** a call to the test board sometimes ended in "Connection timeout" while the PC was busy: lwIP gives
+  up after 21 seconds of the Amiga's, which pass there in less than one of the PC's. Not seen at any other time.
+- **Checks:** `tools/amifont-host-test.sh` ("default-past-row"); `gexe` started as an icon (signal 31 is free); `gcalls over` ("activatewindow", "active again", "locked under").
