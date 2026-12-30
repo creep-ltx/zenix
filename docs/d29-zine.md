@@ -2668,6 +2668,13 @@ Calgor runs `CPU` through it; it then stops because this mode has no `workbench.
 
 **Size:** zine.blob 151,400 bytes (212 more). *Verified* in FS-UAE: `zexec` ("SystemTagList") in `tools/zine-emu-test.sh`.
 
+### 16.29 misc.resource and potgo.resource; dos answers in D1 (2026-12-30)
+Both resources are there from the start (a base and two or three vectors each): `AllocMiscResource` gives a part of the serial or the parallel
+port once and then names who has it, `FreeMiscResource` gives it back; `AllocPotBits`, `FreePotBits` and `WritePotgo` keep POTGO's bits for the
+second and third buttons. dos.library's old calls leave their answer in D1 too, as on AmigaOS (d57 29.3). MeetBall (four players, joysticks on
+the parallel port) counts on both and runs: *seen* in FS-UAE, its title, its lists and the high scores. Checked by `gcalls` ("misc and potgo",
+"dos answers in d1").
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

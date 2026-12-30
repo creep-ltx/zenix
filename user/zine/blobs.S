@@ -708,9 +708,9 @@ zb_putch:
     CF  zs_ShowTitle, c_ShowTitle, 2, %a0, %d0
     CF  zs_FreeCprList, c_FreeCprList, 1, %a0
     CF  zs_GetMsg, c_GetMsg, 1, %a0
-    CF  zs_Open, c_Open, 2, %d1, %d2
+    CFDD zs_Open, c_Open, 2, %d1, %d2
     CFZ zs_Close, c_Close, 1, %d1
-    CFZ zs_Seek, c_Seek, 3, %d1, %d2, %d3
+    CFDD zs_Seek, c_Seek, 3, %d1, %d2, %d3
     CF  zs_Execute, c_Execute, 3, %d1, %d2, %d3
     CF  zs_SystemTagList, c_SystemTagList, 2, %d1, %d2
     CF  zs_UnLoadSeg, c_UnLoadSeg, 1, %d1
@@ -727,6 +727,11 @@ zs_LoadSeg:
     rts
     CF  zs_Cause, c_Cause, 1, %a1
     CF  zs_AddICRVector, c_AddICRVector, 3, %a6, %d0, %a1
+    CF  zs_AllocMisc, c_AllocMisc, 2, %d0, %a1
+    CF  zs_FreeMisc, c_FreeMisc, 1, %d0
+    CF  zs_AllocPotBits, c_AllocPotBits, 1, %d0
+    CF  zs_FreePotBits, c_FreePotBits, 1, %d0
+    CF  zs_WritePotgo, c_WritePotgo, 2, %d0, %d1
     CF  zs_RemICRVector, c_RemICRVector, 3, %a6, %d0, %a1
     CF  zs_AbleICR, c_AbleICR, 2, %a6, %d0
     CF  zs_SetICR, c_SetICR, 2, %a6, %d0
@@ -776,18 +781,18 @@ zs_AllocBitMap:
     lea     20(%sp),%sp
     rts
     /* dos */
-    CF  zs_Output, c_Output, 0
-    CF  zs_Input, c_Input, 0
-    CFZ zs_Write, c_Write, 3, %d1, %d2, %d3
-    CFZ zs_Read, c_Read, 3, %d1, %d2, %d3
+    CFDD zs_Output, c_Output, 0
+    CFDD zs_Input, c_Input, 0
+    CFDD zs_Write, c_Write, 3, %d1, %d2, %d3
+    CFDD zs_Read, c_Read, 3, %d1, %d2, %d3
     CF  zs_PutStr, c_PutStr, 1, %d1
     CF  zs_VPrintf, c_VPrintf, 2, %d1, %d2
     CF  zs_VFPrintf, c_VFPrintf, 3, %d1, %d2, %d3
     CF  zs_FPuts, c_FPuts, 2, %d1, %d2
     CF  zs_FPutC, c_FPutC, 2, %d1, %d2
     CF  zs_Flush, c_Flush, 1, %d1
-    CF  zs_IoErr, c_IoErr, 0
-    CF  zs_SetIoErr, c_SetIoErr, 1, %d1
+    CFDD zs_IoErr, c_IoErr, 0
+    CFDD zs_SetIoErr, c_SetIoErr, 1, %d1
     CF  zs_Delay, c_Delay, 1, %d1
     /* libraries from files and what builds them (blibload.c, d29 16.8) */
     CF  zs_InitStruct, c_InitStruct, 3, %a1, %a2, %d0
@@ -801,7 +806,7 @@ zs_AllocBitMap:
     CF  zs_AddResource, c_AddResource, 1, %a1
     CF  zs_InitSemaphore, c_InitSemaphore, 1, %a0
     CF  zs_AttemptSemaphore, c_AttemptSemaphore, 1, %a0
-    CF  zs_DeleteFile, c_DeleteFile, 1, %d1
+    CFDD zs_DeleteFile, c_DeleteFile, 1, %d1
     CF  zs_FGetC, c_FGetC, 1, %d1
     CF  zs_UnGetC, c_UnGetC, 2, %d1, %d2
     CF  zs_FGets, c_FGets, 3, %d1, %d2, %d3
@@ -903,7 +908,7 @@ zs_ReleaseSemaphore:
     CF  zs_FRead, c_FRead, 4, %d1, %d2, %d3, %d4
     CF  zs_FWrite, c_FWrite, 4, %d1, %d2, %d3, %d4
     CF  zs_GetProgramName, c_GetProgramName, 2, %d1, %d2
-    CF  zs_GetProgramDir, c_GetProgramDir, 0
+    CFDD zs_GetProgramDir, c_GetProgramDir, 0
     CF  zs_GetArgStr, c_GetArgStr, 0
     CF  zs_ReadArgs, c_ReadArgs, 3, %d1, %d2, %d3
     CF  zs_FreeArgs, c_FreeArgs, 1, %d1
@@ -991,15 +996,15 @@ zs_DoPkt:
     CF  zs_RethinkDisplay, c_RethinkDisplay, 0
     CF  zs_MakeScreen, c_MakeScreen, 1, %a0
     CF  zs_MoveScreen, c_MoveScreen, 3, %a0, %d0, %d1
-    CF  zs_Lock, c_Lock, 2, %d1, %d2
+    CFDD zs_Lock, c_Lock, 2, %d1, %d2
     CFZ zs_UnLock, c_UnLock, 1, %d1
     CF  zs_DupLock, c_DupLock, 1, %d1
     CF  zs_Examine, c_Examine, 2, %d1, %d2
     CF  zs_ExNext, c_ExNext, 2, %d1, %d2
     CF  zs_Info, c_Info, 2, %d1, %d2
-    CF  zs_CurrentDir, c_CurrentDir, 1, %d1
+    CFDD zs_CurrentDir, c_CurrentDir, 1, %d1
     CF  zs_ParentDir, c_ParentDir, 1, %d1
-    CF  zs_DateStamp, c_DateStamp, 1, %d1
+    CFDD zs_DateStamp, c_DateStamp, 1, %d1
     CF  zs_CompareDates, c_CompareDates, 2, %d1, %d2
     CF  zs_LockDosList, c_LockDosList, 1, %d1
     CF  zs_UnLockDosList, c_UnLockDosList, 1, %d1

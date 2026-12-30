@@ -148,6 +148,32 @@ void c_CloseLibrary(struct zlib *l)
 }
 
 static u32 slen(const char *s);
+/* misc.resource and potgo.resource (the RKRM's Resources chapter): who has the serial and the parallel port's parts (units
+ * 0-3; no one else is here), and POTGO's bits for the second and third mouse or joystick button */
+static u32 misc_who[4], misc_base, potgo_base;
+static u16 pot_taken, pot_now;
+u32 c_AllocMisc(u32 unit, const char *who)
+{
+    if (unit > 3)
+        return 0;
+    if (misc_who[unit])
+        return misc_who[unit];
+    misc_who[unit] = (u32)(who ? who : "?");
+    return 0;
+}
+void c_FreeMisc(u32 unit) { if (unit < 4) misc_who[unit] = 0; }
+u32 c_AllocPotBits(u32 bits)
+{
+    u16 b = (u16)(bits & ~(u32)pot_taken & 0xFF01);
+    pot_taken |= b;
+    return b;
+}
+void c_FreePotBits(u32 bits) { pot_taken &= (u16)~bits; }
+void c_WritePotgo(u32 word, u32 mask)
+{
+    pot_now = (u16)((pot_now & ~mask) | (word & mask));
+    CUSTOM(0x034) = pot_now;
+}
 u32 c_OpenResource(const char *name)
 {
     static const char msg[] = "ZINE: no resource ";  /* named in the program's output (zine shows it) */
@@ -155,6 +181,10 @@ u32 c_OpenResource(const char *name)
         return cia_base[0];
     if (name && streq(name, "ciab.resource"))
         return cia_base[1];
+    if (name && streq(name, "misc.resource"))
+        return misc_base;
+    if (name && streq(name, "potgo.resource"))
+        return potgo_base;
     u32 r = name ? c_FindName((struct zlist *)(ZEXEC + ZO_ExecBase_ResourceList), name) : 0;
     if (r)
         return r;                       /* one a program added (AddResource) */
@@ -3392,7 +3422,7 @@ F(SetTaskPri); F(SetExcept); F(SetSignal); F(Wait); F(Signal); F(AllocSignal); F
 F(CloseLibrary); F(TaggedOpenLibrary); F(StackSwap); F(OpenResource); F(OpenDevice); F(CloseDevice); F(SetFunction); F(RawDoFmt); F(TypeOfMem); F(CopyMem);
 F(CacheControl); F(AllocVec); F(FreeVec); F(CreatePool); F(DeletePool); F(AllocPooled); F(FreePooled);
 F(InitRastPort); F(InitBitMap); F(AllocRaster); F(FreeRaster); F(AllocBitMap); F(FreeBitMap);
-F(Cause); F(AddICRVector); F(RemICRVector); F(AbleICR); F(SetICR); F(goon);
+F(Cause); F(AllocMisc); F(FreeMisc); F(AllocPotBits); F(FreePotBits); F(WritePotgo); F(AddICRVector); F(RemICRVector); F(AbleICR); F(SetICR); F(goon);
 F(Open); F(Close); F(Seek); F(LoadSeg); F(UnLoadSeg);
 F(DoIO); F(SendIO); F(CheckIO); F(WaitIO); F(AbortIO);
 F(TimerBeginIO); F(TimerAbortIO); F(AddTime); F(SubTime); F(CmpTime); F(ReadEClock); F(GetSysTime);
@@ -4058,6 +4088,20 @@ void zb_libs_init(void)
         l->version = 40;
         cia_base[c] = base;
     }
+    for (int c = 0; c < 2; c++) {       /* misc.resource and potgo.resource */
+        static const u16 mlvo[] = { 6, 12, 18 };
+        static void (*const mfn[2][3])(void) = { { zs_AllocMisc, zs_FreeMisc, zs_FreeMisc },
+                                                 { zs_AllocPotBits, zs_FreePotBits, zs_WritePotgo } };
+        u32 base = take(3 * 6 + sizeof(struct zlib)) + 3 * 6;
+        zb_jumptable(base, 2 + c, mlvo, mfn[c], 2 + c);
+        struct zlib *l = (struct zlib *)base;
+        l->node.type = 8;               /* NT_RESOURCE */
+        l->node.name = c ? "potgo.resource" : "misc.resource";
+        l->negsize = (u16)(12 + 6 * c);
+        l->possize = sizeof(struct zlib);
+        l->version = 40;
+        *(c ? &potgo_base : &misc_base) = base;
+    }
     /* ExecBase (5.1) */
     EB(ZO_ExecBase_SoftVer, u16) = 1;
     EB(ZO_ExecBase_ChkBase, u32) = 0;   /* not ~ExecBase: a reset never trusts it (no path B, owner 2026-10-30) */
@@ -4086,8 +4130,9 @@ void zb_libs_init(void)
      * keyboard.device with no end check (Blob, Laberinto) */
     for (int i = 0; i < 6; i++)
         c_AddTail((struct zlist *)(ZEXEC + ZO_ExecBase_DeviceList), (struct znode *)dev[i]);
-    for (int c = 0; c < 2; c++)
-        c_AddTail((struct zlist *)(ZEXEC + ZO_ExecBase_ResourceList), (struct znode *)cia_base[c]);
+    for (int c = 0; c < 4; c++)
+        c_AddTail((struct zlist *)(ZEXEC + ZO_ExecBase_ResourceList),
+                  (struct znode *)(c < 2 ? cia_base[c] : c == 2 ? misc_base : potgo_base));
     /* the server chains: PORTS, COPER, VERTB, EXTER, NMI */
     static const u8 ch[] = { 3, 4, 5, 13, 15 };
     for (u32 i = 0; i < sizeof ch; i++) {

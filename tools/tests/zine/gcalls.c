@@ -726,6 +726,27 @@ static void check_hook(void)
                          : "=&d"(r), "=&d"(k) : "d"(hook), "d"(u) : "d0", "d1", "a0", "a1", "a4", "cc", "memory");
     ok("a hook's a4", r == 7 && k == 0x4a4, r, k);
 }
+/* dos's answers are in d1 too (MeetBall reads with the handle Open left there) */
+static void check_d1(void)
+{
+    u32 a = 0, b = 0, d = (u32)C(Sys, -552, _r[A1] = (u32)"dos.library", _r[D0] = 0);
+    __asm__ volatile("move.l %%a6,-(%%sp)\n move.l %3,%%a6\n move.l %2,%%d1\n moveq #-2,%%d2\n jsr -84(%%a6)\n"
+                     " move.l %%d0,%0\n move.l %%d1,%1\n jsr -90(%%a6)\n move.l (%%sp)+,%%a6"
+                     : "=&d"(a), "=&d"(b) : "d"((u32)"SYS:"), "a"(d) : "d0", "d1", "d2", "a0", "a1", "cc", "memory");
+    ok("dos answers in d1", a && a == b, a, b);
+}
+/* misc.resource and potgo.resource: a part taken once, given back, and the button bits (the whole-machine mode) */
+static void check_misc(void)
+{
+    u32 m = C(Sys, -498, _r[A1] = (u32)"misc.resource"), p = C(Sys, -498, _r[A1] = (u32)"potgo.resource"), a = 1, b = 0, c = 1, d = 0;
+    static const char me[] = "gcalls";
+    if (m && p) {
+        a = C((void *)m, -6, _r[D0] = 2, _r[A1] = (u32)me), b = C((void *)m, -6, _r[D0] = 2, _r[A1] = (u32)"other");
+        C((void *)m, -12, _r[D0] = 2), c = C((void *)m, -6, _r[D0] = 2, _r[A1] = (u32)me), C((void *)m, -12, _r[D0] = 2);
+        d = C((void *)p, -6, _r[D0] = 0xF000) << 16, d |= C((void *)p, -6, _r[D0] = 0x3000), C((void *)p, -12, _r[D0] = 0xF000);
+    }
+    ok("misc and potgo", m && p && !a && b == (u32)me && !c && d == 0xF0000000, m, d);
+}
 /* PrintIText: the letters Text draws at the same place, the RastPort's pens left as they were */
 static void check_itext(void)
 {
@@ -1653,6 +1674,8 @@ int gmain(void)
         check_image();
         check_itext();
         check_hook();
+        check_d1();
+        check_misc();
         pr("gcalls: end\n", 0, 0, 0);
         return 0;
     }
@@ -1702,6 +1725,7 @@ int gmain(void)
     check_image();
     check_itext();
     check_hook();
+    check_d1();
     check_frame();
     check_closewb();
     check_old();

@@ -47,7 +47,14 @@
     CFB     \name, \fn, \n, \r
     rts
 .endm
-/* the same with d1 0 on return: dos.library's file calls leave 0 or a small number there (measured on 3.1), and
+/* the same with d1 as d0: most of dos.library's old calls answer in both (measured on 3.1 and 3.2.1), and MeetBall reads
+ * with the handle Open left in d1 */
+.macro CFDD name, fn, n, r:vararg
+    CFB     \name, \fn, \n, \r
+    move.l  %d0,%d1
+    rts
+.endm
+/* the same with d1 0 on return: dos.library's Close and UnLock leave 0 there (measured on 3.1), and
  * a program that sets only the low word of its next argument (Delay's ticks) lives on it */
 .macro CFZ name, fn, n, r:vararg
     CFB     \name, \fn, \n, \r

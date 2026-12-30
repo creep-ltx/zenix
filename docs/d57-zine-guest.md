@@ -5182,6 +5182,8 @@ the window showed the upper left part, every line twice: the program's first req
 - **The fourth vector of every library** (-24) is reserved and answers 0, as on AmigaOS; it ended the program. Checked by `gcalls` ("reserved vector").
 - **A hook that leaves its own A4** (ACSE's timer hook): `CallHookPkt` gives the caller its A4 back. AmigaOS (measured on 3.1 and 3.2.1) keeps no register there: the program works with 3.2.1's window.class and
   crashes the machine with 3.2.3's. Checked by `gcalls` ("a hook's a4").
+- **dos.library's old calls answer in D1 as well as D0** (`CFDD`, zcf.i; measured on 3.1 and 3.2.1: Open, Read, Write, Seek, Lock, Input, Output, IoErr, SetIoErr, DeleteFile, CurrentDir, CreateDir,
+  SetProtection, DateStamp, LoadSeg, WaitForChar, GetProgramDir; Close and UnLock leave 0). MeetBall reads with the handle Open left in D1. The whole-machine mode too. Checked by `gcalls` ("dos answers in d1").
 - **`OpenIntuition`** (-30) does nothing, as on AmigaOS, where Intuition is open already (MemMon).
 
 ANSIEd's demo works on AmigaOS and not here: it calls dos 28 bytes under its base, a BCPL entry in the middle of a vector, to start a console handler of its own. It says "finddevice failed" in a requester.

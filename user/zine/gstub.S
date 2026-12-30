@@ -424,23 +424,23 @@ gs_ReleaseSemaphore:
     CF  gs_AllocPooled, c_AllocPooled, 2, %a0, %d0
     CF  gs_FreePooled, c_FreePooled, 3, %a0, %a1, %d0
     /* dos */
-    CF  gs_Open, g_Open, 2, %d1, %d2
+    CFDD gs_Open, g_Open, 2, %d1, %d2
     CFZ gs_Close, g_Close, 1, %d1
-    CFZ gs_Read, g_Read, 3, %d1, %d2, %d3
-    CFZ gs_Write, c_Write, 3, %d1, %d2, %d3
-    CF  gs_Input, g_Input, 0
-    CF  gs_Output, c_Output, 0
-    CFZ gs_Seek, g_Seek, 3, %d1, %d2, %d3
-    CF  gs_DeleteFile, g_DeleteFile, 1, %d1
-    CF  gs_Lock, g_Lock, 2, %d1, %d2
+    CFDD gs_Read, g_Read, 3, %d1, %d2, %d3
+    CFDD gs_Write, c_Write, 3, %d1, %d2, %d3
+    CFDD gs_Input, g_Input, 0
+    CFDD gs_Output, c_Output, 0
+    CFDD gs_Seek, g_Seek, 3, %d1, %d2, %d3
+    CFDD gs_DeleteFile, g_DeleteFile, 1, %d1
+    CFDD gs_Lock, g_Lock, 2, %d1, %d2
     CFZ gs_UnLock, g_UnLock, 1, %d1
     CF  gs_DupLock, g_DupLock, 1, %d1
     CF  gs_Examine, g_Examine, 2, %d1, %d2
-    CF  gs_CurrentDir, g_CurrentDir, 1, %d1
-    CF  gs_IoErr, g_IoErr, 0
-    CF  gs_SetIoErr, g_SetIoErr, 1, %d1
+    CFDD gs_CurrentDir, g_CurrentDir, 1, %d1
+    CFDD gs_IoErr, g_IoErr, 0
+    CFDD gs_SetIoErr, g_SetIoErr, 1, %d1
     CF  gs_Delay, c_Delay, 1, %d1
-    CF  gs_DateStamp, g_DateStamp, 1, %d1
+    CFDD gs_DateStamp, g_DateStamp, 1, %d1
     CF  gs_IsInteractive, g_IsInteractive, 1, %d1
     CF  gs_CreateNewProc, g_CreateNewProc, 1, %d1
     CF  gs_Cli, g_Cli, 0
@@ -530,7 +530,7 @@ gs_ReleaseSemaphore:
     CF  gs_GetScreenData, g_GetScreenData, 4, %a0, %d0, %d1, %a1
     CF  gs_ZipWindow, g_ZipWindow, 1, %a0
     CF  gs_MoveWindowInFrontOf, g_MoveWindowInFrontOf, 2, %a0, %a1
-    CF  gs_LoadSeg, g_LoadSeg, 3, %d1, %d2, %d3
+    CFDD gs_LoadSeg, g_LoadSeg, 3, %d1, %d2, %d3
     CF  gs_AllocEntry, c_AllocEntry, 1, %a0
     CF  gs_RawKeyConvert, c_RawKeyConvert, 3, %a0, %a1, %d1
     CF  gs_MapANSI, c_MapANSI, 4, %a0, %d0, %a1, %d1
@@ -617,16 +617,16 @@ gs_OwnBlitter:
     CF  gs_ExamineFH, g_ExamineFH, 2, %d1, %d2
     CF  gs_ParentDir, g_ParentDir, 1, %d1
     CF  gs_NameFromLock, g_NameFromLock, 3, %d1, %d2, %d3
-    CF  gs_CreateDir, g_CreateDir, 1, %d1
+    CFDD gs_CreateDir, g_CreateDir, 1, %d1
     CF  gs_Rename, g_Rename, 2, %d1, %d2
-    CF  gs_SetProtection, g_SetProtection, 2, %d1, %d2
+    CFDD gs_SetProtection, g_SetProtection, 2, %d1, %d2
     CF  gs_SetComment, g_SetComment, 2, %d1, %d2
     CF  gs_Info, g_Info, 2, %d1, %d2
     CF  gs_FRead, g_FRead, 4, %d1, %d2, %d3, %d4
     CF  gs_FWrite, g_FWrite, 4, %d1, %d2, %d3, %d4
     CF  gs_FGets, g_FGets, 3, %d1, %d2, %d3
     CF  gs_UnGetC, g_UnGetC, 2, %d1, %d2
-    CF  gs_WaitForChar, g_WaitForChar, 2, %d1, %d2     /* 19.4 */
+    CFDD gs_WaitForChar, g_WaitForChar, 2, %d1, %d2     /* 19.4 */
     CF  gs_SetMode, g_SetMode, 2, %d1, %d2
     CF  gs_GetVar, g_GetVar, 4, %d1, %d2, %d3, %d4
     CF  gs_SetVar, g_SetVar, 4, %d1, %d2, %d3, %d4
@@ -636,7 +636,7 @@ gs_OwnBlitter:
     CF  gs_ParsePattern, g_ParsePattern, 3, %d1, %d2, %d3
     CF  gs_ParsePatternNoCase, g_ParsePatternNoCase, 3, %d1, %d2, %d3
     CF  gs_IsFileSystem, g_IsFileSystem, 1, %d1
-    CF  gs_GetProgramDir, g_GetProgramDir, 0
+    CFDD gs_GetProgramDir, g_GetProgramDir, 0
     CF  gs_GetCurrentDirName, g_GetCurrentDirName, 2, %d1, %d2
     CF  gs_GetProgramName, g_GetProgramName, 2, %d1, %d2
     CF  gs_MakeLibrary, c_MakeLibrary, 5, %a0, %a1, %a2, %d0, %d1
