@@ -972,8 +972,9 @@ int main(int argc, char **argv)
         dprintf(1, "ZINE: %s sees %s (%s)\n", name, memmode == ZV_MEM_CHIP ? "chip RAM only" :
                 "chip RAM and the fast RAM below 16 MB only", memmode == ZV_MEM_CHIP ? "-c" : "-l");
     /* a 68040 or 68060 (AttnFlags; a 68060 without 68060.library at boot says 68040, so then both): Motorola's
-     * packages for what the CPU lacks (16.14); not on Emu68, which runs every instruction itself */
-    if ((info.attn & 0x88) && !(info.size >= UZINE_INFO_MACHINE && (info.machine & UZI_EMU68))) {
+     * packages for what the CPU lacks (16.14); not on Emu68's 68040, which runs every instruction itself (its 68060
+     * lacks what a real one does) */
+    if ((info.attn & 0x80) || ((info.attn & 0x08) && !(info.size >= UZINE_INFO_MACHINE && (info.machine & UZI_EMU68)))) {
         struct zv_hdr *vh = (struct zv_hdr *)vol;
         vh->sp[0] = load_sp("/lib/zine/sp060", 60, &vh->sp_size[0]);
         if (!(info.attn & 0x80))

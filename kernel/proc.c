@@ -1718,7 +1718,10 @@ KINIT void fpu_init(const struct bootinfo *bi)
         return;
     }
     u32 size = ((u32)l >> 16) & 0xFF;
-    fpu_kind = emu ? FK_EMU68 : pcr != -1 ? FK_060 : ((u32)l >> 24) == 0x41 ? FK_040 : size == 0x18 ? FK_68881 : FK_68882;
+    /* by the PCR and the idle frame, under Emu68 too: as a 68060 it lacks what a real one lacks, as a 68020/030 its
+     * frame is a 6888x's 60 bytes; every other frame there is Emu68's own FPU */
+    fpu_kind = pcr != -1 ? FK_060 : emu && size != 0x18 && size != 0x38 ? FK_EMU68 : ((u32)l >> 24) == 0x41 ? FK_040 :
+               size == 0x18 ? FK_68881 : FK_68882;
     if (fpu_kind == FK_040 && fpu_fullset())
         fpu_kind = FK_EMU68;            /* a "68040" that runs FSIN itself: Emu68 without its hardware table (no FPSP) */
     fpu_idle_len = fpu_kind == FK_060 ? 12 : fpu_kind >= FK_040 ? 4 : (u8)(size + 4);

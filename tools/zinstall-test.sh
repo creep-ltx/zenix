@@ -917,7 +917,7 @@ EOS
     run $OUT/h.fs-uae 1800 $OUT/h.txt $OUT/h1.log
     check "h: Kickstart ran zenixboot from DH0, which loaded the kernel and the RAM disk from files" "$(has $OUT/h1.log 'zenixboot [0-9.b]*: loading')"
     # FS-UAE's 68060 with Kickstart 3.1 and no 68060.library: exec sets the 68040 flags (a real 1260 loads its library first)
-    check "h: the CPU is FS-UAE's 68060 (exec's flags say 68040 without 68060.library)" "$(has $OUT/h1.log '^cpu: 680[46]0')"
+    check "h: the CPU is FS-UAE's 68060, by its PCR (exec's flags say 68040 without 68060.library)" "$(has $OUT/h1.log '^cpu: 68060')"
     check "h: no floppy: the files come from the RAM disk" "$(has $OUT/h1.log "Zenix will be copied from the installer's own files")"
     check "h: --list shows the table with cylinders and dostypes" "$(grep -aqE '^  ide0p1 +DH0 .* DOS.3 +1-' $OUT/h1.log && echo ok || echo bad)"
     check "h: the install says it is done" "$(has $OUT/h1.log '^Done\. Zenix is on this disk')"

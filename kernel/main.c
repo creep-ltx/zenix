@@ -526,6 +526,7 @@ KINIT static void mem_selftest(void)
     kprintf("mem: self-test ok (alloc, free, merge, owner free)\n");
 }
 
+long cpu_pcr(void);                     /* start.S: the 68060's PCR, -1 without one */
 KINIT static const char *cpu_name(u16 attn)
 {
     if (attn & 0x80)  return "68060";
@@ -552,6 +553,9 @@ KINIT void kmain(struct bootinfo *low)
     diag_stage(6, DIAG_GREEN);
     serial_init();
     kprintf("\nZenix - 68020+\n");     /* (memory protection: mmu.c's own line says on or off, and why) */
+    if ((bi->attn & 0x88) == 0x08 && cpu_pcr() != -1)   /* AmigaOS without 68060.library calls a 68060 a 68040, and so
+                                                 * does Emu68's as one: AFF_68060 from here on (zinfo, the desktop's CPU name) */
+        bi->attn |= 0x80;
     kprintf("cpu: %s (attnflags %x)\n", cpu_name(bi->attn), bi->attn);
     kprintf("kernel: %u bytes at %p\n", bi->kernel_size, bi->kernel_pa);
     for (int i = 0; i < bi->nregions && i < 8; i++) {

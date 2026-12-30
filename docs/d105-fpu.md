@@ -301,6 +301,10 @@ kernel's, written for this (not ZINE's):
   changed the owner's registers (*seen* on the real PiStorm A1200, `fputorture stray-protected`). Now every FPU but the
   68060's is saved at the switch when protection is on. `tools/fpu-test.sh 040` checks the same kernel path in FS-UAE (its
   68040 runs FSIN itself, which the kernel takes as Emu68's kind).
+- **Emu68 as another CPU** (2026-12-31): the partner's Emu68 can pose as each CPU type, with what that type lacks. The
+  kernel then goes by the PCR and the idle frame there too: as a 68060 its FPU is a 68060's (DFP, the package needed),
+  as a 68020/030 with a 68882 its idle frame is 60 bytes and gets a 6888x's area (as "Emu68's" the area was 60 - 4
+  bytes too short). Only a 68040's frame there is "Emu68's FPU". `zine -t` loads the 68060's package on such a 68060.
 
 ### 5.8 The kernel never uses the FPU
 
@@ -352,7 +356,7 @@ kernel memory, never on the 68020/030, the PiStorm or a floppy. No other process
   null frame resets the FPU (FP0-7 NaN, control registers 0); FMOVEM.X to and from (d16,An) works (the dynamic-list
   forms are not implemented, nor are they used). FP registers are doubles: an FMOVEM.X round trip of a double is exact;
   `long double` in an FPU program has only double precision there (QuickJS uses `double`).
-- No FPSP part (Emu68 implements every instruction), no DFP (no PCR): Emu68 is "lazy without enforcement" (5.7);
+- No FPSP part (Emu68 implements every instruction), no DFP (no PCR; but see 5.7 for Emu68 as a 68060): Emu68 is "lazy without enforcement" (5.7);
   it has no MMU protection, so that adds nothing.
 - **Caution, as `amiga/emu68-muls-lsr-shift.md` taught**: Emu68's JIT may translate a particular FPU sequence wrongly
   where FS-UAE and real chips agree. So: (1) the FPU self-check program of 10.1 runs on the PiStorm before the browser

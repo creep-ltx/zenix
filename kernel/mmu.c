@@ -2764,8 +2764,8 @@ not_asked:
         trees = 0;
         if (res == 3)
             return (void)off_why("out of memory for the tables");
-        if (on.e68)                     /* every Emu68 but the partner's own */
-            return (void)off_why("Emu68");
+        if (on.e68)                     /* every Emu68 without the real-chip MMU, and a CPU type without one */
+            return (void)off_why("no MMU (Emu68)");
         kprintf("mmu: memory protection off: no MMU (the probe found none: %u)\n", res);
         return;
     }
