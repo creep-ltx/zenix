@@ -1829,7 +1829,8 @@ used by a test) put into the prefix's `SYS:Libs` is used instead of OpenMUI.
 ### 16.2 OpenMUI: built from its own repository, never committed here
 
 - **Where it comes from**: `tools/openmui-build.sh FOLDER` clones OpenMUI (`$ZENIX_OPENMUI_REPO`, default the public
-  `github.com/creep-ltx/openmui`) at a pinned commit (1.1b4, `8973524`) into a cache outside the repository
+  `github.com/creep-ltx/openmui`) at a pinned commit (1.1b4 when this was written; 1.3b13, `3eb0a83`, since 2026-12-30, where the example HelloZune is
+  called HelloMUI) into a cache outside the repository
   (`~/.cache/zenix-openmui`), builds its library, class files and tutorial examples there with the AmigaOS cross
   compiler (its own `GNUmakefile`; nothing in OpenMUI's repository is changed), and copies the stripped files to
   FOLDER. The test (part `e`) puts them on the test disk (`/tests/aminet/openmui`, as step (c)'s archives). Without a
@@ -2133,7 +2134,7 @@ their own MUI 3.8 into the prefix by hand finds the libraries MUI 3.8 opens beyo
 ### 17.2 The package `openmui` (the partner's decision of 2026-12-08)
 
 - **Built in the release flow**: the Makefile's `$(BUILD)/pkg/list` (what `mkrepo.py add` and every release reads)
-  first runs `tools/openmui-build.sh --package $(BUILD)/openmui` (the pinned commit, 1.1b4, stripped; 16.2), then
+  first runs `tools/openmui-build.sh --package $(BUILD)/openmui` (the pinned commit, stripped; 16.2), then
   `tools/mkzup.py packages` makes the package `openmui` from that folder beside the system's packages. Without the
   AmigaOS cross compiler or OpenMUI's source (no clone at hand and no network) the rule says so on one line
   (`pkg/list: the optional package openmui is left out: REASON`) and the list is made without it; `ZENIX_OPENMUI=0`
@@ -4980,3 +4981,68 @@ program ends with its line, as before. **Checks:** `gcalls` ("instructions the C
 An installer's window (InstallerLG, a MUI program) grew for a longer text and kept its buttons cut in half: MUI looks at `LAYERREFRESH` in the
 layer's flags before it draws anything for `IDCMP_REFRESHWINDOW`, and the bit was never set. It is set when a window grew (not with
 `WFLG_NOCAREREFRESH`) and cleared by `EndRefresh(window, TRUE)`; the whole window counts as damaged. **Checks:** `gcalls` ("damage after growing").
+
+## 26. An archive's installer script, and an assign nobody made (2026-12-30)
+
+Approved by the partner ("Zine should handle install scripts, like wine does.", docs/decisions.md); 5.3 item 4 foresaw it.
+Counted over about 2,090 Aminet archives: some 250 hold a script in the Installer's language (most ask for a folder, make folders, copy
+files and libraries; 43 write to `S:User-Startup`, most of those an `Assign`; 93 run a command).
+
+### 26.1 The interpreter
+**InstallerLG** (github.com/sodero/InstallerLG, AROS Public License 1.1), built from its own repository at a pinned commit by
+`tools/installerlg-build.sh`, as OpenMUI is, and never committed here. An optional package `installerlg`:
+`/lib/zine/installer/Installer` and its licence; it needs the package `openmui` (its window is a MUI program). `C:` gets
+`/lib/zine/installer` as its second folder, so `C:Installer` and an icon's default tool `Installer` find it, after one of the user's own in
+the prefix's `SYS/C`. Commodore's own Installer is not ours to ship.
+
+### 26.2 `zine install` runs the script
+- **Which.** After unpacking (15.3), in the program's folder, then beside it: a text that has "install" (not "uninstall", "deinstall") in its
+  name and calls one of the language's own functions (`complete`, `copyfiles`, `copylib`, `welcome`). With several (a language each) `Install`
+  itself, then one with "english" in its name, then the first; how many there are is said, and `-s SCRIPT` takes another. A Shell script
+  (`Install` for `IconX`) is not run.
+- **How.** The unpacked folder stays where it is (`Work/.inst-PID`) and the script is started there: `zine -w Installer SCRIPT` in a window when there
+  is a desktop and MUI, else, on a text console or with `-t`, `zine -g Installer SCRIPT NOGUI` with its questions in the console and no connection
+  to the desktop (`ZINE_DISPLAY=none`: the console keeps the screen). The interpreter is started by its full path. The prefix's lock is not
+  held while the script runs (its window may stay open for long); a second install of the same name is refused by the notes file.
+- **Without the package**, or with `-c` ("copy"), as before: the files are copied by 15.3's rules, and a line says that there is a script and
+  which package runs it. A script that put nothing in place leaves nothing; a line says so and names `-c`. The exit status is the script's: `-w`
+  answers 0 always, so the runtime writes its own (`# rc N`) into the notes.
+- **What it may touch.** Only the prefix (`SYS:`, `Work:`, `ENV:`) and `T:`/`RAM:`, judged by the path as the kernel resolves it (`..` and links do
+  not lead out). `ZINE_INSTALL=FILE` in the environment (the prefix tool sets it) makes the guest runtime (`user/zine/ginst.c`), and the
+  commands it starts, refuse to write, make, rename, delete or link anything elsewhere. Reading is as ever. It is a guard against a
+  script that means well (an `askdir` on `Zenix:`, a `delete` with a wrong path), not a prison: guest code shares its process with
+  the runtime (12.1), so an archive is trusted as far as its programs are.
+- **What went where.** The runtime notes each path in FILE (`Installed/.log-NAME`): `+` nothing was there, `=` something was, `*` a folder something
+  else filled (`lha x` into a new folder), `>` a rename. **The first word on a path decides** whose it is: a script that deletes a file and
+  writes it anew (InstallerLG writes beside, deletes, renames) does not make the user's file its own, and a renamed folder takes what is
+  known below it along. From this `Installed/NAME` is made: `f`, `l`, `d` (removed only when empty) and `k` as before. A second install over the
+  first adds to the list. Notes that an install which was killed left are made into its list by the next `zine install` or `uninstall`.
+- **`ENV:` and other names of two folders.** A script asks whether `ENV:prog` is there, hears yes (`ENVARC:prog`, the folder behind) and writes
+  `ENV:prog/x`: the folder is then made in the first one, for every program, as AmigaOS's `ENV:` has a copy of all of `ENVARC:`. A file of
+  `ENV:` that only `ENVARC:` has is written, or deleted, in `ENV:` alone: `ENVARC:`'s stays (InstallerLG replaces a file by deleting it; before, a
+  program's "Use" also changed what was saved).
+- **Shared files.** A file that two installs brought (`k` in the second's list) stays when the first is uninstalled and is the second's from then
+  on: its letter in that list becomes `f` or `l`, so the last uninstall takes it away.
+- **The menu.** Every new program with a tool icon outside `C:`, `LIBS:`, `DEVS:`, `L:` and `FONTS:`; with none, up to eight new programs under `Work:`.
+- **`S:User-Startup`.** The guest reads its `Assign` lines at each start (12.4's promise), after the `assigns` file and never over a name that is
+  there already, except `ADD`; a line whose folder is not there is passed over, all other lines are never run, and four places of the table are left
+  free for the program. An entry the script wrote or changed between `;BEGIN X` and `;END X` is listed as `s X`, and uninstall takes it out.
+
+### 26.3 An assign nobody made
+A program whose text says "make an assign X:" and that ends without a window after `X:` was not found (23.28) gets the window of
+section 24 too: "NAME needs the folder X:", with a folder to choose. The choice is kept in the prefix's `assigns` file by `zine assign X: FOLDER`
+(new; `zine assign` lists them, `zine assign X: none` takes one out), and the program starts again. The file's folders may be quoted ("...") for a name with
+blanks. The kit's file chooser gets a folder mode (`save` 2: its button chooses the folder shown).
+
+### 26.4 Zenith
+Archive (`zenith-archive`) gets a button **Install** for an LhA or LZX archive when ZINE is installed: `zine install ARCHIVE` in a terminal
+window, where its lines stay to be read; the script's own window comes on its own. The classic desktop's Files has had it since step (d).
+
+### 26.5 Not done
+Amiga Shell scripts named Install; a script's `rexx`; AmigaOS's own Shell commands (`Copy`, `MakeDir`) in a script's `run`; `makeassign` outlasting the script
+(as on AmigaOS: only `startup` lasts) or reaching the programs it runs; files unpacked by an `lha` that the script runs into a folder that was
+there before (not listed); InstallerLG's catalogs. An older Zenix's `zine uninstall` passes over what lies outside its own folders, and `s` lines.
+
+### 26.6 Checks
+`tools/zine-guest-test.sh` part i: a script of ours (every kind of write, one outside the prefix refused, a startup entry, a tool icon) run with
+NOGUI, its list, the menu, the assign seen by a program, an upgrade, uninstall; without the package as before.

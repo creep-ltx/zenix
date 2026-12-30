@@ -5,6 +5,7 @@
  * autodocs (behaviour), the NDK's names and numbers. */
 #include "guest.h"
 #include "zprefix.h"
+#include "zpath.h"
 
 /* dos's error codes (dos/dos.h) */
 #define ERROR_NO_FREE_STORE 103
@@ -139,7 +140,7 @@ static int assign_add(int i, const char *dir)       /* one folder more, the last
     return 0;
 }
 
-/* the prefix's assigns file: "NAME: FOLDER [FOLDER...]" lines, # comments */
+/* the prefix's assigns file: "NAME: FOLDER [FOLDER...]" lines, a folder with a blank or a # in "...", # comments */
 static void read_assigns(void)
 {
     char p[PMAX];
@@ -162,8 +163,9 @@ static void read_assigns(void)
                 q++;
             if (!*q || *q == '#')
                 break;
-            w[k++] = q;
-            while (*q && *q != ' ' && *q != '\t')
+            int quo = *q == '"';
+            w[k++] = q += quo;
+            while (*q && (quo ? *q != '"' : *q != ' ' && *q != '\t'))
                 q++;
             if (*q)
                 *q++ = 0;
@@ -192,6 +194,7 @@ static void tmpdir(char *out)
 }
 
 static char tdir[PMAX];
+const char *gx_prefix(void) { return prefix; }
 const char *gx_tdir(void) { return tdir; }        /* T:'s folder, checked ("/nonexistent" when refused) */
 static void nocase(char *path);
 /* the program's folder: PROGDIR:, and its Libs and Fonts as the last folders of LIBS: and FONTS: (23.26): an archive
@@ -226,7 +229,7 @@ void gx_dos_init(void)
                                            { "DEVS", "Devs" }, { "ENVARC", "Envarc" }, { "LOCALE", "Locale" } };
     for (u32 i = 0; i < sizeof sysa / sizeof sysa[0]; i++) {
         snprintf(q, sizeof q, "%s/SYS/%s", prefix, sysa[i][1]);
-        assign(sysa[i][0], q, 0);
+        assign(sysa[i][0], q, i ? 0 : "/lib/zine/installer");   /* (C:Installer, the package's: 26.1) */
     }
     snprintf(q, sizeof q, "%s/SYS/Libs", prefix);       /* LIBS: the prefix's (a user's own MUI first), then OpenMUI's
                                                          * package (16.3) */
@@ -264,6 +267,46 @@ void gx_dos_init(void)
     gx_hport[ZO_MsgPort_mp_Flags] = gx_cport[ZO_MsgPort_mp_Flags] = gx_vport[ZO_MsgPort_mp_Flags] = gx_fport[ZO_MsgPort_mp_Flags] = 2;     /* PA_IGNORE */
     G.in_fh = gx_fh_new(0, 0);
     G.out_fh = gx_fh_new(1, 0);
+}
+
+/* S:User-Startup (26.2): its Assign lines, and nothing else of it. A name that is there already stays (ADD adds to it), a
+ * folder that is not there or lies on a volume nobody has is passed over, and four places stay free for the program */
+void gx_user_startup(void)
+{
+    char p[PMAX];
+    struct ustat st;
+    snprintf(p, sizeof p, "%s/SYS/S", prefix);
+    if ((strcat(p, "/User-Startup"), nocase(p), sys_stat(p, &st)) < 0)
+        return;
+    char *t = zslurp(p, 65536, 0);
+    struct za_cmd *c = t ? malloc(sizeof *c) : 0;
+    for (char *l = t; c && l && *l;) {
+        char *e = strchr(l, '\n');
+        if (za_parse(l, e ? (u32)(e - l) : strlen(l), c) > 0 && c->n && !c->remove) {
+            int i = as_find(c->name), room = 0;
+            for (int k = 0; k < NASSIGN; k++)
+                room += !as[k].name[0];
+            for (u32 k = 0; k < c->n && (i < 0 ? room > 4 : c->add || k); k++) {
+                const char *v = strchr(c->dir[k], ':');
+                char n[32];
+                u32 nl = v ? (u32)(v - c->dir[k]) : 0;
+                if (!nl || nl >= sizeof n)
+                    continue;
+                memcpy(n, c->dir[k], nl), n[nl] = 0;
+                if (as_find(n) < 0 || gx_path(c->dir[k], p, sizeof p) < 0 || sys_stat(p, &st) < 0 || (st.mode & S_IFMT) != S_IFDIR)
+                    continue;
+                int have = 0;
+                for (int j = 0; i >= 0 && j < NDIR; j++)
+                    have |= as[i].dir[j] && !strcmp(as[i].dir[j], p);
+                if (i < 0)
+                    assign(c->name, p, 0), i = as_find(c->name), c->add = 1;
+                else if (!have)
+                    assign_add(i, p);
+            }
+        }
+        l = e ? e + 1 : 0;
+    }
+    free(c), free(t);
 }
 
 /* rest (after NAME:) onto dir as a Zenix path: AmigaDOS's '/' at the start or after another '/' goes up one */
@@ -374,11 +417,53 @@ int gx_in_wb(const char *path)
     u32 n = strlen(wbdir);
     return n && !strncmp(path, wbdir, n) && (!path[n] || path[n] == '/');
 }
+/* a new name in a folder that only a later folder of its assign has (ENV:prog/x where ENVARC: alone has prog, LIBS: the
+ * same): that folder is made in the first one, as AmigaOS's ENV: has a copy of all of ENVARC:. A file of ENV: that is
+ * ENVARC:'s until now is written in ENV: too: ENVARC:'s stays what it was */
+static void in_front(const char *a, char *out)
+{
+    const char *c = strchr(a, ':');
+    char n[32];
+    struct ustat st;
+    if (!c || c == a || c - a >= (int)sizeof n)
+        return;
+    memcpy(n, a, (u32)(c - a)), n[c - a] = 0;
+    int i = as_find(n);
+    u32 l = i >= 0 && as[i].dir[1] ? strlen(as[i].dir[0]) : 0, m = l && ieq(n, "ENV", 4) ? strlen(as[i].dir[1]) : 0;
+    if (m && !strncmp(out, as[i].dir[1], m) && out[m] == '/' && l + strlen(out + m) < PMAX) {
+        memmove(out + l, out + m, strlen(out + m) + 1);
+        memcpy(out, as[i].dir[0], l);
+    }
+    char *e = l ? strrchr(out, '/') : 0;
+    if (!e || e <= out + l || strncmp(out, as[i].dir[0], l) || out[l] != '/')
+        return;
+    *e = 0;
+    for (int k = 1; sys_stat(out, &st) < 0 && k < NDIR && as[i].dir[k]; k++) {
+        char q[PMAX];
+        if ((u32)snprintf(q, sizeof q, "%s%s", as[i].dir[k], out + l) >= sizeof q || sys_stat(q, &st) < 0 || (st.mode & S_IFMT) != S_IFDIR)
+            continue;
+        for (char *s = out + l + 1;; s++)
+            if (!*s || *s == '/') {
+                char was = *s;
+                *s = 0;
+                if (sys_mkdir(out) >= 0)
+                    gx_inst_note('+', out, 0);
+                *s = was;
+                if (!was)
+                    break;
+            }
+    }
+    *e = '/';
+}
 /* gx_path for a file that is to be written, made, renamed or deleted: -EACCES in the user's Workbench */
 int gx_wpath(const char *a, char *out, u32 max)
 {
     int r = gx_path(a, out, max);
-    return r >= 0 && gx_in_wb(out) ? -EACCES : r;
+    if (r >= 0 && (gx_in_wb(out) || gx_inst_out(out, 0) < 0))
+        return -EACCES;
+    if (r >= 0)
+        in_front(a, out);
+    return r;
 }
 
 /* an Amiga name as a Zenix path: "NAME:rest" through the assigns (each folder of NAME in turn, the first that holds
@@ -516,7 +601,7 @@ static void park(void)
 }
 static int open_rw(const char *p)
 {
-    int fd = gx_in_wb(p) ? -EACCES : sys_open(p, O_RDWR);
+    int fd = gx_in_wb(p) || gx_inst_ro(p) ? -EACCES : sys_open(p, O_RDWR);
     return fd < 0 && fd != -EISDIR ? sys_open(p, O_RDONLY) : fd;
 }
 static int fd_of(u32 fh)
@@ -684,8 +769,12 @@ u32 g_Open(const char *name, s32 mode)
         ioerr(r == -ENOENT ? ERROR_DIR_NOT_FOUND : ERROR_INVALID_COMPONENT_NAME);
         return 0;
     }
-    int fd = mode != MODE_NEWFILE && mode != MODE_READWRITE ? open_rw(p) :  /* (never a folder: AS-Quadrille opens "") */
-             gx_in_wb(p) ? -EACCES : sys_open(p, mode == MODE_NEWFILE ? O_RDWR | O_CREAT | O_TRUNC : O_RDWR | O_CREAT);
+    int make = mode == MODE_NEWFILE || mode == MODE_READWRITE, no = make && (gx_in_wb(p) || gx_inst_out(p, 1) < 0);
+    if (make && !no && (mode == MODE_NEWFILE || sys_stat(p, &(struct ustat){ 0 }) < 0))
+        in_front(name, p);
+    int was = make ? gx_inst_was(p) : -1;
+    int fd = !make ? open_rw(p) :  /* (never a folder: AS-Quadrille opens "") */
+             no ? -EACCES : sys_open(p, mode == MODE_NEWFILE ? O_RDWR | O_CREAT | O_TRUNC : O_RDWR | O_CREAT);
     if (fd < 0) {
         u32 l = strlen(name);
         if (fd == -ENOENT && l > 11 && ieq(name, "FONTS:", 6) && ieq(name + l - 5, ".font", 5) && !strchr(name, '/'))
@@ -693,6 +782,8 @@ u32 g_Open(const char *name, s32 mode)
         ioerr(dos_err(fd));
         return 0;
     }
+    if (was >= 0)
+        gx_inst_note(was ? '=' : '+', p, 0);
     return fh_named(fd, p);
 }
 
@@ -782,10 +873,19 @@ bad:
     return -1;
 }
 
+/* a file of ENV: that only ENVARC: has, to be deleted: said to be done, ENVARC:'s stays (p: where ENV:'s would be) */
+static int behind(const char *name, const char *p)
+{
+    char q[PMAX];
+    struct ustat st;
+    return ieq(name, "ENV:", 4) && sys_lstat(p, &st) < 0 && gx_path(name, q, sizeof q) >= 0 && sys_lstat(q, &st) >= 0;
+}
 u32 g_DeleteFile(const char *name)
 {
     char p[PMAX];
     int r = gx_wpath(name, p, sizeof p);
+    if (r >= 0 && behind(name, p))
+        return 1;
     if (r >= 0)
         fh_moved(p, 0);
     if (r >= 0 && (r = sys_unlink(p)) < 0)
@@ -794,6 +894,7 @@ u32 g_DeleteFile(const char *name)
         ioerr(dos_err(r));
         return 0;
     }
+    gx_inst_note('=', p, 0);
     return 1;
 }
 
@@ -1496,6 +1597,7 @@ u32 g_CreateDir(const char *name)
     int r = gx_wpath(name, p, sizeof p);
     if (r < 0 || (r = sys_mkdir(p)) < 0)
         return fail(r);
+    gx_inst_note('+', p, 0);
     return lock_new(p, EXCLUSIVE_LOCK);
 }
 /* Rename(old d1, new d2) (-78) */
@@ -1505,8 +1607,13 @@ u32 g_Rename(const char *a, const char *b)
     int r = gx_wpath(a, p, sizeof p);
     if (r >= 0)
         r = gx_wpath(b, q, sizeof q);
-    if (r >= 0 && (r = sys_rename(p, q)) >= 0)
+    int was = r >= 0 ? gx_inst_was(q) : 0;
+    if (r >= 0 && (r = sys_rename(p, q)) >= 0) {
         fh_moved(p, q);
+        if (was > 0)
+            gx_inst_note('=', q, 0);
+        gx_inst_note('>', p, q);
+    }
     return r < 0 ? fail(r) : (u32)-1;
 }
 /* SetProtection(name d1, mask d2) (-186): the owner's read, write and execute from RWED (set: not allowed) */
@@ -1701,9 +1808,10 @@ u32 g_SetVar(const char *name, const char *buf, s32 size, u32 fl)
     }
     char p[PMAX], a[PMAX];
     snprintf(a, sizeof a, "ENV:%s", name);
-    int r = gx_path(a, p, sizeof p), fd = r >= 0 ? sys_open(p, O_WRONLY | O_CREAT | O_TRUNC) : r;
+    int r = gx_wpath(a, p, sizeof p), was = r >= 0 ? gx_inst_was(p) : 0, fd = r >= 0 ? sys_open(p, O_WRONLY | O_CREAT | O_TRUNC) : r;
     if (fd < 0)
         return fail(fd);
+    gx_inst_note(was ? '=' : '+', p, 0);
     r = sys_write(fd, buf, n);
     sys_close(fd);
     return r == (int)n ? (u32)-1 : 0;
@@ -1720,7 +1828,14 @@ u32 g_DeleteVar(const char *name, u32 fl)
     }
     char p[PMAX], a[PMAX];
     snprintf(a, sizeof a, "ENV:%s", name);
-    return gx_path(a, p, sizeof p) >= 0 && sys_unlink(p) >= 0 ? (u32)-1 : 0;
+    if (gx_wpath(a, p, sizeof p) < 0)
+        return 0;
+    if (behind(a, p))
+        return (u32)-1;
+    if (sys_unlink(p) < 0)
+        return 0;
+    gx_inst_note('=', p, 0);
+    return (u32)-1;
 }
 
 /* ---- patterns (13.3): ParsePattern keeps the pattern as it is (a leading 0 byte says "has wildcards");

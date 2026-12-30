@@ -9,7 +9,8 @@
 #include "zprefix.h"
 typedef unsigned char u8;
 
-#define MAXENT 512                      /* entries an install (Aminet tools are small) */
+#define MAXENT 4096                     /* entries an install */
+#define LISTMAX (1u << 20)              /* bytes of an install's list read */
 #define MAXTOOLS 8                      /* programs without tool icons that become menu entries */
 #define MENUMAX 16384                   /* zdesk reads at most 16 KB of a menu file (zslurp) */
 static char prefix[ZP_MAX], tmp[ZP_MAX], lockp[ZP_MAX], listp[ZP_MAX];
@@ -33,6 +34,7 @@ static void cleanup(void)
 }
 static const char *undo;                /* an install begun (its list written): undone on a failure */
 static int uninstall(const char *name, int quiet);
+static void leftover(void);
 static __attribute__((noreturn)) void fail(const char *obj, const char *why)
 {
     say(obj, why);
@@ -416,6 +418,32 @@ static int tool_icon(const char *dir, const char *name)    /* NAME.info (without
         dir_free(nm, k);
     return r;
 }
+static int menu_add(const char *label, const char *p, int wb)      /* one program's line, listed: 1, or 0 */
+{
+    char *mt = menu_text(), *line = malloc(ZP_MAX * 5);
+    int r = 0;
+    if (mt && line) {
+        menu_line(line, ZP_MAX * 5, label, p, wb);
+        menu_drop(mt, line);
+        u32 l = strlen(mt);
+        char *nt = malloc(l + strlen(line) + 3);
+        if (nt) {
+            memcpy(nt, mt, l + 1);
+            if (l && nt[l - 1] != '\n')
+                strcat(nt, "\n");
+            strcat(nt, line);
+            strcat(nt, "\n");
+            char *had = zslurp(listp, LISTMAX, 0);      /* (a second install over the first lists it once) */
+            if (!had || !strstr(had, line))
+                note('m', line);
+            free(had);
+            r = menu_write(nt) == 0;
+            free(nt);
+        }
+    }
+    free(mt), free(line);
+    return r;
+}
 static int entries(const char *prog, int icons)     /* icons: only programs with a tool icon */
 {
     char **nm;
@@ -429,27 +457,9 @@ static int entries(const char *prog, int icons)     /* icons: only programs with
                 int t = tool_icon(prog, nm[i]);
                 if (pass == 0)
                     tools += t;
-                else if (tools || icons ? t : n < MAXTOOLS) {
-                    char *mt = menu_text(), line[ZP_MAX * 5];
-                    if (mt) {
-                        menu_line(line, sizeof line, nm[i], p, t);
-                        menu_drop(mt, line);
-                        u32 l = strlen(mt);
-                        char *nt = malloc(l + strlen(line) + 3);
-                        if (nt) {
-                            memcpy(nt, mt, l + 1);
-                            if (l && nt[l - 1] != '\n')
-                                strcat(nt, "\n");
-                            strcat(nt, line);
-                            strcat(nt, "\n");
-                            note('m', line);
-                            if (menu_write(nt) == 0)
-                                n++;
-                            free(nt);
-                        }
-                        free(mt);
-                    }
-                } else if (!tools && !icons)
+                else if (tools || icons ? t : n < MAXTOOLS)
+                    n += menu_add(nm[i], p, t);
+                else if (!tools && !icons)
                     dprintf(1, "zine: install: %s: not in the Amiga menu (at most %d programs without icons)\n", p,
                             MAXTOOLS);
             }
@@ -475,7 +485,359 @@ static int unpacker(const char *arc, char *prog)  /* "LZX" at the start: unlzx; 
         return -1;
     return 0;
 }
-static int install(const char *arc, const char *want)
+static int exists_lines(const char *p)  /* a list with more than its comment */
+{
+    char *t = zslurp(p, LISTMAX, 0);
+    int r = t && (strstr(t, "\nf ") || strstr(t, "\nl ") || strstr(t, "\nd ") || strstr(t, "\nm ") || strstr(t, "\ns "));
+    free(t);
+    return r;
+}
+static int alive(int pid) { return pid > 0 && pid != sys_getpid() && sys_killsig(pid, 0) >= 0; }
+
+/* ---- an installer's script (26.2): the interpreter runs it, the guest runtime notes what it does (ginst.c), and the
+ * install's list is made from that ---- */
+#define INSTALLER "/lib/zine/installer/Installer"
+static char logp[ZP_MAX];               /* Installed/.log-NAME: the notes, "# pid N" first */
+/* what is known of a path: 1 this install's, 0 there before; walk: made whole by something else, looked through at
+ * the end; now: this run did something to it. In the order first met */
+struct mark { struct mark *next; int seq; u8 ours, walk, now; char path[]; };
+#define NHASH 256
+static struct mark *hash[NHASH], **order;
+static int nmark, capmark;
+static struct mark **slot(const char *p)
+{
+    u32 h = 0;
+    for (const u8 *c = (const u8 *)p; *c; c++)
+        h = h * 33 + *c;
+    struct mark **m = &hash[(h ^ h >> 8) % NHASH];
+    while (*m && strcmp((*m)->path, p))
+        m = &(*m)->next;
+    return m;
+}
+static struct mark *mark(const char *p, int ours)      /* the first word on a path stands */
+{
+    struct mark **m = slot(p);
+    if (*m) {
+        (*m)->now = 1;
+        return *m;
+    }
+    if (nmark == capmark) {
+        capmark = capmark ? capmark * 2 : 128;
+        order = realloc(order, (u32)capmark * sizeof *order);
+    }
+    *m = order ? calloc(1, sizeof **m + strlen(p) + 1) : 0;
+    if (!*m)
+        fail(p, zwhy("out of memory"));
+    strcpy((*m)->path, p);
+    (*m)->ours = (u8)ours, (*m)->now = 1;
+    order[(*m)->seq = nmark++] = *m;
+    return *m;
+}
+static int below(const char *p, const char *top)
+{
+    u32 n = strlen(top);
+    return !strncmp(p, top, n) && p[n] == '/';
+}
+static void renamed(const char *a, const char *b, const char *from)
+{
+    struct mark *o = *slot(a);
+    int mine = below(a, from);          /* out of the unpacked archive */
+    if (!mine && !o)
+        o = mark(a, 0);
+    struct mark *n = mark(b, mine || o->ours);
+    if (mine)
+        n->walk = 1;
+    for (int i = 0, k = nmark; i < k; i++)      /* what is known below a folder moves with it */
+        if (below(order[i]->path, a)) {
+            char *q = malloc(strlen(b) + strlen(order[i]->path) + 1);
+            if (!q)
+                fail(b, zwhy("out of memory"));
+            strcat(strcpy(q, b), order[i]->path + strlen(a));
+            struct mark *c = mark(q, order[i]->ours);
+            c->walk |= order[i]->walk;
+            free(q);
+        }
+}
+static void walk(const char *p)
+{
+    char **nm;
+    int k = is_dir(p) ? dir_list(p, &nm) : -1;
+    for (int i = 0; i < k; i++) {
+        char *q = pj(p, nm[i]);
+        mark(q, 1);
+        walk(q);
+        free(q);
+    }
+    if (k >= 0)
+        dir_free(nm, k);
+}
+/* the ";BEGIN LABEL" ... ";END" entries of S:User-Startup: each with a sum of its text, f(label, sum) */
+static char *us_path(void)
+{
+    char *d = pj(prefix, "SYS/S"), **nm, *r = 0;
+    int k = dir_list(d, &nm);
+    for (int i = 0; i < k && !r; i++)
+        if (ieq(nm[i], "User-Startup"))
+            r = pj(d, nm[i]);
+    if (k >= 0)
+        dir_free(nm, k);
+    if (!r)
+        r = pj(d, "User-Startup");
+    free(d);
+    return r;
+}
+static int line_is(const char *l, const char *word)     /* the line starts with it, any case */
+{
+    while (*word && lower((u8)*l) == lower((u8)*word))
+        l++, word++;
+    return !*word;
+}
+static void entries_us(void (*f)(const char *label, u32 sum, void *x), void *x)
+{
+    char *p = us_path(), *t = zslurp(p, 65536, 0), *label = 0;
+    u32 sum = 0;
+    for (char *l = t; l && *l;) {
+        char *e = strchr(l, '\n');
+        if (e) *e = 0;
+        if (line_is(l, ";BEGIN "))
+            label = l + 7, sum = 0;
+        else if (label && line_is(l, ";END"))
+            f(label, sum, x), label = 0;
+        else
+            for (const u8 *c = (const u8 *)l; *c; c++)
+                sum = sum * 33 + *c;
+        l = e ? e + 1 : 0;
+    }
+    free(t), free(p);
+}
+static void us_before(const char *label, u32 sum, void *x) { dprintf(*(int *)x, "u %x %s\n", sum, label); }
+static void us_after(const char *label, u32 sum, void *x)
+{
+    char l[320];
+    if ((u32)snprintf(l, sizeof l, "u %x %s\n", sum, label) < sizeof l && !strstr(x, l))
+        note('s', label);
+}
+/* the notes made into Installed/NAME: what is there now and was made by the script; kept lines of an install before
+ * stay. What is new in: programs in the menu when menu. How many files are the install's */
+static int listed(const char *name, const char *notes, int menu, int *shown)
+{
+    char *t = zslurp(notes, 8u << 20, 0), *old = zslurp(listp, LISTMAX, 0), *raw = t ? strdup(t) : 0;
+    int made = 0, us = 0, had = 0;
+    if (!t || !raw)
+        fail(notes, zwhy("cannot be read"));
+    char from[ZP_MAX];
+    snprintf(from, sizeof from, "%s/Work/.inst-%d", prefix, line_is(t, "# pid ") ? atoi(t + 6) : 0);
+    for (char *l = old; l && *l;) {     /* an install before this one: its files are still its own */
+        char *e = strchr(l, '\n');
+        if (e) *e = 0;
+        if (l[0] && strchr("fdlk", l[0]) && l[1] == ' ')
+            mark(l + 2, l[0] != 'k');
+        l = e ? (*e = '\n', e + 1) : 0;
+    }
+    had = nmark;
+    for (int i = 0; i < had; i++)
+        order[i]->now = 0;
+    char *up = us_path();
+    for (char *l = t; l && *l;) {
+        char *e = strchr(l, '\n'), *tab;
+        if (e) *e = 0;
+        char *p = l + 2;
+        if (strchr("+=*>", l[0]) && l[1] == ' ') {
+            if (l[0] == '>' && (tab = strchr(p, '\t'))) {
+                *tab++ = 0;
+                if (!below(tab, from))
+                    renamed(p, tab, from);
+                p = tab;
+            } else if (!below(p, from) && strcmp(p, from)) {
+                struct mark *m = mark(p, l[0] != '=');
+                if (l[0] == '*' && m->ours)
+                    m->walk = 1;
+            }
+            us |= !strcmp(p, up);
+        }
+        l = e ? e + 1 : 0;
+    }
+    for (int i = 0, k = nmark; i < k; i++)
+        if (order[i]->ours && order[i]->walk)
+            walk(order[i]->path);
+    listfd = sys_open(listp, O_WRONLY | O_CREAT | O_APPEND);
+    if (listfd < 0)
+        fail(listp, zwhy("cannot be written"));
+    if (!old)
+        dprintf(listfd, "# zine install %s, by its installer: what went where (zine uninstall %s undoes it)\n", name, name);
+    char *libs = pj(prefix, "SYS/Libs");
+    static const char *const nomenu[] = { "SYS/C", "SYS/Libs", "SYS/Devs", "SYS/L", "SYS/Fonts" };
+    int tools = 0;
+    for (int pass = 0; pass < 3; pass++)        /* the list; the programs with a tool icon; none: the others in Work: */
+        for (int i = 0; i < nmark && (pass < 2 || !tools); i++) {
+            struct mark *m = order[i];
+            if (!pass) {
+                if (i < had && m->now && m->ours && exists(m->path) && !is_dir(m->path))
+                    made++;             /* (written over by a second install) */
+                if (i < had || !exists(m->path) || !strcmp(m->path, up))
+                    continue;           /* (User-Startup is nobody's: its entries are, below) */
+                if (is_dir(m->path)) {
+                    if (m->ours)
+                        note('d', m->path);
+                    continue;
+                }
+                made += m->ours;
+                note(!m->ours ? 'k' : below(m->path, libs) ? 'l' : 'f', m->path);
+                continue;
+            }
+            char *b = strrchr(m->path, '/');
+            if (!menu || !m->ours || !b || (pass == 2 && *shown >= MAXTOOLS) || is_dir(m->path) || !hunk_file(m->path))
+                continue;
+            int no = 0;
+            for (u32 j = 0; j < sizeof nomenu / sizeof nomenu[0]; j++) {
+                char *d = pj(prefix, nomenu[j]);
+                no |= below(m->path, d);
+                free(d);
+            }
+            char *w = pj(prefix, "Work");
+            *b = 0;
+            int ic = tool_icon(m->path, b + 1);
+            *b = '/';
+            if (!no && (pass == 1 ? ic : below(m->path, w)))
+                *shown += menu_add(b + 1, m->path, ic), tools += ic;
+            free(w);
+        }
+    if (us)
+        entries_us(us_after, raw);
+    sys_close(listfd), listfd = -1;
+    sys_unlink(notes);
+    free(libs), free(up), free(t), free(old), free(raw);
+    return made;
+}
+/* the notes an install that was killed left: made into its list, so that uninstall knows */
+static void leftover(void)
+{
+    char *d = pj(prefix, "Installed"), **nm, keep[ZP_MAX];
+    int k = dir_list(d, &nm);
+    strcpy(keep, listp);
+    for (int i = 0; i < k; i++)
+        if (!strncmp(nm[i], ".log-", 5)) {
+            char *p = pj(d, nm[i]), *t = zslurp(p, 8u << 20, 0);
+            int shown = 0;
+            if (t && line_is(t, "# pid ") && !alive(atoi(t + 6)) && good_name(nm[i] + 5) &&
+                (u32)snprintf(listp, sizeof listp, "%s/%s", d, nm[i] + 5) < sizeof listp) {
+                listed(nm[i] + 5, p, 0, &shown);
+                dprintf(1, "zine: %s: its installer was stopped before: what it had put in place is listed now\n", nm[i] + 5);
+                memset(hash, 0, sizeof hash);       /* (the marks are this one's: let go) */
+                nmark = 0;
+            }
+            free(t), free(p);
+        }
+    if (k >= 0)
+        dir_free(nm, k);
+    strcpy(listp, keep);
+    free(d);
+}
+/* is p a script in the Installer's language? A text that calls one of its own functions */
+static int is_script(const char *p)
+{
+    static const char *const fn[] = { "complete", "copyfiles", "copylib", "welcome" };
+    struct ustat st;
+    if (sys_stat(p, &st) < 0 || (st.mode & S_IFMT) != S_IFREG || hunk_file(p))
+        return 0;
+    char *t = zslurp(p, 1u << 20, 0);
+    int r = 0;
+    for (char *c = t; c && !r && (c = strchr(c, '(')); ) {
+        c++;
+        while (*c == ' ' || *c == '\t' || *c == '\r' || *c == '\n')
+            c++;
+        for (u32 i = 0; i < 4; i++)
+            r |= line_is(c, fn[i]) && !((c[strlen(fn[i])] | 32) >= 'a' && (c[strlen(fn[i])] | 32) <= 'z');
+    }
+    free(t);
+    return r;
+}
+static int has(const char *s, const char *w)
+{
+    for (; *s; s++)
+        if (line_is(s, w))
+            return 1;
+    return 0;
+}
+/* the script to run in dir (then in its one folder's parent, when dir is not the top): malloc'd, or 0. The others named */
+static char *script_in(const char *dir, int *others)
+{
+    char **nm, *best = 0;
+    int k = dir_list(dir, &nm), score = 0;
+    for (int i = 0; i < k; i++) {
+        if (ends(nm[i], ".info") || !has(nm[i], "install") || has(nm[i], "uninstall") || has(nm[i], "deinstall"))
+            continue;
+        char *p = pj(dir, nm[i]);
+        int s = !is_script(p) ? 0 : ieq(nm[i], "Install") ? 3 : has(nm[i], "english") ? 2 : 1;
+        *others += s > 0;
+        if (s > score || (s && s == score && strcmp(p, best) < 0))
+            free(best), best = p, score = s;
+        else
+            free(p);
+    }
+    if (k >= 0)
+        dir_free(nm, k);
+    return best;
+}
+static int child;
+static void pass_on(int s) { (void)s; if (child > 0) sys_killsig(child, SIGTERM); }
+static void lock(void);
+static void unlock(void);
+/* run it: the exit status. The lock is not held meanwhile (its window may stay open for long) */
+static int run_script(const char *script, const char *name, int text)
+{
+    char notes[ZP_MAX];
+    if ((u32)snprintf(logp, sizeof logp, "%s/Installed/.log-%s", prefix, name) >= sizeof logp)
+        fail(name, zwhy("name too long"));
+    int fd = sys_open(logp, O_WRONLY | O_CREAT | O_EXCL);
+    if (fd < 0)
+        fail(name, "its installer is running already");
+    dprintf(fd, "# pid %d\n", sys_getpid());
+    entries_us(us_before, &fd);
+    sys_close(fd);
+    strcpy(notes, logp);
+    /* a window, but on a text console (it takes a font's rules; a terminal window or ssh does not) or without MUI */
+    char *mui = pj(prefix, "SYS/Libs/muimaster.library");
+    int con = sys_isatty(0) && sys_console(CON_RULES | 1 << 8, 0) >= 0;
+    char *dir = strdup(script), *b = dir ? strrchr(dir, '/') : 0;
+    int gui = !text && sys_port_find("display") >= 0 && !con &&
+              (exists("/lib/zine/openmui/Libs/muimaster.library") || exists(mui));
+    free(mui);
+    if (!b)
+        fail(name, zwhy("out of memory"));
+    *b = 0;
+    if (!gui && !sys_isatty(0))
+        fail(name, "its installer has questions, and there is neither a desktop nor a terminal");
+    char *av[] = { "zine", gui ? "-w" : "-g", INSTALLER, (char *)script, gui ? 0 : "NOGUI", "APPNAME", (char *)name, 0 };
+    dprintf(1, "%s: its installer %s runs%s\n", name, b + 1, gui ? " in a window" : "");
+    setenv("ZINE_INSTALL", notes, 1);
+    if (!gui)
+        setenv("ZINE_DISPLAY", "none", 1);
+    signal(SIGINT, SIG_IGN);            /* (the installer's) */
+    signal(SIGTERM, pass_on);
+    signal(SIGHUP, pass_on);
+    if (sys_chdir(dir) < 0)
+        fail(dir, zwhy("cannot be read"));
+    unlock();
+    child = sys_spawn("/bin/zine", av, 0);
+    int st = child < 0 ? child : 0;
+    while (child > 0 && (st = sys_wait(child)) == -EINTR)
+        ;
+    child = 0;
+    sys_chdir("/");
+    unsetenv("ZINE_INSTALL"), unsetenv("ZINE_DISPLAY");
+    lock();
+    free(dir);
+    if (st < 0)
+        fail("/bin/zine", zwhy("cannot be run"));
+    char *t = zslurp(notes, 8u << 20, 0);       /* (zine -w answers 0: the runtime's own word is in the notes) */
+    for (char *l = t; l && (l = strstr(l, "\n# rc ")); l += 6)
+        st = atoi(l + 6);
+    free(t);
+    return st;
+}
+
+static int install(const char *arc, const char *want, const char *which, int copy, int text)
 {
     char up[16];
     if (unpacker(arc, up) < 0)
@@ -488,11 +850,12 @@ static int install(const char *arc, const char *want)
         tmp[0] = 0;
         fail(prefix, zwhy("name too long"));
     }
-    {   /* an unpack folder an install that crashed left (18): the lock is ours, so every .inst-N is a dead one's */
+    {   /* an unpack folder an install that crashed left (18): every .inst-N whose process is gone (a script runs without
+         * the lock, 26.2) */
         char **nm, *w = path_join(prefix, "Work");
         int k = w ? dir_list(w, &nm) : -1;
         for (int i = 0; i < k; i++)
-            if (!strncmp(nm[i], ".inst-", 6)) {
+            if (!strncmp(nm[i], ".inst-", 6) && !alive(atoi(nm[i] + 6))) {
                 char *q = path_join(w, nm[i]);
                 if (q && rm_r(q) == 0)
                     dprintf(1, "zine: install: an unpack folder left by an earlier install removed (%s)\n", nm[i]);
@@ -513,7 +876,7 @@ static int install(const char *arc, const char *want)
     if (c == -2)
         fail(arc, "holds a name with a control character");
     if (c == -3)
-        fail(arc, "more than 512 entries: not a tool zine install takes");
+        fail(arc, "more than 4096 entries: more than zine install takes");
     /* the layout (15.14 review 19): one top-level folder (its icon and readmes beside it allowed) is the program's
      * folder; anything else: the whole top, in a folder named from the archive */
     char **nm;
@@ -551,7 +914,42 @@ static int install(const char *arc, const char *want)
     dest = d2;
     if ((u32)snprintf(listp, sizeof listp, "%s/Installed/%s", prefix, name) >= sizeof listp)
         fail(prefix, zwhy("name too long"));
-    if (exists(dest)) {
+    leftover();
+    /* an installer's script (26.2): in the program's folder, then beside it */
+    int others = 0;
+    char *script = 0;
+    if (which) {
+        script = pj(prog, which);
+        if (!is_script(script))
+            free(script), script = pj(tmp, which);
+        if (!is_script(script))
+            fail(which, "not an installer script of this archive");
+    } else if (!(script = script_in(prog, &others)) && strcmp(prog, tmp))
+        script = script_in(tmp, &others);
+    if (script && !copy && !exists(INSTALLER)) {
+        dprintf(1, "zine: install: %s: it has an installer script; the package installerlg runs it (zpkg -S installerlg). "
+                "The files are copied instead\n", name);
+        free(script), script = 0;
+    } else if (copy)
+        free(script), script = 0;
+    if (script) {
+        if (others > 1)
+            dprintf(1, "zine: install: %d scripts in it: %s taken (-s SCRIPT takes another)\n", others, strrchr(script, '/') + 1);
+        int rc = run_script(script, name, text), shown = 0, made = listed(name, logp, rc == 0, &shown);
+        free(script), free(prog), free(dest);
+        dir_free(nm, k);
+        if (!made && !exists_lines(listp))
+            sys_unlink(listp);
+        if (!made)
+            dprintf(rc ? 2 : 1, "%s: its installer put nothing in place (zine install -c copies the files without it)\n", name);
+        else if (rc)
+            dprintf(2, "%s: its installer stopped part way (%d); zine uninstall '%s' takes out what it put in place\n", name, rc, name);
+        else
+            dprintf(1, "%s: installed by its installer (%d files, %d in the Amiga menu)\n", name, made, shown);
+        cleanup();
+        return rc || !made;
+    }
+    if (exists(dest) || exists(listp)) {
         if (!exists(listp))
             fail(dest, "already there and not put there by zine install");
         dprintf(1, "zine: install: %s: installed before: the old one removed first\n", name);
@@ -619,24 +1017,6 @@ static int install(const char *arc, const char *want)
         if (nfailed)
             fail(name, "files could not be copied into the prefix (the install undone)");
     }
-    char *inst = 0;
-    struct ustat st;
-    for (const char *s = "Install"; !inst && s; s = 0) {    /* an Installer script is never run (5.3 item 4) */
-        char **in;
-        int m = dir_list(dest, &in);
-        for (int i = 0; i < m && !inst; i++)
-            if (!strncmp(in[i], s, 7) && !ends(in[i], ".info")) {
-                char *p = pj(dest, in[i]);
-                if (sys_stat(p, &st) == 0 && (st.mode & S_IFMT) == S_IFREG && !hunk_file(p))
-                    inst = strdup(in[i]);
-                free(p);
-            }
-        if (m >= 0)
-            dir_free(in, m);
-    }
-    if (inst)
-        dprintf(1, "zine: install: %s: an Installer script, not run; the files were copied as zine install does\n", inst);
-    free(inst);
     dprintf(1, "%s: installed in Work:%s (%d in the Amiga menu, %d libraries, %d font files, %d files kept)\n", name,
             name, menu, nlibs, nfonts, nkept);
     free(dest);
@@ -650,7 +1030,8 @@ static int allowed(const char *p, const char *name)
 {
     if (strstr(p, "/../") || strstr(p, "/./") || ends(p, "/..") || ends(p, "/."))
         return 0;
-    static const char *const ok[] = { "SYS/Libs/", "SYS/Fonts/", "SYS/Locale/", "SYS/C/", "SYS/Envarc/", "SYS/S/" };
+    (void)name;
+    static const char *const ok[] = { "SYS/", "ENV/", "Work/" };       /* (an installer puts things anywhere there, 26.2) */
     u32 pl = strlen(prefix);
     if (strncmp(p, prefix, pl) || p[pl] != '/')
         return 0;
@@ -658,49 +1039,119 @@ static int allowed(const char *p, const char *name)
     for (u32 i = 0; i < sizeof ok / sizeof ok[0]; i++)
         if (!strncmp(r, ok[i], strlen(ok[i])) && r[strlen(ok[i])])
             return 1;
-    char w[48];
-    snprintf(w, sizeof w, "Work/%s", name);
-    u32 wl = strlen(w);
-    return !strncmp(r, w, wl) && (r[wl] == 0 || r[wl] == '/' || !strcmp(r + wl, ".info"));
+    return 0;
 }
-static int named_elsewhere(const char *path, const char *name)   /* another install's list names it too */
+static int named_elsewhere(const char *path, const char *name, int us)   /* another install's list names it too */
+{
+    static char *all;                   /* every other list, read once */
+    static u32 len;
+    if (!all) {
+        char *d = pj(prefix, "Installed"), **nm;
+        int k = dir_list(d, &nm);
+        all = strdup("\n"), len = 1;
+        for (int i = 0; i < k && all; i++) {
+            char *p = pj(d, nm[i]);
+            u32 n = 0;
+            char *t = strcmp(nm[i], name) && nm[i][0] != '.' ? zslurp(p, LISTMAX, &n) : 0, *g = t ? realloc(all, len + n + 2) : 0;
+            if (t && !g)
+                fail(name, zwhy("out of memory"));      /* (never a file taken away unasked) */
+            if (g) {
+                all = g;
+                memcpy(all + len, t, n);
+                len += n;
+                all[len++] = '\n', all[len] = 0;
+            }
+            free(t), free(p);
+        }
+        if (k >= 0)
+            dir_free(nm, k);
+        free(d);
+    }
+    u32 l = strlen(path);
+    for (char *q = all; q && (q = strstr(q, path)); q += l)
+        if (q - all > 2 && q[-1] == ' ' && q[-3] == '\n' && (q[l] == '\n' || !q[l]) && strchr(us ? "s" : "lkf", q[-2]))
+            return 1;
+    return 0;
+}
+/* a file of ours that stays for another program, whose install found it there ("k"): that one's from now on, so that
+ * the last uninstall takes it away. line: "f PATH" or "l PATH"; one letter changed in place */
+static void hand_over(const char *line, const char *name)
 {
     char *d = pj(prefix, "Installed"), **nm;
-    int k = dir_list(d, &nm), r = 0;
-    for (int i = 0; i < k && !r; i++) {
-        if (!strcmp(nm[i], name))
-            continue;
+    int k = dir_list(d, &nm);
+    u32 n = strlen(line);
+    for (int i = 0, done = 0; i < k && !done; i++) {
         char *p = pj(d, nm[i]);
-        u32 n;
-        char *t = zslurp(p, 65536, &n);
-        if (t) {
-            for (char *l = t; l && *l && !r;) {
-                char *e = strchr(l, '\n');
-                if (e) *e = 0;
-                r = (l[0] == 'l' || l[0] == 'k') && l[1] == ' ' && !strcmp(l + 2, path);
-                l = e ? e + 1 : 0;
+        char *t = strcmp(nm[i], name) && nm[i][0] != '.' ? zslurp(p, LISTMAX, 0) : 0;
+        for (char *q = t; q && !done && (q = strstr(q, line + 1)); q++)
+            if (q > t && q[-1] == 'k' && (q - 1 == t || q[-2] == '\n') && (q[n - 1] == '\n' || !q[n - 1])) {
+                int fd = sys_open(p, O_WRONLY);
+                if (fd >= 0 && sys_lseek(fd, (int)(q - 1 - t), 0) >= 0)
+                    sys_write(fd, line, 1);
+                if (fd >= 0)
+                    sys_close(fd);
+                done = 1;
             }
-            free(t);
-        }
-        free(p);
+        free(t), free(p);
     }
     if (k >= 0)
         dir_free(nm, k);
     free(d);
-    return r;
+}
+/* the entry ";BEGIN label" to its ";END" out of S:User-Startup; the file goes when nothing is left of it */
+static void us_drop(const char *label)
+{
+    char *p = us_path(), *t = zslurp(p, 65536, 0), *o = t, *w = malloc(strlen(p) + 5);
+    int in = 0, found = 0;
+    for (char *l = t; l && *l;) {
+        char *e = strchr(l, '\n');
+        u32 n = e ? (u32)(e - l) + 1 : strlen(l), ln = e ? n - 1 : n;
+        int beg = line_is(l, ";BEGIN ") && ln - 7 == strlen(label) && !memcmp(l + 7, label, ln - 7);
+        in |= beg, found |= beg;
+        if (!in)
+            memmove(o, l, n), o += n;
+        else if (line_is(l, ";END"))
+            in = 0;
+        l = e ? e + 1 : 0;
+    }
+    if (found && !in && w) {            /* (an entry without its end: left alone) */
+        *o = 0;
+        strcat(strcpy(w, p), ".new");
+        o = t;
+        while (*o == ' ' || *o == '\t' || *o == '\r' || *o == '\n')
+            o++;
+        if (!*o)
+            sys_unlink(p);
+        else {
+            int fd = sys_open(w, O_WRONLY | O_CREAT | O_TRUNC), ok = fd >= 0 && sys_write(fd, t, strlen(t)) == (int)strlen(t);
+            if (fd >= 0)
+                sys_close(fd);
+            if (!ok || sys_rename(w, p) < 0) {
+                sys_unlink(w);
+                say(p, zwhy("cannot be written"));
+            }
+        }
+    }
+    free(t), free(p), free(w);
 }
 static int uninstall(const char *name, int quiet)
 {
     if (!good_name(name))
         fail(name, "not a name for a program");
+    if (!quiet)
+        leftover();
     char lp[ZP_MAX];
     if ((u32)snprintf(lp, sizeof lp, "%s/Installed/%s", prefix, name) >= sizeof lp)
         fail(prefix, zwhy("name too long"));
     u32 n;
-    char *t = zslurp(lp, 65536, &n);
+    char *t = zslurp(lp, LISTMAX, &n);
     if (!t)
         fail(name, "not installed (zine list shows what is)");
     int removed = 0;
+    char head[ZP_MAX + 64];
+    snprintf(head, sizeof head, "%s", t);
+    if (strchr(head, '\n'))
+        *strchr(head, '\n') = 0;
     /* the menu's lines first, then the files, the folders last (deepest first: the list is in the order made) */
     char *mt = menu_text();
     int mchanged = 0;
@@ -714,11 +1165,14 @@ static int uninstall(const char *name, int quiet)
         } else if ((l[0] == 'f' || l[0] == 'l') && l[1] == ' ') {
             if (!allowed(l + 2, name))
                 dprintf(2, "zine: uninstall: %s: not under the prefix's own folders: left alone\n", l + 2);
-            else if (l[0] == 'l' && named_elsewhere(l + 2, name))
+            else if (named_elsewhere(l + 2, name, 0)) {
+                hand_over(l, name);
                 dprintf(1, "zine: uninstall: %s: kept (another program's install put it there too)\n", l + 2);
+            }
             else if (sys_unlink(l + 2) == 0)
                 removed++;
-        }
+        } else if (l[0] == 's' && l[1] == ' ' && !named_elsewhere(l + 2, name, 1))
+            us_drop(l + 2);
         if (e) *e = '\n';
         l = e ? e + 1 : 0;
     }
@@ -735,10 +1189,10 @@ static int uninstall(const char *name, int quiet)
             const char *p = b + 2;
             char w[ZP_MAX];
             snprintf(w, sizeof w, "%s/Work/%s", prefix, name);
-            if (!strcmp(p, w))
+            if (!strcmp(p, w) && !strstr(head, ", by its installer:"))
                 rm_r(p);                /* the program's own folder, whole */
-            else if (allowed(p, name))
-                sys_rmdir(p);           /* only when empty */
+            else if (allowed(p, name) && sys_rmdir(p) == -ENOTEMPTY && !quiet)  /* only when empty */
+                dprintf(1, "zine: uninstall: %s: kept (it holds files made since)\n", p);
         }
         last = b;
     }
@@ -766,7 +1220,7 @@ static void put(const char *s, const char *d, char kind)
         fail(d, zwhy("cannot be written"));
     }
     free(t);
-    char *had = zslurp(listp, 65536, 0), line[ZP_MAX + 4];
+    char *had = zslurp(listp, LISTMAX, 0), line[ZP_MAX + 4];
     snprintf(line, sizeof line, "%c %s\n", kind, d);
     if (!had || !strstr(had, line))
         note(kind, d);
@@ -849,7 +1303,7 @@ static int list(void)
     for (int i = 0; i < k; i++) {
         char *p = pj(d, nm[i]);
         u32 n;
-        char *t = zslurp(p, 65536, &n);
+        char *t = zslurp(p, LISTMAX, &n);
         dprintf(1, "%s\n", nm[i]);
         for (char *l = t; l && *l;) {
             char *e = strchr(l, '\n');
@@ -949,8 +1403,94 @@ static int workbench(const char *dir)
     return n < 0;
 }
 
-static const char USAGE[] = "usage: zine install ARCHIVE [NAME] | zine uninstall NAME | zine list\n"
-                            "       zine add FILE... | zine workbench [FOLDER | none]\n";
+/* ---- assign (26.3): the prefix's assigns file, "NAME: FOLDER" lines, read by the guest at each start ---- */
+static int plain(const char *s, u32 n)    /* no blank, #, " or : (and in a name no /) in the first n */
+{
+    for (u32 i = 0; i < n; i++)
+        if (strchr(" \t#\":", s[i]) || (s[i] == '/' && s[0] != '/'))
+            return 0;
+    return 1;
+}
+static int assign(const char *name, const char *dir)
+{
+    char *f = pj(prefix, "assigns"), *t = zslurp(f, 65536, 0), b[ZP_MAX];
+    if (!t && zerrno != ENOENT)
+        fail(f, zwhy("cannot be read"));
+    if (!name) {
+        for (char *l = t; l && *l;) {
+            char *e = strchr(l, '\n');
+            if (e) *e = 0;
+            while (*l == ' ' || *l == '\t')
+                l++;
+            if (*l && *l != '#')
+                dprintf(1, "%s\n", l);
+            l = e ? e + 1 : 0;
+        }
+        return 0;
+    }
+    u32 nl = strlen(name), o = 0;
+    if (nl < 2 || nl > 31 || name[0] == '/' || name[nl - 1] != ':' || !plain(name, nl - 1))
+        fail(name, "not an assign's name (NAME: with its colon, at most 30 letters)");
+    int del = !strcmp(dir, "none");
+    if (!del) {
+        int r = zrealpath(dir, b, sizeof b);
+        if (r < 0 || !is_dir(b))
+            fail(dir, r < 0 ? zstrerror(r) : zwhy("not a directory"));
+        if (strchr(b, '"') || strchr(b, '\n'))
+            fail(dir, "a folder with \" in its name cannot be used");
+    }
+    char *n = malloc((t ? strlen(t) : 0) + nl + strlen(del ? "" : b) + 8);
+    if (!n)
+        fail(name, zwhy("out of memory"));
+    for (char *l = t; l && *l;) {       /* every line but this name's */
+        char *e = strchr(l, '\n'), *q = l;
+        u32 ll = e ? (u32)(e - l) : strlen(l);
+        while (*q == ' ' || *q == '\t')
+            q++;
+        u32 i = 0;
+        while (i < nl && lower((u8)q[i]) == lower((u8)name[i]))
+            i++;
+        if (i < nl) {
+            memcpy(n + o, l, ll);
+            o += ll;
+            n[o++] = '\n';
+        }
+        l = e ? e + 1 : 0;
+    }
+    if (!del)
+        o += (u32)sprintf(n + o, !plain(b, strlen(b)) ? "%s \"%s\"\n" : "%s %s\n", name, b);
+    char *w = malloc(strlen(f) + 5);
+    if (!w)
+        fail(name, zwhy("out of memory"));
+    strcat(strcpy(w, f), ".new");
+    int fd = sys_open(w, O_WRONLY | O_CREAT | O_TRUNC), ok = fd >= 0 && sys_write(fd, n, o) == (int)o;
+    if (fd >= 0)
+        sys_close(fd);
+    if (!ok || sys_rename(w, f) < 0) {
+        sys_unlink(w);
+        fail(f, zwhy("cannot be written"));
+    }
+    return 0;
+}
+
+static int take(void) { return lockfd = sys_open(lockp, O_WRONLY | O_CREAT | O_EXCL); }
+static void lock(void)                  /* again, after a script: the others are short */
+{
+    for (int i = 0; i < 100 && take() < 0; i++)
+        sys_sleep(10);
+    if (lockfd < 0)
+        say(lockp, "held for long: going on without it");
+}
+static void unlock(void)
+{
+    sys_close(lockfd), lockfd = -1;
+    sys_unlink(lockp);
+}
+
+static const char USAGE[] = "usage: zine install [-c] [-t] [-s SCRIPT] ARCHIVE [NAME]\n"
+                            "       zine uninstall NAME | zine list\n"
+                            "       zine add FILE... | zine workbench [FOLDER | none]\n"
+                            "       zine assign [NAME: FOLDER | NAME: none]\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
@@ -958,9 +1498,27 @@ int main(int argc, char **argv)
         zusage(USAGE);
     verb = argv[1];
     int ins = !strcmp(verb, "install"), un = !strcmp(verb, "uninstall"), ls = !strcmp(verb, "list"),
-        wb = !strcmp(verb, "workbench"), ad = !strcmp(verb, "add");
+        wb = !strcmp(verb, "workbench"), ad = !strcmp(verb, "add"),
+        as = !strcmp(verb, "assign");
+    int copy = 0, text = 0;
+    const char *which = 0;
+    if (ins)
+        for (; argc > 2 && argv[2][0] == '-' && argv[2][1]; argc--, argv++) {
+            if (!strcmp(argv[2], "--")) {
+                argc--, argv++;
+                break;
+            }
+            if (!strcmp(argv[2], "-c"))
+                copy = 1;
+            else if (!strcmp(argv[2], "-t"))
+                text = 1;
+            else if (!strcmp(argv[2], "-s") && argc > 3)
+                which = argv[3], argc--, argv++;
+            else
+                zbadopt(argv[2], USAGE);
+        }
     if ((ins && (argc < 3 || argc > 4)) || (un && argc != 3) || (ls && argc != 2) || (wb && argc > 3) || (ad && argc < 3) ||
-        !(ins || un || ls || wb || ad))
+        (as && argc != 2 && argc != 4) || !(ins || un || ls || wb || ad || as))
         zusage(USAGE);
     if (zp_where(prefix, sizeof prefix) < 0)
         fail("the prefix", zwhy("name too long"));
@@ -972,21 +1530,22 @@ int main(int argc, char **argv)
         return list();
     if (wb && argc == 2)
         return workbench(0);
+    if (as && argc == 2)
+        return assign(0, 0);
     /* the lock: in the user's own folder of /tmp (a RAM disk: a crash or a reboot leaves no stale lock behind) */
     if (zp_tmp(lockp, sizeof lockp - 16) < 0) {
         say(lockp, "not this user's own folder");
         return 1;
     }
     strcat(lockp, "/install.lock");
-    lockfd = sys_open(lockp, O_WRONLY | O_CREAT | O_EXCL);
-    if (lockfd < 0) {
-        say(lockp, "another install, uninstall, add or workbench is running (remove the file if none is)");
+    if (take() < 0) {
+        say(lockp, "another install, uninstall, add, assign or workbench is running (remove the file if none is)");
         return 1;
     }
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
     signal(SIGHUP, on_sig);
-    int r = ad ? add(argc - 2, argv + 2) : wb ? workbench(argv[2]) : ins ? install(argv[2], argc == 4 ? argv[3] : 0) : uninstall(argv[2], 0);
+    int r = as ? assign(argv[2], argv[3]) : ad ? add(argc - 2, argv + 2) : wb ? workbench(argv[2]) : ins ? install(argv[2], argc == 4 ? argv[3] : 0, which, copy, text) : uninstall(argv[2], 0);
     cleanup();
     return r;
 }

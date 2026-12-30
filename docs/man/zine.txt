@@ -7,8 +7,9 @@ SYNOPSIS
     zine [-t] [--blob FILE] [-c | -l] [-m] PROGRAM [ARGS...]
     zine -g PROGRAM [ARGS...]
     zine -w PROGRAM [FILE...]
-    zine install ARCHIVE [NAME]
+    zine install [-c] [-t] [-s SCRIPT] ARCHIVE [NAME]
     zine uninstall NAME
+    zine assign [NAME: FOLDER | NAME: none]
     zine list
     zine add FILE...
     zine workbench [FOLDER | none]
@@ -228,7 +229,11 @@ DESCRIPTION
     FONTS: ENVARC: are its SYS folders, ENV:, Work:, PROGDIR: the
     program's folder, Home: $HOME, RAM: and T: /tmp/zine-UID
     (~/.zine/tmp if that one is not the user's own), Zenix: /.
-    The prefix's file assigns adds NAME: FOLDER [FOLDER...] lines.
+    The prefix's file assigns adds NAME: FOLDER [FOLDER...] lines, a
+    folder with blanks in "quotes"; zine assign lists them, zine assign
+    NAME: FOLDER writes one and zine assign NAME: none takes it out. The
+    Assign lines of S:User-Startup count too, for names not there yet
+    (ADD adds a folder); nothing else in that file is run.
     Ctrl-C reaches the program as SIGBREAKF_CTRL_C. Ending zine with
     kill ends the program and its windows (status 143).
 
@@ -237,7 +242,8 @@ DESCRIPTION
     and tool types (the desktop will start Amiga icons this way).
 
     zine install puts an AmigaOS program from an LhA or LZX archive into
-    the prefix (DESIGN D57 15.3), as the user, nothing in it run: the
+    the prefix (DESIGN D57 15.3), as the user. Without an installer
+    script (below) nothing in it is run: the
     archive is unpacked by unlha or unlzx (the package archive) into the
     prefix, its one top-level folder (or everything, in a folder named
     after the archive) becomes Work:NAME, its Libs/, Fonts/, C/, S/,
@@ -251,13 +257,25 @@ DESCRIPTION
     otherwise). What went where is listed in the prefix's
     Installed/NAME; zine uninstall NAME removes only what that list
     names, and only under the prefix's own folders and the menu file.
-    An Installer script is not run, and an archive of more than 512 entries
-    is refused. A second install of the same NAME replaces the first; a
-    folder in Work: that zine install did not put there is refused. zine
-    list shows the installed programs and their menu lines. NAME: letters,
-    digits, . _ - + and spaces (not first a dot or a space), at most
-    30, and not "added". (An AmigaOS program named install, uninstall, list,
-    add or workbench in the current folder runs as zine ./list.)
+    An archive of more than 4096 entries is refused. A second install of
+    the same NAME replaces the first; a folder in Work: that zine install
+    did not put there is refused. zine list shows the installed programs
+    and their menu lines. NAME: letters, digits, . _ - + and spaces (not
+    first a dot or a space), at most 30, and not "added". (An AmigaOS
+    program named install, uninstall, list, add, assign or workbench in
+    the current folder runs as zine ./list.)
+
+    An archive with a script for AmigaOS's Installer is installed by that
+    script, when the package installerlg is there (zpkg -S installerlg: the
+    free InstallerLG; it brings the package openmui). Its questions come
+    in a window, on a text console or with -t as text. It can write only
+    inside the prefix and T:, whatever it asks for or is told; what it
+    did is listed in Installed/NAME like the rest, with its entries in
+    S:User-Startup, and zine uninstall NAME takes it all out again (a file
+    that was there before, or made later, stays). A second install runs
+    the script again over the first. -s SCRIPT takes another of the
+    archive's scripts (one for each language, often), -c copies the files
+    and runs none, as without the package.
 
     zine add FILE... puts a library, a font or a device of yours into the
     prefix: a file named *.library, *.class, *.gadget, *.image or
@@ -536,8 +554,8 @@ OPTIONS
                   run PROGRAM as a guest started as from the Workbench
     -t, --take-over
                   the whole machine, as without an option
-    install, uninstall, list
-                  the prefix's programs (above)
+    install, uninstall, list, assign
+                  the prefix's programs and assigns (above)
     --blob FILE   (root only) use FILE instead of zine.blob (the tests'
                   /tests/zine/null.blob pauses and resumes only)
     -c, --chip-only
@@ -590,14 +608,18 @@ EXIT STATUS
     none); 1 when it could not run, crashed or was stopped; 2 for bad
     arguments. A guest (-g): 3 when it called what guest mode does not have
     yet, 139 when it ended by a fault.
-    install, uninstall, list, add: 0, 1 when something failed (said), 2 for
-    bad arguments.
+    install, uninstall, list, add, assign: 0, 1 when something failed (said),
+    2 for bad arguments; an install by a script: the script's own status.
 
 FILES
     ~/.zine/default            the prefix ($ZINE_PREFIX names another)
     ~/.zine/default/Installed/NAME
                                what zine install put where (added: what
                                zine add did)
+    ~/.zine/default/assigns    NAME: FOLDER lines (zine assign)
+    /lib/zine/installer/Installer
+                               what runs installer scripts (the package
+                               installerlg)
     ~/.zine/default/Workbench  the link zine workbench makes
     ~/.config/zdesk/amiga      the Amiga menu's lines
     ~/.config/zine/screens     custom screens: window or full, the key

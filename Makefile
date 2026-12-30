@@ -2276,7 +2276,7 @@ $(BUILD)/zinetests/zlibs: tools/tests/zine/zlibs.S tools/tests/zine/zt.i tools/m
 # LVO names; the test programs g* (tools/tests/zine/g*.S) in /tests/zine ----
 GUESTOBJS := $(BUILD)/gq-guest.uo $(BUILD)/gq-gexec.uo $(BUILD)/gq-gdos.uo $(BUILD)/gq-gcmd.uo $(BUILD)/gq-zpath.uo $(BUILD)/gq-gintui.uo $(BUILD)/gq-gdraw.uo $(BUILD)/gq-gstub.o \
              $(BUILD)/gq-ggad.uo $(BUILD)/gq-ggt.uo $(BUILD)/gq-gmenu.uo $(BUILD)/gq-greq.uo $(BUILD)/gq-gtimer.uo $(BUILD)/gq-ginput.uo $(BUILD)/gq-gblit.uo $(BUILD)/gq-gres.uo $(BUILD)/gq-gaudio.uo \
-             $(BUILD)/gq-glayer.uo $(BUILD)/gq-garea.uo $(BUILD)/gq-gmore.uo $(BUILD)/gq-gdosm.uo $(BUILD)/gq-gnotify.uo $(BUILD)/gq-gmores.o $(BUILD)/gq-gscreen.uo $(BUILD)/keys.no $(BUILD)/cfgfile.uo $(BUILD)/gq-bres.uo $(BUILD)/gq-bkeys.uo $(BUILD)/gq-gutil.uo $(BUILD)/gq-gname.uo $(BUILD)/gq-g47.uo \
+             $(BUILD)/gq-glayer.uo $(BUILD)/gq-garea.uo $(BUILD)/gq-gmore.uo $(BUILD)/gq-gdosm.uo $(BUILD)/gq-ginst.uo $(BUILD)/gq-gnotify.uo $(BUILD)/gq-gmores.o $(BUILD)/gq-gscreen.uo $(BUILD)/keys.no $(BUILD)/cfgfile.uo $(BUILD)/gq-bres.uo $(BUILD)/gq-bkeys.uo $(BUILD)/gq-gutil.uo $(BUILD)/gq-gname.uo $(BUILD)/gq-g47.uo \
              $(BUILD)/gq-bcore.uo $(BUILD)/gq-bmem.uo $(BUILD)/gq-bdraw.uo $(BUILD)/gq-butil.uo $(BUILD)/gq-bargs.uo \
              $(BUILD)/gq-zprefix.uo $(BUILD)/gq-bmath.uo $(BUILD)/zb-bfpu.o $(BUILD)/zc-hunk.uo $(BUILD)/zc-lvo.uo $(BUILD)/zc-lvo40.uo
 # small, but for exec's tasks, messages, lists and memory, which programs call all the time (D57 23.40)
@@ -2581,6 +2581,10 @@ $(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-sheet.zx $(BUILD)/zenith-office-
 	    else tools/openmui-build.sh --package $(BUILD)/openmui 2>$(BUILD)/openmui.why; r=$$?; \
 	    if [ $$r = 2 ]; then rm -rf $(BUILD)/openmui; echo "pkg/list: the optional package openmui is left out: $$(tail -1 $(BUILD)/openmui.why)"; $(if $(RELEASE),echo "pkg/list: a release build (RELEASE=1) stops here: build openmui or leave it out on purpose with ZENIX_OPENMUI=0" >&2; exit 1;) \
 	    elif [ $$r != 0 ]; then cat $(BUILD)/openmui.why >&2; exit 1; fi; fi
+	@rm -rf $(BUILD)/installerlg; if [ "$(ZENIX_INSTALLERLG)" = 0 ]; then echo "pkg/list: the optional package installerlg is left out: ZENIX_INSTALLERLG=0"; \
+	    else tools/installerlg-build.sh $(BUILD)/installerlg 2>$(BUILD)/installerlg.why; r=$$?; \
+	    if [ $$r = 2 ]; then rm -rf $(BUILD)/installerlg; echo "pkg/list: the optional package installerlg is left out: $$(tail -1 $(BUILD)/installerlg.why)"; $(if $(RELEASE),echo "pkg/list: a release build (RELEASE=1) stops here: build installerlg or leave it out on purpose with ZENIX_INSTALLERLG=0" >&2; exit 1;) \
+	    elif [ $$r != 0 ]; then cat $(BUILD)/installerlg.why >&2; exit 1; fi; fi
 	NETDRVS="$(NETDRVS)" python3 tools/mkzup.py packages $(BUILD) "$(UAPPS)"
 # the system bundle: the kernel and the base group only (DESIGN D22 3.1 and 4.4: everything else is installed live,
 # zup -f; copied to BOOT:Zenix/zenix-update.zup, docs/man/zenixboot.txt)

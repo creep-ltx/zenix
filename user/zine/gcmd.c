@@ -22,6 +22,7 @@
 #define ERROR_FILE_NOT_OBJECT 121
 #define ERROR_OBJECT_NOT_FOUND 205
 #define ERROR_OBJECT_WRONG_TYPE 212
+#define ERROR_DELETE_PROTECTED 222
 #define RETURN_ERROR 10
 #define RETURN_FAIL 20
 
@@ -234,7 +235,11 @@ static int delete(struct cmdrun *r, int k)
             gx_say("Delete %s: not done (a volume, or a pattern)", w);
             rc = RETURN_FAIL;
         } else if (all) {
-            if (abspath(w, r->wp[m]) < 0 || sys_lstat(r->wp[m], &st) < 0) {
+            int e = gx_wpath(w, r->wp[m], PMAX);        /* (not in the user's Workbench, nor where an installer may not) */
+            if (e == -EACCES) {
+                g_SetIoErr(ERROR_DELETE_PROTECTED);
+                rc = RETURN_FAIL;
+            } else if (abspath(w, r->wp[m]) < 0 || sys_lstat(r->wp[m], &st) < 0) {
                 g_SetIoErr(ERROR_OBJECT_NOT_FOUND);
                 rc = RETURN_FAIL;       /* (nothing there: as Delete says) */
             } else
@@ -244,6 +249,8 @@ static int delete(struct cmdrun *r, int k)
     }
     r->av[n] = 0;
     if (m) {
+        for (int i = 0; i < m; i++)
+            gx_inst_note('=', r->wp[i], 0);
         int pid = start(r, "/bin/rm", -1, -1);
         if (pid < 0 || wait_for(pid))
             rc = RETURN_FAIL;
@@ -388,11 +395,15 @@ static int one(struct cmdrun *r, const char *s, u32 n, u32 in, u32 out, int asyn
         g_SetIoErr(ERROR_OBJECT_NOT_FOUND);
         return -1;
     }
-    if (r->c.out[0] && (gx_wpath(r->c.out, r->path, PMAX) < 0 ||
+    int was = 0;
+    const char *fresh = 0;              /* a folder the unpacker makes */
+    if (r->c.out[0] && (gx_wpath(r->c.out, r->path, PMAX) < 0 || (was = gx_inst_was(r->path)) < -1 ||
                         (fo = oo = sys_open(r->path, O_WRONLY | O_CREAT | (r->c.append ? O_APPEND : O_TRUNC))) < 0)) {
         g_SetIoErr(ERROR_OBJECT_NOT_FOUND);
         goto done;
     }
+    if (oo >= 0)
+        gx_inst_note(was ? '=' : '+', r->path, 0);
     if (same(r->c.name, "WBRun")) {     /* (never waited for: as from an icon) */
         if ((pid = k < 0 ? -1 : wbrun(r, k)) >= 0)
             keep_bg(pid), pid = -1, ret = 0;
@@ -434,9 +445,16 @@ static int one(struct cmdrun *r, const char *s, u32 n, u32 in, u32 out, int asyn
         goto done;
     } else if (same(nm, "lha") || same(nm, "lzx")) {
         int lzx = same(nm, "lzx");
-        if (archive(r, k, lzx))
+        if (archive(r, k, lzx)) {
+            const char *d = strcmp(r->dest, ".") ? r->dest : gx_cwd();      /* (26.2) unlha looks at no list */
+            if (gx_inst_out(d, 1) < 0) {
+                ret = 0, *rc = RETURN_FAIL;
+                goto done;
+            }
+            if (gx_inst_was(d) == 0)
+                fresh = d;
             pid = start(r, lzx ? "/bin/unlzx" : "/bin/unlha", fi, fo);
-        else {
+        } else {
             gx_say("%s: only x and e (unpacking) are done here", nm);
             *rc = RETURN_FAIL, ret = 0;
             goto done;
@@ -467,6 +485,8 @@ static int one(struct cmdrun *r, const char *s, u32 n, u32 in, u32 out, int asyn
             keep_bg(pid);
         else
             *rc = wait_for(pid);
+        if (fresh)
+            gx_inst_note('*', fresh, 0);
     }
 done:
     if (oi >= 0)

@@ -184,7 +184,9 @@ u32 g_MakeLink(const char *name, u32 dest, s32 soft)
     if (r >= 0 && soft)
         r = gx_path((const char *)dest, q, sizeof q);
     if (r >= 0)
-        r = soft ? sys_symlink(q, p) : dest ? sys_link(gx_lk_path(dest), p) : -EINVAL;
+        r = soft ? sys_symlink(q, p) : !dest ? -EINVAL : gx_inst_out(gx_lk_path(dest), 1) < 0 ? -EACCES : sys_link(gx_lk_path(dest), p);
+    if (r >= 0)
+        gx_inst_note('+', p, 0);
     return r < 0 ? gx_dos_fail(r) : DOSTRUE;
 }
 

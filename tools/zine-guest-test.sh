@@ -26,7 +26,7 @@
 #  e  the stock A1200 with 4 MB fast (step (e), docs/d57-zine-guest.md 16.10): OpenMUI built from its own repository
 #     at test time (tools/openmui-build.sh, a cache outside this one; without it part e says SKIP) and installed where
 #     its package goes; gboopsi's checks (BOOPSI loaded on demand, its classes, iffparse, commodities' MatchIX) and its
-#     gadgets clicked, dragged and typed into; OpenMUI's tutorial programs (HelloZune's button pressed, its close
+#     gadgets clicked, dragged and typed into; OpenMUI's tutorial programs (HelloMUI's button pressed, its close
 #     gadget; Notify, HGroup, VGroup closed by Esc), MUImem from Aminet (freeware), a user's muimaster.library chosen
 #     first; true-size pictures
 #  d  the stock A1200 with 4 MB fast (step (d), 15.12): zine install and uninstall (hostile archives refused, a stale
@@ -51,15 +51,18 @@
 #  j  the stock A1200 with 4 MB fast (21): double buffering (gdbuf: pictures during its run each one whole frame, 50
 #     frames a second with the messages and with WaitTOF), gsmore (the pointer, ASL on the screen, fonts, pens, widths,
 #     two screens in turn)
+#  i  the stock A1200 with 4 MB fast (26): an archive's installer script run by InstallerLG (tools/installerlg-build.sh; without
+#     it SKIP) in the text console: what it puts in place, the user's own files kept, a delete outside refused, the assign of
+#     its startup entry seen by a program, a second install over the first, uninstall; zine assign
 #  p, q  music players (22): the comment at play()
 #  x  the stock A1200 with 4 MB fast (22.5): gexe: Execute and SystemTagList (a program of its own with its arguments,
 #     output and folder, LhA's x, Delete, a script, SYS_Asynch), DisplayAlert answered from the keyboard
 #  n  the network (25): gsock, an AmiTCP program's calls on bsdsocket.library against nettest's servers on the loopback, on the
 #     stock A1200 with 4 MB fast and on a 68030 with memory protection; Ctrl-C ends a recv that waits
-# usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [g] [h] [m] [f] [k] [s] [j] [p] [q] [x] [n]   (default: all). ZENIX_SERIAL, ZENIX_OUT as the other tests.
+# usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [g] [h] [m] [f] [k] [s] [j] [p] [q] [x] [n] [i]   (default: all). ZENIX_SERIAL, ZENIX_OUT as the other tests.
 cd "$(dirname "$0")/.." || exit 1
 export ZSIGN_TEST_DIR=${ZSIGN_TEST_DIR:-$PWD/build/sign-test}   # one TEST key for every build this test makes (the Makefile's default is each build's own)
-PARTS="${*:-a b c d e g h m f k s j p q x n}"
+PARTS="${*:-a b c d e g h m f k s j p q x n i}"
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zguest-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zguest.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
@@ -129,6 +132,10 @@ case " $PARTS " in *" g "*)
         python3 tools/mkzup.py bundle "$B/zinetests/aminet/pkg/openmui.zup" --no-kernel "$B/pkg" openmui >/dev/null &&
         python3 tools/zsign.py sign --key "$ZSIGN_TEST_DIR/zenix-test.key" "$B/zinetests/aminet/pkg/openmui.zup" >/dev/null ||
         { echo "FAIL g: the openmui package bundle"; exit 1; } ;;
+esac
+case " $PARTS " in *" i "*)
+    tools/installerlg-build.sh "$B/zinetests/aminet/installerlg" && mkdir -p "$B/zinetests/aminet/arc" &&
+        python3 -I tools/zine-arcs.py "$B/zinetests/aminet/arc" || { echo "SKIP i: InstallerLG could not be built"; PARTS=${PARTS/ i/}; } ;;
 esac
 case " $PARTS " in *" x "*) mkdir -p "$B/zinetests" && cp tools/tests/archives/amiga-1.lha "$B/zinetests/gexe.lha" ;; esac
 # (part d installs HippoPlayer twice: 1.4 MB free on the usual 20 MB test disk is too little)
@@ -402,13 +409,13 @@ m_d() {    # part m: an install and gasl's checks under protection
     echo 'send zine -g /tests/zine/gasl checks; echo mg-rc=$?-$((40+19))\r'
     echo 'wait -59 120'
 }
-m_e() {    # part m: gboopsi's checks and HelloZune (OpenMUI) under protection, closed by its close gadget
+m_e() {    # part m: gboopsi's checks and HelloMUI (OpenMUI) under protection, closed by its close gadget
     cwsetup
     echo 'send zine -g /tests/zine/gboopsi checks; echo mb-rc=$?-$((40+20))\r'
     echo 'wait -60 120'
     echo 'send mkdir -p /lib/zine/openmui; cp -r /tests/aminet/openmui/Libs /lib/zine/openmui/; echo om-$((40+21))\r'
     echo 'wait om-61 60'
-    echo 'send sh /tmp/zg hz -g /tests/aminet/openmui/Examples/HelloZune &\r'
+    echo 'send sh /tmp/zg hz -g /tests/aminet/openmui/Examples/HelloMUI &\r'
     zf 'window [0-9]* shown' /tmp/hz.log 1 22
     PX=-1 PY=-1
     at 272 113; zf '^rc=' /tmp/hz.log 1 23
@@ -440,6 +447,51 @@ ggfx_run() {
     zf '^rc=' /tmp/gx.log 1 63
     echo 'send grep -v "post\|event" /tmp/gx.log; echo gx-$((40+10))\r'
     echo 'wait gx-50 30'
+}
+
+# an installer's script (26.6)
+inst_i() {
+    cat <<'EOS'
+send A=/tests/aminet/arc/MyTool.lha; P=~/.zine/default; zine list; mkdir -p /tmp/keep $P/Work/Mine; echo k > /tmp/keep/f; echo m > $P/Work/Mine/f; echo one > $P/SYS/S/Kept.prefs; echo k-$((40+1))\r
+wait k-41 30
+send zine install $A; echo i1-rc=$?-$((40+2))\r
+wait -42 60
+send zine uninstall MyTool; mkdir -p /lib/zine/installer; cp /tests/aminet/installerlg/Installer /lib/zine/installer/; echo i2-$((40+3))\r
+wait i2-43 60
+send zine install $A; echo i3-rc=$?-$((40+4))\r
+wait Proceed. / Abort 120
+sleep 1
+shot ask
+send a\r
+wait -44 60
+send ls -a $P/Installed $P/Work; echo i4-$((40+5))\r
+wait i4-45 30
+send zine install $A; echo i5-rc=$?-$((40+6))\r
+wait Proceed. / Abort 120
+sleep 1
+send 1\r
+wait -46 60
+send cat $P/Installed/MyTool; cat $P/SYS/S/user-startup; find $P/Work; ls /tmp/keep; tail -n 1 ~/.config/zdesk/amiga; echo i6-$((40+7))\r
+wait i6-47 60
+send mkdir "/tmp/two words"; echo 1 > "/tmp/two words/one.txt"; zine assign "Two Words:" /tmp; echo a0-rc=$?; zine assign Two: "/tmp/two words"; zine assign; echo a1-$((40+8))\r
+wait a1-48 30
+send zine install -t -s Install-Deutsch $A Again; echo i7-rc=$?-$((40+9)); ls /tmp/zine-0/seen*\r
+wait Proceed. / Abort 120
+sleep 1
+send 1\r
+wait -49 60
+send zine assign two: none; zine assign Nowhere: /nowhere; echo a2-rc=$?; echo left[$(zine assign)]; zine install -s nope $A; echo a3-rc=$?-$((40+10))\r
+wait -50 60
+send zine install $A; echo i8-rc=$?-$((40+11))\r
+wait Proceed. / Abort 120
+sleep 1
+send 1\r
+wait -51 60
+send grep -c . $P/Installed/MyTool; echo mine > $P/Work/Drawer/MyTool/Docs/mine.txt; zine uninstall MyTool; echo u1-rc=$?-$((40+12))\r
+wait -52 60
+send find $P/Work; ls $P/SYS/S $P/SYS/Libs $P/Installed; cat $P/SYS/S/Kept.prefs; grep -c MyTool ~/.config/zdesk/amiga; echo u2-$((40+13))\r
+wait u2-53 60
+EOS
 }
 
 # step (d) (15.12): zine install of the three archives, zdesk's Amiga menu, Lister from it with its ASL requester
@@ -646,8 +698,8 @@ mui_e() {
     at 45 35;  zf '^rc=' /tmp/gb.log 1 8
     echo 'send grep -v "post\|event" /tmp/gb.log; echo gb-$((40+9))\r'
     echo 'wait gb-49 30'
-    # HelloZune: its window centred (268,108, 104 x 39), the button held (pressed look), closed by its close gadget
-    echo 'send sh /tmp/zg hz -g /tests/aminet/openmui/Examples/HelloZune &\r'
+    # HelloMUI: its window centred (268,108, 104 x 39), the button held (pressed look), closed by its close gadget
+    echo 'send sh /tmp/zg hz -g /tests/aminet/openmui/Examples/HelloMUI &\r'
     zf 'window [0-9]* shown' /tmp/hz.log 1 10
     echo 'send free; ps; echo mem-hz-$((40+11))\r'
     echo 'wait mem-hz-51 30'
@@ -684,11 +736,11 @@ mui_e() {
     echo 'send grep -v "post\|event" /tmp/mm.log; echo mm-$((40+28))\r'
     echo 'wait mm-68 30'
     # a user's own muimaster.library in the prefix is found before OpenMUI's (gfakemui: version 1, its Open refuses)
-    echo 'send cp /tests/zine/gfakemui /.zine/default/SYS/Libs/muimaster.library; sh /tmp/zg fk -g /tests/aminet/openmui/Examples/HelloZune; rm /.zine/default/SYS/Libs/muimaster.library; grep --color=never loaded /tmp/fk.log; echo fk-$((40+30))\r'
+    echo 'send cp /tests/zine/gfakemui /.zine/default/SYS/Libs/muimaster.library; sh /tmp/zg fk -g /tests/aminet/openmui/Examples/HelloMUI; rm /.zine/default/SYS/Libs/muimaster.library; grep --color=never loaded /tmp/fk.log; echo fk-$((40+30))\r'
     echo 'wait fk-70 120'
 }
 
-# part g (17.10): the package installed by zpkg, HelloZune from it, gmui's pages, lists, border scrollers, strings,
+# part g (17.10): the package installed by zpkg, HelloMUI from it, gmui's pages, lists, border scrollers, strings,
 # iconify; the regions; two MUI guests at once
 mui_g() {
     deskup | sed 's/send zdesk -v/send ZINE_GDEBUG=1 zdesk -v/'
@@ -701,7 +753,7 @@ mui_g() {
     echo 'wait -41 300'
     echo 'send zpkg -Q openmui; ls /lib/zine/openmui/Libs/OpenMUI | wc -l; echo zq-$((40+2))\r'
     echo 'wait zq-42 60'
-    echo 'send sh /tmp/zq hz -g /tests/aminet/openmui/Examples/HelloZune &\r'
+    echo 'send sh /tmp/zq hz -g /tests/aminet/openmui/Examples/HelloMUI &\r'
     zf 'window [0-9]* shown\|^rc=' /tmp/hz.log 1 3
     echo 'shot hzpkg'
     key 45 c5; zf '^rc=' /tmp/hz.log 1 4
@@ -711,7 +763,7 @@ mui_g() {
     # the true-size pictures stretch the lines a little, so places are taken from those lines, not from a picture):
     # Iconify (100,48) and Quit (295,50) on top, the register's tabs at y 64 (List 100, Virtual 210, Strings 310), the
     # list's lines from y 80 (8 a line), the strings at y 84 and 101, the bottom border scroller's right arrow 357,195. Free
-    # memory before it, with it, and with HelloZune beside it (two MUI guests, 17.4)
+    # memory before it, with it, and with HelloMUI beside it (two MUI guests, 17.4)
     echo 'send free; echo mem-g0-$((40+5))\r'
     echo 'wait mem-g0-45 30'
     echo 'send sh /tmp/zq gm -g /tests/aminet/gmui/gmui &\r'
@@ -719,12 +771,12 @@ mui_g() {
     echo 'send sleep 2; free; echo mem-g1-$((40+7))\r'
     echo 'wait mem-g1-47 30'
     echo 'shot gmui'
-    echo 'send sh /tmp/zq h2 -g /tests/aminet/openmui/Examples/HelloZune &\r'
+    echo 'send sh /tmp/zq h2 -g /tests/aminet/openmui/Examples/HelloMUI &\r'
     zf 'window [0-9]* shown\|^rc=' /tmp/h2.log 1 8
     echo 'send sleep 2; free; ps; echo mem-g2-$((40+9))\r'
     echo 'wait mem-g2-49 30'
     echo 'shot twomui'
-    at 272 113; zf '^rc=' /tmp/h2.log 1 10       # (its close gadget, HelloZune at 268,108 over gmui: Esc would go to
+    at 272 113; zf '^rc=' /tmp/h2.log 1 10       # (its close gadget, HelloMUI at 268,108 over gmui: Esc would go to
                                                  # whichever window has the focus)
     echo 'send cat /tmp/h2.log; echo h2-$((40+29))\r'
     echo 'wait h2-69 30'
@@ -1240,28 +1292,28 @@ e_checks() {    # $1 the part
     has '^gboopsi: activated 6$' && has '^gboopsi: activated 5$'
     check "$1: GMR_NEXTACTIVE: the next gadget with GFLG_TABCYCLE activated (GM_GOACTIVE without an event), wrapping" $?
     has '^gboopsi: end$'; check "$1: gboopsi closed, its gadgets and class freed" $?
-    has 'zine: HelloZune: muimaster.library [0-9.]* loaded from /lib/zine/openmui/Libs/muimaster.library' &&
-        has 'zine: HelloZune: window [0-9]* shown'
-    check "$1: HelloZune (OpenMUI's tutorial program): OpenMUI from its package's place, its window shown" $?
-    grep -a -B3 '^hz-55' "$L" | grep -aq '^rc=0'; check "$1: HelloZune closed by its close gadget (status 0)" $?
+    has 'zine: HelloMUI: muimaster.library [0-9.]* loaded from /lib/zine/openmui/Libs/muimaster.library' &&
+        has 'zine: HelloMUI: window [0-9]* shown'
+    check "$1: HelloMUI (OpenMUI's tutorial program): OpenMUI from its package's place, its window shown" $?
+    grep -a -B3 '^hz-55' "$L" | grep -aq '^rc=0'; check "$1: HelloMUI closed by its close gadget (status 0)" $?
     for p in Notify HGroup VGroup; do
         has "zine: $p: window [0-9]* shown" && grep -a -B4 "^$p-" "$L" | grep -aq '^rc=0'
         check "$1: $p (OpenMUI's tutorial program) shown, closed by Esc (status 0)" $?
     done
     has 'zine: MUImem: window [0-9]* shown' && grep -a -B4 '^mm-68' "$L" | grep -aq '^rc=0'
     check "$1: MUImem (Aminet, freeware) shown with OpenMUI, closed by Esc (status 0)" $?
-    has 'zine: HelloZune: muimaster.library 1.0 loaded from /.zine/default/SYS/Libs/muimaster.library'
+    has 'zine: HelloMUI: muimaster.library 1.0 loaded from /.zine/default/SYS/Libs/muimaster.library'
     check "$1: a user's muimaster.library in the prefix's SYS:Libs is chosen before OpenMUI's" $?
 }
 
 g_checks() {    # $1 the part
     has '^zu-rc=0-41'; check "$1: the package openmui installed by zpkg -U (signed with the build's key)" $?
-    has 'zine: HelloZune: muimaster.library [0-9.]* loaded from /lib/zine/openmui/Libs/muimaster.library' &&
-        has 'zine: HelloZune: window [0-9]* shown' && grep -a -B4 '^hz-45' "$L" | grep -aq '^rc=0'
-    check "$1: HelloZune with OpenMUI from the package: shown, closed by Esc (status 0)" $?
+    has 'zine: HelloMUI: muimaster.library [0-9.]* loaded from /lib/zine/openmui/Libs/muimaster.library' &&
+        has 'zine: HelloMUI: window [0-9]* shown' && grep -a -B4 '^hz-45' "$L" | grep -aq '^rc=0'
+    check "$1: HelloMUI with OpenMUI from the package: shown, closed by Esc (status 0)" $?
     has '^gmui: open 1$' && has 'zine: gmui: window [0-9]* shown'; check "$1: gmui's window shown (Register, Listview, Scrollgroup with the window's border scrollers)" $?
-    [ "$(grep -ac 'zine: HelloZune: window [0-9]* shown' "$L")" -ge 2 ] && grep -a -B3 '^h2-69' "$L" | grep -aq '^rc=0'
-    check "$1: a second MUI guest (HelloZune) beside gmui, closed by its close gadget" $?
+    [ "$(grep -ac 'zine: HelloMUI: window [0-9]* shown' "$L")" -ge 2 ] && grep -a -B3 '^h2-69' "$L" | grep -aq '^rc=0'
+    check "$1: a second MUI guest (HelloMUI) beside gmui, closed by its close gadget" $?
     has '^gmui: active [0-9]' && [ "$(grep -ac '^gmui: active [0-9]' "$L")" -ge 4 ]
     check "$1: a click on a list's line (MUIA_List_Active), the cursor keys moving it on" $?
     has '^gmui: page 1$' && has '^gmui: page 2$'; check "$1: the register's pages chosen by their tabs" $?
@@ -1670,12 +1722,12 @@ EOS
                 has "^gboopsi: $t ok\$"; check "m: gboopsi $t (protection on)" $?
             done
             has '^mb-rc=0-60'; check "m: gboopsi's checks end (status 0)" $?
-            has 'zine: HelloZune: window [0-9]* shown' && grep -a -B3 '^hz-64' "$L" | grep -aq '^rc=0'
-            check "m: HelloZune (OpenMUI) under memory protection, closed by its close gadget" $?
+            has 'zine: HelloMUI: window [0-9]* shown' && grep -a -B3 '^hz-64' "$L" | grep -aq '^rc=0'
+            check "m: HelloMUI (OpenMUI) under memory protection, closed by its close gadget" $?
             has '^gmui: page 1$' && grep -a -B12 '^gm-68' "$L" | grep -aq '^rc=0'
             check "m: gmui (its register, the window's border scrollers) under memory protection, ended by Quit" $?
         else
-            echo "SKIP m: gboopsi and HelloZune (OpenMUI could not be built)"
+            echo "SKIP m: gboopsi and HelloMUI (OpenMUI could not be built)"
         fi
         ;;
     c)
@@ -1732,11 +1784,11 @@ EOS
         python3 tools/colour-test.py columns "$OUT/e/d-columns.png" > "$OUT/geome"
         dt() { python3 tools/dpy-test.py "$1" "${@:2}"; }
         S=$OUT/e/d
-        # HelloZune's button (window 268,108: the button 276..369 x 120..133) pressed: drawn otherwise while held
+        # HelloMUI's button (window 268,108: the button 276..369 x 120..133) pressed: drawn otherwise while held
         # (MUI's filled, recessed look), as before after the release (left of the pointer, which is over it then)
         dt differ "$S-hz.png" "$S-hzpress.png" "$OUT/geome" 280,121,80,11 && dt differ "$S-hzpress.png" "$S-hzup.png" "$OUT/geome" 280,121,30,11 &&
             dt samerect "$S-hz.png" "$S-hzup.png" "$OUT/geome" 278,121,30,11
-        check "e: HelloZune's MUI button drawn pressed while held, as before when let go" $?
+        check "e: HelloMUI's MUI button drawn pressed while held, as before when let go" $?
         for s in gboopsi gboopsi2 hz hzpress Notify HGroup VGroup muimem; do       # true-size pictures for the partner
             dt truesize "$S-$s.png" "$OUT/geome" "$OUT/e/true-$s.png" >/dev/null
         done
@@ -1787,6 +1839,51 @@ EOS
             python3 tools/dpy-test.py truesize "$OUT/k/d-$s.png" "$OUT/geomk" "$OUT/k/true-$s.png" >/dev/null
         done
         grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -12
+        ;;
+    i)
+        inst_i > "$OUT/i.txt"
+        SHOT_LIMIT=900 RUN_LIMIT=1200 run i fsuae/a1200-020-fast.fs-uae "$OUT/i.txt" "${ZGUEST_SET-}"
+        has 'the package installerlg runs it' && has '^i1-rc=0-42'
+        check "i: without the interpreter the files are copied, and its package is named" $?
+        has 'Intermediate user' && has '^i3-rc=[1-9][0-9]*-44' && has 'MyTool: its installer put nothing in place'
+        check "i: stopped at its first question: nothing put in place" $?
+        python3 - "$L" <<'PY'
+import re, sys
+t = re.sub(r'\x1b\[[0-9;?]*[A-Za-z]', '', open(sys.argv[1], encoding='latin1').read()).replace('\r', '')
+bad = 0
+def ck(what, ok):
+    global bad
+    print(('PASS i: ' if ok else 'FAIL i: ') + what)
+    bad |= not ok
+def part(a, b):
+    m = re.search(r'\n[^\n]*%s\n(.*?)\n[^\n]*%s\n' % (a, b), t, re.S)
+    return m.group(1) if m else ''
+p = part('-44', 'i4-45')
+ck('nothing left of a stopped one: no list, no notes, no unpacked folder', 'Mine' in p and 'MyTool' not in p.split('\n', 1)[-1] and '.inst-' not in p)
+ck('its delete outside the prefix refused, by its name and by a way round', 'i5-rc=0-46' in t and t.count('tmp/keep: not written: an installer writes only') >= 4)
+p = part('i5-rc=0-46', 'i6-47')
+W = '/.zine/default/Work/Drawer'
+want = ['d ' + W, 'd ' + W + '/MyTool', 'f ' + W + '/MyTool/MyTool', 'f ' + W + '/MyTool/Docs/More/two.txt',
+        'l /.zine/default/SYS/Libs/mytool.library', 'k /.zine/default/SYS/S/Kept.prefs', "m MyTool = zine -w '" + W + "/MyTool/MyTool'", 's MyTool',
+        'd /.zine/default/SYS/Envarc/MyTool', 'd /.zine/default/ENV/MyTool', 'f /.zine/default/ENV/MyTool/x.prefs',
+        'f /.zine/default/SYS/Envarc/MyTool/x.prefs']
+miss = [w for w in want if '\n' + w + '\n' not in p]
+ck('the list of what went where: made, kept, the library, the menu, the startup entry%s' % (' (missing %s)' % miss if miss else ''), not miss)
+ck("the user's folder renamed and their file changed are not its own", 'Mine.old/f' in p and 'Mine' not in p[:p.find('s MyTool')])
+ck('the startup entry written, the menu line added', ';BEGIN MyTool' in p and 'Assign >NIL: MyTool:' in p and "\nMyTool = zine -w '" in p)
+ck('the file outside is still there', '\nf\n' in p)
+ck('zine assign: a name with a blank refused, a folder with one kept, listed', 'a0-rc=1' in t and '\nTwo: "/tmp/two words"\n' in t)
+ck('an assign of S:User-Startup and one of the assigns file seen by a program', 'i7-rc=' in t and re.search(r'/seen\b', t) and '/seen2' in t)
+ck('zine assign: taken out, a folder that is not there refused; an unknown script refused', 'a2-rc=1' in t and 'left[]' in t and 'a3-rc=1-50' in t)
+n = part('i8-rc=0-51[^\n]*', 'u1-rc=0-52')
+ck('a second install over the first: the list no longer (%s lines)' % (n.split('\n')[1:2] or ['none'])[0], re.search(r'^18$', n, re.M))
+ck('uninstall keeps a file made since, and says so', 'Drawer/MyTool/Docs: kept (it holds files made since)' in n)
+p = part('u1-rc=0-52', 'u2-53')
+ck('uninstall: its files, library, startup entry, menu line and list gone, the rest there', 'mine.txt' in p and 'Mine.old/f' in p and 'Kept.prefs' in p and
+   'new\n' in p and 'two.txt' not in p and 'mytool.library' not in p and 'user-startup' not in p and re.search(r'^0$', p, re.M))
+sys.exit(bad)
+PY
+        [ $? = 0 ] || pass=0
         ;;
     f)
         cat > "$OUT/f.txt" <<'EOS'

@@ -816,6 +816,11 @@ static void test_path(void)
           za_parse("Assigner X: Y", 13, &c) == 0, "path: other commands are not Assign");
     cmd = "Assign LIBS: Ram:; echo hi";
     CHECK(za_parse(cmd, strlen(cmd), &c) == 1 && c.n == 1 && !strcmp(c.dir[0], "Ram:"), "path: the command ends at ';'");
+    cmd = "Assign >NIL: Foo: Work:Foo >NIL:";
+    CHECK(za_parse(cmd, strlen(cmd), &c) == 1 && !strcmp(c.name, "Foo") && c.n == 1 && !strcmp(c.dir[0], "Work:Foo"), "path: redirections around the name are not its");
+    cmd = "Assign > NIL: ADD LIBS: MUI:Libs";
+    CHECK(za_parse(cmd, strlen(cmd), &c) == 1 && !strcmp(c.name, "LIBS") && c.add && c.n == 1 && !strcmp(c.dir[0], "MUI:Libs"), "path: ADD before the name");
+    CHECK(za_parse("Assign >NIL:", 12, &c) == -1 && za_parse("Assign ADD", 10, &c) == -1, "path: only a redirection or an option");
     cmd = "Assign LIBS: Ram:";
     CHECK(za_parse(cmd, 13, &c) == 1 && c.n == 0, "path: the command ends at its length");
     {   /* 16.11: Execute's command lines */

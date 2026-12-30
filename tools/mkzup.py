@@ -811,6 +811,9 @@ def std_packages(build, uapps):
         om = os.path.join(build, "openmui")
         if os.path.exists(os.path.join(om, ".openmui-build")):
             names.append(openmui_package(out, om, vnum, sx("openmui")))
+        ilg = os.path.join(build, "installerlg")    # the installer scripts' interpreter (d57 26.1), built the same way
+        if os.path.exists(os.path.join(ilg, ".installerlg-build")):
+            names.append(installerlg_package(out, ilg, vnum, sx("installerlg")))
         rest = sorted(f for f in pages if f not in taken)
         make_package(out, "base-man", vnum, sx("base-man"), mandirs + [("f", 0o644, 0, 0, pages[f], "/usr/man/" + f) for f in rest],
                      deps=[("base", vnum)], desc="the manual pages of the base system and of what is not a command",
@@ -850,6 +853,25 @@ def openmui_package(out, om, vnum, vstr):
                  desc="OpenMUI %s, MUI for ZINE's guest mode (AROS Public License 1.1)" % ver,
                  takes=("utils", "man"))      # as every package outside the base group: the split's rule (D22 8.4.4)
     return "openmui"
+
+
+INSTALLER_TOP = "/lib/zine/installer"     # the package's place (docs/d57-zine-guest.md 26.1, frozen)
+
+
+def installerlg_package(out, ilg, vnum, vstr):
+    """the package installerlg from tools/installerlg-build.sh's folder: the interpreter and its licence"""
+    ver = open(os.path.join(ilg, "VERSION")).read().strip()
+    if not re.match(r'^[0-9A-Za-z.]{1,12}$', ver):
+        die("%s/VERSION: %r is not a version" % (ilg, ver))
+    d = lambda p: ("d", 0o755, 0, 0, None, p)
+    ents = [d("/lib"), d("/lib/zine"), d(INSTALLER_TOP),
+            ("f", 0o644, 0, 0, os.path.join(ilg, "Installer"), INSTALLER_TOP + "/Installer"),
+            d("/usr"), d("/usr/share"), d("/usr/share/licenses"),
+            ("f", 0o644, 0, 0, os.path.join(ilg, "LICENSE"), "/usr/share/licenses/installerlg")]
+    make_package(out, "installerlg", vnum, vstr, ents, deps=[("base", vnum), ("zine", vnum), ("openmui", vnum)],
+                 desc="InstallerLG %s: runs AmigaOS installer scripts in ZINE (APL 1.1)" % ver,
+                 takes=("utils", "man"))      # as every package outside the base group
+    return "installerlg"
 
 
 # ---- bundles ----

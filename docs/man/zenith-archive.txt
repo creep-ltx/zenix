@@ -30,6 +30,10 @@ DESCRIPTION
     file or folder is refused and named; a file that is already there is
     kept and named, never written over.
 
+    Install (Alt+I) is there for an LhA or LZX archive when ZINE is
+    installed: it runs zine install (zine(1)) in a terminal window, which
+    stays until Return, to put an AmigaOS program in place.
+
     Members dragged out of the window (to zenith-files or the desktop) are
     taken out into ~/.cache/zenith-archive/drag first; the drag is their
     paths, so the target copies them as from any folder. Files dropped on
@@ -73,9 +77,10 @@ OPTIONS
 
     Keys: every key is the keys file's, ~/.config/zenith-archive/keys,
     written with the built-in keys when missing. The built-in keys: Ctrl+O
-    open (the desktop's file chooser), Ctrl+N new, Ctrl+E extract, Ctrl+D
-    add a file (the chooser; several: drop them), Del remove, Ctrl+F or /
-    find, Return enter, Backspace or Alt+Up up a folder, Space mark,
+    open (the desktop's file chooser), Ctrl+N new, Ctrl+E extract, Alt+I
+    install, Ctrl+D add a file (the chooser; several: drop them), Del
+    remove, Ctrl+F or / find, Return enter, Backspace or Alt+Up up a
+    folder, Space mark,
     Ctrl+A mark all, F1 the keys, Ctrl+Q or Ctrl+W end, Esc cancel (or stop
     the work under way).
 

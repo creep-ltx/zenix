@@ -7,6 +7,8 @@
 #   loose.lha  a tool with a library, HippoPlayer.group and an S folder beside it (each to its SYS: folder)
 #   deep.lha   two folders, the tool (with its icon) in one of them, a program without an icon in the other
 #   Tool.lzx   an LZX archive: a folder with a program and no icon (a "zine -g" menu entry)
+#   MyTool.lha   a tool with an installer script (docs/d57-zine-guest.md 26): every kind of thing a script does, also
+#              what it may not (a folder outside ZINE's own deleted), and a second script
 # usage: tools/zine-arcs.py FOLDER
 import os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -24,6 +26,28 @@ def icon(tool=True):
     return bytes(d)
 
 
+INSTALL = b"""; MyTool's installer
+(set d "Work:Drawer/MyTool")
+(complete 0)
+(makedir "Work:Drawer")
+(makedir d)
+(copyfiles (source "MyTool") (dest d) (infos))
+(copyfiles (source "Docs") (dest (tackon d "Docs")) (all))
+(copylib (source "mytool.library") (dest "LIBS:") (prompt "The library") (help "h"))
+(if (exists "Work:Mine") (rename "Work:Mine" "Work:Mine.old"))
+(textfile (dest "S:Kept.prefs") (append "new\n"))
+(makedir "ENVARC:MyTool")
+(textfile (dest "ENVARC:MyTool/x.prefs") (append "x\n"))
+(textfile (dest "ENV:MyTool/x.prefs") (append "x\n"))
+(startup "MyTool" (command "Assign >NIL: MyTool: Work:Drawer/MyTool\n") (prompt "Startup") (help "h"))
+(run "Delete Zenix:tmp/keep ALL")
+(run "Delete Work:..//////tmp/keep ALL")
+(message "All done")
+(complete 100)
+(exit (quiet))
+"""
+
+
 def main(out):
     os.makedirs(out, exist_ok=True)
     evil = b"x';touch BAD;'"
@@ -39,6 +63,15 @@ def main(out):
         f.write(b"".join(mkarc.lha_member(n, d) for n, d in (
             (b"Deep/Deep", HUNK), (b"Deep/Deep.info", icon()), (b"Deep/deep.library", HUNK),
             (b"Support/Other", HUNK))) + b"\0")
+    with open(os.path.join(out, "MyTool.lha"), "wb") as f:
+        f.write(b"".join(mkarc.lha_member(b"MyTool/" + n, d) for n, d in (
+            (b"Install", INSTALL), (b"Install-Deutsch", b"""(complete 0)
+(if (exists "MyTool:Docs/one.txt") (textfile (dest "T:seen") (append "seen")))
+(if (exists "Two:one.txt") (textfile (dest "T:seen2") (append "seen")))
+(exit (quiet))
+"""),
+            (b"MyTool", HUNK), (b"MyTool.info", icon()), (b"mytool.library", HUNK), (b"Docs/one.txt", b"one\n"),
+            (b"Docs/More/two.txt", b"two\n"))) + b"\0")
     with open(os.path.join(out, "Tool.lzx"), "wb") as f:
         f.write(mkarc.LZX_HEAD + mkarc.lzx_member(b"Tool/Tool", HUNK, mode=0) +
                 mkarc.lzx_member(b"Tool/Tool.readme", b"a test tool\n", mode=0))

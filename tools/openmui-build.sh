@@ -5,7 +5,7 @@
 # at a pinned commit and built from its own repository with the AmigaOS cross compiler into a cache outside this
 # repository (nothing in OpenMUI's repository is changed); then its files copied, stripped:
 #   tools/openmui-build.sh FOLDER            the tests' copy: FOLDER/Libs/muimaster.library, FOLDER/Libs/OpenMUI/*.mui,
-#                                            FOLDER/Examples/{HelloZune,Notify,...,PSI,OpenMUI-Prefs}
+#                                            FOLDER/Examples/{HelloMUI,Notify,...,PSI,OpenMUI-Prefs}
 #   tools/openmui-build.sh --package FOLDER  the package's files (the Makefile's pkg/list, tools/mkzup.py's openmui
 #                                            package): FOLDER/Libs/..., FOLDER/LICENSE, FOLDER/LEGAL, FOLDER/VERSION
 #   tools/openmui-build.sh --prog SRC OUT    a test program of ours (C, MUI's names) built against the pinned
@@ -25,8 +25,8 @@ case ${1-} in
     -*) usage ;;
     *) [ $# = 1 ] || usage ;;
 esac
-COMMIT=89735243977853679ccd4066e6e4aa047e7035a1     # OpenMUI 1.1b4, branch lean (2026-12-07)
-EXAMPLES="HelloZune Notify HGroup VGroup VHGroup HVGroup"
+COMMIT=3eb0a83c707b67faf57ff1935897d000e60a55f7     # OpenMUI 1.3b13 (2026-12-30)
+EXAMPLES="HelloMUI Notify HGroup VGroup VHGroup HVGroup"
 REPO=${ZENIX_OPENMUI_REPO:-https://github.com/creep-ltx/openmui.git}
 C=${ZENIX_OPENMUI_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/zenix-openmui}
 mkdir -p "$C" || exit 2

@@ -540,6 +540,12 @@ void gx_dos_root(u8 *port);               /* gdos.c: DosBase's RootNode and the 
 u32 gx_fh_new(int fd, int own);         /* a FileHandle on descriptor fd (a BPTR) */
 int gx_path(const char *amiga, char *out, u32 max);    /* an Amiga name as a Zenix path: 0, or -errno */
 int gx_wpath(const char *amiga, char *out, u32 max);   /* the same for writing: -EACCES in the user's Workbench (23) */
+int gx_inst_out(const char *path, int whole);  /* ginst.c (26.2), while an installer script runs: < 0: not to be written */
+int gx_inst_ro(const char *path);       /* ... the same, nothing said: opened for reading only */
+int gx_inst_was(const char *path);      /* ... 1, 0: there or not, before the call; -1: no installer */
+void gx_inst_note(char kind, const char *path, const char *to);        /* ... what the call did, for its list */
+void gx_inst_rc(int rc);
+void gx_user_startup(void);             /* gdos.c (26.2): S:User-Startup's assigns */
 int gx_in_wb(const char *path);         /* a Zenix path in the user's Workbench folder */
 void gx_progdir(const char *dir);
 void c_Delay(u32 ticks);

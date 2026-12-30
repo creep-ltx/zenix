@@ -178,6 +178,7 @@ in `/usr/share/licenses/` (in the package that carries the code).
 </details>
 
 `archive/` is the author's older code (MIT, `archive/README`), kept for reference and not built. The optional package
-`openmui` is built from a separate repository at build time (AROS Public License) and is not in this tree.
+`openmui` is built from a separate repository at build time (AROS Public License) and is not in this tree;
+the same holds for `installerlg` (InstallerLG by Ola Söder, github.com/sodero/InstallerLG, AROS Public License).
 `tools/docs-check.sh` keeps this table whole: it fails when a folder of `ports/`, `crypto/` or `libc/` is not named
 in it.

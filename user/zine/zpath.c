@@ -258,9 +258,18 @@ int za_parse(const char *cmd, zu32 len_, struct za_cmd *c)
     zu8 *z = (zu8 *)c;
     for (zu32 i = 0; i < sizeof *c; i++)
         z[i] = 0;
-    n = word(&p, end, w, sizeof w);
+    do {                                /* (">NIL:" and an ADD before the name: most User-Startups) */
+        n = word(&p, end, w, sizeof w);
+        if (n > 0 && same(w, (zu32)n, "ADD"))
+            c->add = 1;
+        else if (n != 1 || (*w != '>' && *w != '<')) {
+            if (n > 0 && *w != '>' && *w != '<')
+                break;
+        } else
+            n = word(&p, end, w, sizeof w);     /* ("> NIL:") */
+    } while (n > 0);
     if (n <= 1 || w[n - 1] != ':')
-        return -1;                      /* a listing, an option first, or no "NAME:" */
+        return -1;                      /* a listing, an option it does not know, or no "NAME:" */
     for (int i = 0; i < n - 1; i++)
         if (w[i] == ':' || w[i] == '/')
             return -1;
@@ -270,7 +279,10 @@ int za_parse(const char *cmd, zu32 len_, struct za_cmd *c)
     while ((n = word(&p, end, w, sizeof w)) != 0) {
         if (n < 0)
             return -1;
-        if (same(w, (zu32)n, "ADD"))
+        if (*w == '>' || *w == '<') {
+            if (n == 1 && word(&p, end, w, sizeof w) < 0)
+                return -1;
+        } else if (same(w, (zu32)n, "ADD"))
             c->add = 1;
         else if (same(w, (zu32)n, "REMOVE"))
             c->remove = 1;

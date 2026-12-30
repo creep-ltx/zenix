@@ -440,7 +440,7 @@ static const struct zt_col cols[] = { { "Name", 0, 0 }, { "Size", 22, ZTC_RIGHT 
                                       { "Date", 34, 0 } };
 static struct zt_win *win;
 static int quit;
-static struct zt_w *title_l, *info_l, *search_f, *new_b, *add_b, *ex_b, *bar, *qrow, *q_l, *q_f, *q_ok, *pathrow,
+static struct zt_w *title_l, *info_l, *search_f, *new_b, *add_b, *inst_b, *ex_b, *bar, *qrow, *q_l, *q_f, *q_ok, *pathrow,
                    *crumb[16], *sep_l[16], *table, *empty_l, *hint_l, *stat_l, *prog;
 static char searched[48] = "\x01", qbuf[ZPATH_MAX], qtext[120], infotext[120], stattext[200],
             crumbt[16][64], emptytext[200];
@@ -508,6 +508,12 @@ static int t_marked(struct zt_w *w, int r) { (void)w; return r >= 0 && r < nr &&
 static void t_sort(struct zt_w *w, int col, int desc);
 static void drag_out_row(struct zt_w *w, int r);
 
+/* An AmigaOS program's archive can be installed for ZINE (docs/d57-zine-guest.md 26.4). */
+static int can_install(void)
+{
+    struct ustat st;
+    return have_arc && (A.kind == AZ_LHA || A.kind == AZ_LZX) && sys_stat("/bin/zine", &st) == 0;
+}
 static void set_status(void)
 {
     int nmk = 0;
@@ -525,6 +531,9 @@ static void set_status(void)
     zt_enable(new_b, !b);
     zt_enable(add_b, !b && have_arc);
     zt_enable(ex_b, !b && nm);
+    int in = can_install();
+    if (((inst_b->flags & ZWF_HIDE) == 0) != in) { inst_b->flags ^= ZWF_HIDE; zt_relayout(win); }
+    zt_enable(inst_b, !b);
 }
 static void set_head(void)
 {
@@ -951,12 +960,12 @@ static void open_member(void)
 }
 
 /* ---- keys, buttons, the menu ---- */
-enum { A_NONE, A_OPEN, A_NEW, A_EXTRACT, A_ADD, A_REMOVE, A_FIND, A_ENTER, A_UP, A_MARK, A_ALL, A_HELP, A_QUIT, A_CANCEL, A_N };
+enum { A_NONE, A_OPEN, A_NEW, A_EXTRACT, A_ADD, A_REMOVE, A_FIND, A_ENTER, A_UP, A_MARK, A_ALL, A_HELP, A_QUIT, A_CANCEL, A_INSTALL, A_N };
 static const char *const actname[A_N] = { "none", "open", "new", "extract", "add", "remove", "find", "enter", "up",
-                                          "mark", "mark-all", "help", "quit", "cancel" };
+                                          "mark", "mark-all", "help", "quit", "cancel", "install" };
 static const char defaults[] =
     "# zenith-archive's keys (docs/man/zenith-archive.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n"
-    "[main]\n<C-o> open\n<C-n> new\n<C-e> extract\n<C-d> add\n<Del> remove\n<C-f> find\n/ find\n<Return> enter\n"
+    "[main]\n<C-o> open\n<C-n> new\n<C-e> extract\n<M-i> install\n<C-d> add\n<Del> remove\n<C-f> find\n/ find\n<Return> enter\n"
     "<BS> up\n<A-Up> up\n<Space> mark\n<C-a> mark-all\n<F1> help\n<Help> help\n<C-q> quit\n<C-w> quit\n<Esc> cancel\n";
 static struct kbind binds[40];
 static struct keyset K = { actname, A_N, binds, 0, 40, "" };
@@ -1001,6 +1010,14 @@ static void act(int a)
         close_arc(); arcpath[0] = 0; cwd[0] = 0; refresh();
         break;
     case A_EXTRACT: if (!b) ask_extract(); break;
+    case A_INSTALL: {                   /* (in a terminal: what zine says stays to be read) */
+        if (b) break;
+        if (!can_install()) { info(ZTI_ERROR, 0, "only an LhA or LZX archive of an AmigaOS program, with ZINE here"); break; }
+        char *av[] = { "/bin/zenith-term", "-t", "Install", "-e", "/bin/sh", "-c",
+                       "zine install -- \"$1\"; echo; echo 'Return closes this window.'; read x", "sh", arcpath, 0 };
+        if (sys_spawn(av[0], av, 0) < 0) info(ZTI_ERROR, 0, "zenith-term could not be started");
+        break;
+    }
     case A_ADD: {                       /* a file chosen (several: drop them on the window) */
         if (b) break;
         char d[ZPATH_MAX];
@@ -1059,12 +1076,13 @@ static int keyhook(struct dpyev *e)
 static void b_new(struct zt_w *w) { (void)w; act(A_NEW); }
 static void b_add(struct zt_w *w) { (void)w; act(A_ADD); }
 static void b_extract(struct zt_w *w) { (void)w; act(A_EXTRACT); }
+static void b_install(struct zt_w *w) { (void)w; act(A_INSTALL); }
 static void t_chosen(struct zt_w *w) { (void)w; act(A_ENTER); }
 static void on_menu(struct zt_win *w, int m, int item)
 {
     (void)w;
-    static const u8 map[2][6] = { { A_OPEN, A_NEW, A_EXTRACT, A_ADD, A_REMOVE, A_QUIT }, { A_FIND, A_MARK, A_ALL, A_UP, A_HELP } };
-    if (m >= 0 && m < 2 && item >= 0 && item < 6 && map[m][item]) act(map[m][item]);
+    static const u8 map[2][7] = { { A_OPEN, A_NEW, A_EXTRACT, A_ADD, A_REMOVE, A_INSTALL, A_QUIT }, { A_FIND, A_MARK, A_ALL, A_UP, A_HELP } };
+    if (m >= 0 && m < 2 && item >= 0 && item < 7 && map[m][item]) act(map[m][item]);
 }
 static void on_close(struct zt_win *w) { (void)w; quit = 1; }
 static void on_drop(struct zt_win *w, const char *paths)
@@ -1149,6 +1167,8 @@ int main(int argc, char **argv)
     if (ww < 120 * u) search_f->flags |= ZWF_HIDE;
     new_b = zt_add(head, zt_button("New", b_new));
     add_b = zt_add(head, zt_button("Add", b_add));
+    inst_b = zt_add(head, zt_button("Install", b_install));
+    inst_b->flags |= ZWF_HIDE;
     ex_b = zt_add(head, zt_button("Extract", b_extract));
     ex_b->flags |= ZWF_DEFAULT;
     bar = zt_add(root, zt_infobar());
@@ -1194,7 +1214,7 @@ int main(int argc, char **argv)
     win->focus = table;
     zt_event_hook = keyhook;
     zt_accept_drops(win, on_drop);
-    zt_menu(win, "Archive\tOpen...\tNew\tExtract...\tAdd...\tRemove\tQuit\nEdit\tFind\tMark\tMark all\tUp a folder\tKeys\n");
+    zt_menu(win, "Archive\tOpen...\tNew\tExtract...\tAdd...\tRemove\tInstall\tQuit\nEdit\tFind\tMark\tMark all\tUp a folder\tKeys\n");
     cache_dir();
     char d[ZPATH_MAX];                  /* the drag cache of an earlier run goes */
     snprintf(d, sizeof d, "%s/drag", cache);

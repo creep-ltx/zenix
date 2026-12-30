@@ -695,3 +695,17 @@ by Claude: the existing `bench` grown, not a second program, and a package of it
 The approval is of 2026-12-14 ("the browser route: Amelinium through ZINE": "RTG/CyberGraphX-style drawing into a Zenith window").
 Decided by Claude: three formats (8, 16 and 32 bits), only for a program that opens cybergraphics.library and only on a deep
 screen, and the desktop itself a 32-bit card's screen to such a program (docs/d137-zine-rtg.md).
+
+## 2026-12-30: installer scripts in ZINE (partner)
+
+"Zine should handle install scripts, like wine does." And, about archives that only come with a text: "how do we solve those programs that just
+come in an archive with like a text document describing, put the program somewhere where you like, create and assign to it, and
+put this font or library in fonts or libs?" (dictated). Decided by Claude: the free InstallerLG as an optional package, a script writes only inside
+the prefix, uninstall undoes it, and the missing-file window asks for a missing assign too (docs/d57-zine-guest.md 26).
+
+## 2026-12-30: settings for Amiga programs (partner)
+
+"It must be possible in the settings for programs, to edit assigns and other options." To be built after the installer scripts: a settings window in
+Zenith's Amiga Programs, for one program (its assigns, how it starts) and for all of them (docs/d57-zine-guest.md, its own section).
+"Maybe a shared libs, fonts dir?" (the same day): the prefix's `SYS/Libs` and `SYS/Fonts` are that already; the settings window shows them, with
+a button that adds a file and one that opens the folder.

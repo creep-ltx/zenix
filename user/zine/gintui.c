@@ -42,7 +42,8 @@ static int display(void)
 {
     if (dpy_ok)
         return 0;
-    int r = dpy_open(G.name);
+    const char *none = getenv("ZINE_DISPLAY");          /* =none (26.2): an installer asks in the text console: it keeps its screen */
+    int r = none && !strcmp(none, "none") ? -ECONNREFUSED : dpy_open(G.name);
     if (r < 0 && quiet)
         return r;
     if (r < 0) {
@@ -428,13 +429,20 @@ static void show(struct gw *g, int x0, int y0, int x1, int y1)
                                (u16)h, { 0 } };
         memcpy(c.map, pmap, sizeof pmap);
         int r = dpy_call(DPY_CANVAS, (u32)g->id, (u32)&c, 0, 0);
+        static u32 since;               /* (-EINVAL while the window is made smaller and its canvas not yet: only when it lasts) */
+        static u8 said;
         if (r < 0) {
-            static u8 said;
-            if (said < 3 && (r != -EINVAL || ++said == 3) && (said = 3))   /* (one: the window made smaller meanwhile) */
+            u32 now = sys_ticks();
+            static u32 last;
+            if (!since || now - last > 100)     /* (not one long ago and one now) */
+                since = now | 1;
+            last = now;
+            if (!said && (r != -EINVAL || now - since > 300) && (said = 1))
                 gx_say("the desktop refused the window's picture (%s)", zwhy(r == -EINVAL ? "invalid argument" :
                        r == -EFAULT ? "bad address" : r == -E2BIG ? "too big" : "an error"));
             return;
         }
+        since = 0;
     }
 pic:
     if (g->pic) {                       /* its true-colour picture over that part (23.11) */

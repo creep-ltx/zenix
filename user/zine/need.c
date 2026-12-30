@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* /lib/zine/need (DESIGN D57, docs/d57-zine-guest.md 24): the window that asks for the library or font an AmigaOS program
- * did not find. The guest runtime starts it in its own place (need RC NAME PROGRAM [FILE...]) when a program that the
- * desktop started closed without a window. The file chosen goes through `zine add` (the prefix tool), then the program is
- * started again as before. Cancelled, or no desktop: it ends with RC, the program's own status. */
+ * did not find, or for the folder of an assign nobody made (NAME ends with ":", 26.3). The guest runtime starts it in its
+ * own place (need RC NAME PROGRAM [FILE...]) when a program that the desktop started closed without a window. What is
+ * chosen goes through `zine add` or `zine assign` (the prefix tool), then the program is started again as before. Cancelled, or no desktop: it ends with RC, the program's own status. */
 #include "../libz.h"
 #include "../../display/zt/zt.h"
 #include "../../display/ztools/zrun.h"
@@ -10,7 +10,8 @@
 static struct zt_win *win, *chooser;
 static struct zt_w *bar;
 static const char *name;                /* the file wanted, without a folder */
-static int quit, added;
+static char parent[256];                /* where the program's folder is: an assign's is most likely near */
+static int quit, added, folder;
 
 static const char *last_part(const char *p)
 {
@@ -36,11 +37,11 @@ static void chosen(const char *path)
     chooser = 0;
     if (!path)
         return;
-    if (!same(last_part(path), name)) {
+    if (!folder && !same(last_part(path), name)) {
         bad("That is %.60s, not %.60s", last_part(path), name);
         return;
     }
-    char out[300], *av[] = { "/lib/zine/prefix", "add", (char *)path, 0 };
+    char out[300], *av[] = { "/lib/zine/prefix", folder ? "assign" : "add", (char *)(folder ? name : path), (char *)(folder ? path : 0), 0 };
     u32 n = 0;
     int st = 0, r = zrun_readinto(av, out, sizeof out - 1, &n, &st);
     if (r < 0 || st) {
@@ -59,8 +60,8 @@ static void b_choose(struct zt_w *w)
     char t[96];
     if (chooser)
         return;
-    snprintf(t, sizeof t, "Choose %.64s", name);
-    chooser = zt_choose(t, h && *h ? h : "/", 0, 0, chosen);
+    snprintf(t, sizeof t, folder ? "The folder for %.64s" : "Choose %.64s", name);
+    chooser = zt_choose(t, folder && *parent ? parent : h && *h ? h : "/", 0, folder ? 2 : 0, chosen);
 }
 static void b_close(struct zt_w *w) { (void)w; quit = 1; }
 static void closed(struct zt_win *z) { (void)z; win = 0; quit = 1; }
@@ -71,14 +72,25 @@ int main(int argc, char **argv)
     if (argc < 4)
         zusage("usage: /lib/zine/need STATUS NAME PROGRAM [FILE...] (run by ZINE)\n");
     int rc = atoi(argv[1]);
-    name = last_part(argv[2]);
+    u32 nl = strlen(argv[2]);
+    folder = nl > 1 && argv[2][nl - 1] == ':';
+    name = folder ? argv[2] : last_part(argv[2]);
     if (zt_open("zine-need") < 0)
         return rc;
     char head[96], l1[200], l2[160];
     const char *prog = last_part(argv[3]);
-    snprintf(head, sizeof head, "%.40s needs %.40s", prog, name);
-    snprintf(l1, sizeof l1, "%.40s closed at once. The last file it asked for, %.40s, was not found.", prog, name);
-    if (same(name, "muimaster.library"))
+    snprintf(head, sizeof head, folder ? "%.40s needs the folder %.40s" : "%.40s needs %.40s", prog, name);
+    snprintf(l1, sizeof l1, folder ? "%.40s closed at once. It looked in %.40s, a name that no folder has yet." :
+             "%.40s closed at once. The last file it asked for, %.40s, was not found.", prog, name);
+    if (folder) {
+        snprintf(l2, sizeof l2, "Its readme may say what %.32s is (often its own folder). Choose it: ZINE remembers it.", name);
+        u32 n = (u32)(prog - argv[3]);
+        if (n > 1 && n < sizeof parent)
+            memcpy(parent, argv[3], n - 1), parent[n - 1] = 0;
+        char *up = strrchr(parent, '/');
+        if (up && up != parent)
+            *up = 0;
+    } else if (same(name, "muimaster.library"))
         snprintf(l2, sizeof l2, "OpenMUI has it: install the package openmui (zpkg -S openmui), then start %.40s again.", prog);
     else
         snprintf(l2, sizeof l2, "If you have it, choose it here: ZINE keeps a copy and starts %.40s again.", prog);
@@ -92,7 +104,7 @@ int main(int argc, char **argv)
         row->flags |= ZWF_FILL;
         zt_add(row, zt_space());
         zt_add(row, zt_button("Close", b_close));
-        struct zt_w *g = zt_add(row, zt_button("Choose the file...", b_choose));
+        struct zt_w *g = zt_add(row, zt_button(folder ? "Choose the folder..." : "Choose the file...", b_choose));
         if (g)
             g->flags |= ZWF_DEFAULT;
     }
@@ -113,7 +125,7 @@ int main(int argc, char **argv)
     for (int i = 3; i < argc && n < 63; i++)
         av[n++] = argv[i];
     av[n] = 0;
-    dprintf(2, "zine: %s: added, %s started again\n", name, prog);
+    dprintf(2, "zine: %s%s, %s started again\n", name, folder ? " kept" : ": added", prog);
     int pid = sys_spawn("/bin/zine", av, 0);
     if (pid < 0) {
         dprintf(2, "zine: /bin/zine: %s\n", zwhy("cannot be run"));

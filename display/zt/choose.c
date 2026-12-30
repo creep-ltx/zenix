@@ -2,7 +2,8 @@
 /* libzt's file chooser (DESIGN D70 8.2's "dialog ... file chooser", docs/d70-zenith.md 30.1): a kit window with the
  * folder's path, its entries (folders first, then files, by name), a name field and Cancel / Open (Save). A double
  * click (or Return) on a folder goes into it, on a file chooses it; a name typed and Return chooses it (a folder's
- * name goes into it, a path is taken as it is). One chooser at a time. */
+ * name goes into it, a path is taken as it is). save 2: a folder is chosen: only folders are listed, and the button
+ * takes the one marked, else the one shown. One chooser at a time. */
 #include "libz.h"
 #include "zt.h"
 
@@ -11,7 +12,7 @@ static struct zt_w *cpath, *clist, *cname, *cok;
 static void (*cdone)(const char *path);
 static char cdir[ZPATH_MAX], cfield[ZPATH_MAX], ctitle[48];
 static char **cnames;                   /* the entries: a folder's ends with '/' */
-static int cn, clast = -1;
+static int cn, clast = -1, cwhole;     /* cwhole: a folder is wanted (save 2) */
 static u32 clast_t;
 
 static int cmp(const void *a, const void *b)
@@ -60,6 +61,8 @@ static void folder(const char *d)
             if (nm[i][0] == '.' && strcmp(nm[i], ".."))
                 continue;               /* (hidden files: typed by name) */
             int dir = (st[i].mode & S_IFMT) == S_IFDIR;
+            if (cwhole && !dir)
+                continue;
             char *s = malloc(strlen(nm[i]) + 2);
             if (!s)
                 break;
@@ -113,7 +116,7 @@ static void go(const char *name)
         if (cname) { cname->len = cname->cur = 0; cname->top = 0; zt_draw(cname); }
         return;
     }
-    if (name[strlen(name) - 1] == '/')
+    if (cwhole || name[strlen(name) - 1] == '/')
         return;                         /* (a folder that is not there) */
     finish(p);
 }
@@ -137,10 +140,24 @@ static void chosen(struct zt_w *w)      /* a click on an entry (twice: open it) 
         go(cnames[i]);
     }
 }
-static void typed(struct zt_w *w) { (void)w; if (cfield[0]) go(cfield); }
+static void ok(struct zt_w *w);
+static void typed(struct zt_w *w) { if (cfield[0]) go(cfield); else if (cwhole) ok(w); }    /* (Return: the folder shown) */
 static void ok(struct zt_w *w)
 {
     (void)w;
+    if (cwhole && !cfield[0]) {
+        const char *n = clist && clist->value >= 0 && clist->value < cn ? cnames[clist->value] : "";
+        char p[ZPATH_MAX];
+        if (!strcmp(n, "../"))
+            n = "";
+        if ((u32)snprintf(p, sizeof p, "%s%s%s", cdir, *n && strcmp(cdir, "/") ? "/" : "", n) >= sizeof p)
+            return;
+        size_t l = strlen(p);
+        if (l > 1 && p[l - 1] == '/')
+            p[l - 1] = 0;
+        finish(p);
+        return;
+    }
     if (cfield[0])
         go(cfield);
     else if (clist && clist->value >= 0 && clist->value < cn)
@@ -155,6 +172,7 @@ struct zt_win *zt_choose(const char *title, const char *dir, const char *name, i
     if (cw)
         finish(0);
     cdone = done;
+    cwhole = save == 2;
     snprintf(ctitle, sizeof ctitle, "%s", title ? title : save ? "Save as" : "Open");
     snprintf(cfield, sizeof cfield, "%s", name ? name : "");
     folder(dir && dir[0] ? dir : "/");
@@ -178,7 +196,7 @@ struct zt_win *zt_choose(const char *title, const char *dir, const char *name, i
     bt->flags |= ZWF_FILL;
     zt_add(bt, zt_space());
     zt_add(bt, zt_button("Cancel", cancel));
-    cok = zt_add(bt, zt_button(save ? "Save" : "Open", ok));
+    cok = zt_add(bt, zt_button(cwhole ? "Choose" : save ? "Save" : "Open", ok));
     cok->flags |= ZWF_DEFAULT;
     cw = zt_window(ctitle, box, 0, 0);
     if (!cw) {

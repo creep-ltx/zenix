@@ -757,6 +757,11 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `Installed/NAME` in the prefix (`KIND PATH` lines, KIND `f` a file, `d` a folder, `l` a library in `SYS:Libs`, `k` a file that was there already and was kept, `m` a
   line of the Amiga menu file; `#` comments); zdesk's `~/.config/zdesk/amiga` in the `menu` file's format (`LABEL =
   COMMAND`), shown as the Zenix menu's "Amiga" sub-menu.
+- **Installer scripts and assigns (2026-12-30; docs/d57-zine-guest.md 26):** `zine install [-c] [-t] [-s SCRIPT] ARCHIVE [NAME]`, `zine assign
+  [NAME: FOLDER | NAME: none]`; the package `installerlg` with `/lib/zine/installer/Installer` (the second folder of `C:`); a line `s LABEL` in
+  `Installed/NAME`: an entry `;BEGIN LABEL` .. `;END` of the prefix's `SYS/S/User-Startup`; a folder in the prefix's `assigns` file may stand in
+  double quotes. The notes `Installed/.log-NAME` and the variables `ZINE_INSTALL` and `ZINE_DISPLAY` are between ZINE's own parts, not
+  frozen.
 - **D57 step (f) (branch d57-stepi, 2026-12-08; docs/d57-zine-guest.md 20.3):** `struct dpyscr`'s flag `DPYSF_POINTER`
   64: sprite 0 shows the desktop's pointer on that screen (its colours are the screen's 17-19 where the screen sets
   them, else the fixed part's); an older displayd refuses the bit with -EINVAL, as it refuses every unknown flag (a

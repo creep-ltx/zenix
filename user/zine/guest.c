@@ -1759,6 +1759,7 @@ int main(int argc, char **argv)
     memcpy(dir, path, dl);
     dir[dl] = 0;
     gx_progdir(dl ? dir : ".");
+    gx_user_startup();
     /* the main Process with its CLI (12.4, review B 6), or started as from the Workbench (14.5): the icon's stack,
      * at least 32 KB, at most 1 MB */
     u32 stack = 32768;
@@ -1874,6 +1875,7 @@ int main(int argc, char **argv)
     }
     if (wb && !c_GetMsg(wbport))        /* the startup code replies its message at its end (after Forbid) */
         gx_say("the program ended without replying its Workbench message");
+    gx_inst_rc((int)rc);
     int quiet = !gx_had_win && !had_scr;
     if (wb)                             /* (what d0 happened to hold: Workbench never looks at it) */
         rc = 0;
@@ -1883,8 +1885,12 @@ int main(int argc, char **argv)
             ask_file((int)(rc & 0xFF), argc - 1, argv + 1);
     } else if (!wb && gx_gone[0] && quiet && (rc & 0xFF) >= 10)     /* (AmigaDOS: 10 an error, 20 a failure) */
         gx_say("ended with an error; not found: %s (if you have it: zine add FILE)", gx_gone);
-    else if (wb && gx_vol_gone[0] && quiet)     /* (23.28) */
-        gx_say("closed without a window; not found: the volume or assign %s: (a line \"%s: FOLDER\" in ~/.zine/default/assigns "
-               "makes it)", gx_vol_gone, gx_vol_gone);
+    else if (wb && gx_vol_gone[0] && quiet) {   /* (23.28) */
+        gx_say("closed without a window; not found: the volume or assign %s: (zine assign %s: FOLDER makes it)", gx_vol_gone, gx_vol_gone);
+        if (!sys_isatty(2)) {           /* (26.3) */
+            strcat(strcpy(gx_gone, gx_vol_gone), ":");
+            ask_file((int)(rc & 0xFF), argc - 1, argv + 1);
+        }
+    }
     sys_exit((int)(rc & 0xFF));
 }
