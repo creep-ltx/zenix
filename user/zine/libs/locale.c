@@ -60,7 +60,7 @@ u32 c_OpenLocale(const char *name)
 void c_CloseLocale(u8 *l) { (void)l; }
 /* ---- catalogs (15.7): PROGDIR:Catalogs/LANGUAGE/NAME, then LOCALE:Catalogs/LANGUAGE/NAME, an IFF FORM CTLG whose
  * STRS chunk holds {id, length, the string padded to a long}; every length checked against the file. The language:
- * OC_Language, else the prefix's ENV:Language (a line), else none (English built in: no catalog, IoErr 0) ---- */
+ * OC_Language, else the prefix's ENV:Language (a line), else English (built in: no catalog, IoErr 0) ---- */
 s32 c_StrnCmp(u8 *l, const u8 *a, const u8 *b, s32 len, u32 type);
 #define CAT_SIZEOF 28                   /* struct Catalog: Node, pad, Language, CodeSet, Version, Revision */
 struct cat { u8 pub[CAT_SIZEOF]; u32 n; u32 *ids; const char **s; char lang[32]; };
@@ -69,10 +69,14 @@ struct cat { u8 pub[CAT_SIZEOF]; u32 n; u32 *ids; const char **s; char lang[32];
 static u8 *cat_file(const char *dir, const char *lang, const char *name, u32 *size)
 {
     char p[200];
-    u32 k = 0;
+    u32 k = 0, whole = 0;
+    for (const char *q = name; *q; q++) whole |= *q == ':';     /* a whole path (regedit) is taken as it is, as AddPart */
+    if (whole)
+        dir = lang = "";
     for (const char *q = dir; *q && k < 150; q++) p[k++] = *q;
     for (const char *q = lang; *q && k < 180; q++) p[k++] = *q;
-    p[k++] = '/';
+    if (!whole)
+        p[k++] = '/';
     for (const char *q = name; *q && k < 198; q++) p[k++] = *q;
     p[k] = 0;
     u32 fh = Open(p, MODE_OLDFILE);
@@ -121,6 +125,8 @@ u32 c_OpenCatalogA(u8 *l, const char *name, u32 *tags)
     for (u32 i = 0; lang[i]; i++)       /* a language is a folder's name: no path in it */
         if (lang[i] == '/' || lang[i] == ':')
             lang[0] = 0;
+    if (!lang[0])                       /* English: a file is looked for only where the program has no English of its own */
+        zl_copy(lang, "english", 8);
     SetIoErr(0);
     if (!name || !lang[0] || (built && !c_StrnCmp(0, (const u8 *)built, (const u8 *)lang, -1, 1)))
         return 0;                       /* the built-in strings serve */

@@ -117,6 +117,13 @@ static void check_catalog(void)         /* a catalog of two strings in svenska, 
     ok("catalog", c && seq(s1, "hej") && seq(s7, "v") && seq(s3, "three"), (u32)c, 0);
     C(Loc, -36, _r[A0] = (u32)c);
     C(Dos, -912, _r[D1] = (u32)"Language", _r[D2] = 0x100);   /* DeleteVar */
+    /* a whole path as the name (regedit), and no language built in: opened even as English; built in: none */
+    static u32 tg[] = { 0x80090001u, 0, 0x80090004u, (u32)"english", 0 }, tb[] = { 0x80090004u, (u32)"english", 0 };
+    c = (u8 *)C(Loc, -150, _r[A0] = 0, _r[A1] = (u32)"LOCALE:Catalogs/svenska/gasl.catalog", _r[A2] = (u32)tg);
+    s1 = (const char *)C(Loc, -72, _r[A0] = (u32)c, _r[D0] = 1, _r[A1] = (u32)"hello");
+    u32 b = C(Loc, -150, _r[A0] = 0, _r[A1] = (u32)"LOCALE:Catalogs/svenska/gasl.catalog", _r[A2] = (u32)tb);
+    ok("catalog path", c && seq(s1, "hej") && !b, (u32)c, b);
+    C(Loc, -36, _r[A0] = (u32)c);
 }
 static void check_locale(void)
 {

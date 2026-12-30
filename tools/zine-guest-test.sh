@@ -1265,7 +1265,7 @@ d_checks() {    # $1 the part
     check "$1: Lister from the Amiga menu: asl.library loaded on demand" $?
     [ "$(grep -ac 'zine: lister: window [0-9]* shown' "$L")" = 2 ]
     check "$1: Lister's ASL requester: a file typed (sys:///etc/motd), Lister opened its window on it" $?
-    for t in offsets doslist volume envsys catalog parsedate strconvert puticon colouricon drawcolour colourgone zip; do
+    for t in offsets doslist volume envsys catalog 'catalog path' parsedate strconvert puticon colouricon drawcolour colourgone zip; do
         has "^gasl: $t ok\$"; check "$1: gasl $t" $?
     done
     has '^gasl: file Zenix:tests/zine ghello$'; check "$1: the ASL file requester: a name typed, Return (fr_Drawer, fr_File)" $?
@@ -1731,7 +1731,7 @@ EOS
             done
             has '^ggfx: end$'; check "m: ggfx closed" $?
             has '^Lister: installed in Work:Lister' && has '^mi-rc=0-58'; check "m: zine install under protection" $?
-            for t in offsets doslist volume envsys catalog parsedate strconvert puticon colouricon drawcolour colourgone; do
+            for t in offsets doslist volume envsys catalog 'catalog path' parsedate strconvert puticon colouricon drawcolour colourgone; do
                 has "^gasl: $t ok\$"; check "m: gasl $t" $?
             done
             has '^mg-rc=0-59'; check "m: gasl's checks end (status 0)" $?

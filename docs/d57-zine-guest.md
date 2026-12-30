@@ -5212,4 +5212,8 @@ two moves a call. Checked by `gregs` with `tools/regs_check.py`, in `tools/zine-
 
 (Greed itself runs from a Shell only: started from the Workbench it reads a list that it makes only there, and ends.)
 
+**A catalog by its whole path** (regedit of the GoldED package: `progdir:catalogs/english/regedit.catalog`): a name with a device in it is
+taken as it is, as `AddPart` would join it, and `OC_BuiltInLanguage` 0 means that the program has no English of its own, so a file is read for
+English too. AmigaOS 3.2 goes on past the same call. Checked by `gasl` ("catalog path").
+
 ANSIEd's demo works on AmigaOS and not here: it calls dos 28 bytes under its base, a BCPL entry in the middle of a vector, to start a console handler of its own. It says "finddevice failed" in a requester.
