@@ -1067,7 +1067,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     }
     g->id = id;
     if (!gx_had_win)
-        gx_had_win = 1, gx_gone_tell();
+        gx_had_win = 1, gx_seen();
     if (pic && !g->scr && pic[2]) {     /* (refused by a display without true colour: the planes it is) */
         const u32 *b = (const u32 *)pic[2];
         int pi = dpy_image_argb((int)b[0], (int)b[1], b + 2);
@@ -2061,6 +2061,8 @@ static void event(const struct dpyev *raw)
     if (dbg)
         dprintf(2, "zine: event %d win %d code %x qual %x arg %d at %d,%d\n", e->type, e->win, e->code, e->qual, e->arg,
                 e->x, e->y);
+    if (e->type == EV_KEY || e->type == EV_BUTTON || e->type == EV_MENU || e->type == EV_CLOSE)
+        gx_used = 1;
     if (e->type == EV_BUTTON && (e->code & 0x7F) == 1)
         gx_button(e->code & 0x80);
     struct gw *g = 0;

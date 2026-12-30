@@ -4807,8 +4807,7 @@ it by hand: ZINE does not carry every library there is.
   there is replaced (this one was chosen), through a new file and a rename. Listed in `Installed/added`: `zine list` shows
   them, `zine uninstall added` takes them all out again. An archive is refused with a pointer to `zine install`.
 - **muimaster.library**: the window names the package `openmui` beside the choice.
-- **Not done:** a missing volume or assign (23.28's line), a program that opens a window first and then gives up, a library that is
-  there but too old, a "do not ask again".
+- **Not done:** a "do not ask again". (A missing assign: 26.3; a window first, a library too old: 28.)
 - **Checks:** `tools/zine-desk-test.sh` (the window, a wrong file refused, the right one kept, the program started again, the
   file listed and taken out), `tools/zine-guest-test.sh` part a (the line in a terminal, also after a fault: `gfall`) and part d (a font added, then
   opened by a program).
@@ -5156,3 +5155,6 @@ added there and seen by the program.
   reads its tool types from there alone (without them: "Cannot find Elements data file"). `zine -w PROGRAM` without files does the same for such an icon. Checked by part a (`gproj`).
 - **iffparse's hooks and A4** (Magazyn: "Not an ILBM"): a stream hook of its own that reads through its C library, called without setting its small data's register up. It works on AmigaOS since iffparse
   has the caller's A4 there when it calls; ours had its own. The library is built without A4 now. Checked by `gmui38`.
+- **The missing file asked for in two cases more** (24): a program that opened a window or a screen and gave up again at once (Impero, without its `Impero.font`): the file was missed after the first
+  one came, the program ended by itself within 3 seconds of that, and no key, button, menu or close came for it. And a library that is there but older than the program asks for (MP3-TagED wants
+  `popupmenu.library` 9, its archive has 8): the window names the version. Checked by `tools/zine-desk-test.sh`.

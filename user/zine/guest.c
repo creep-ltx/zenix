@@ -464,11 +464,14 @@ static int wb_not(const char *bn)
     return 0;
 }
 /* is a library of version v older than the program asks for? (said with ZINE_GDEBUG) */
+static u32 old_want;                     /* ... the version then */
 static int too_old(u32 v, const char *name, u32 ver)
 {
     s16 want = (s16)ver;                /* (AmigaOS compares the low words, signed: LogicSim asks with an address in d0) */
     if (want > (s16)v && getenv("ZINE_GDEBUG"))
         gx_say("%s %u was asked for, this one is %u", name, (u32)(u16)want, v);
+    if (want > (s16)v)
+        old_want = (u16)want;
     return want > (s16)v;
 }
 /* the Workbench's datatypes.library finds a file's type in a list that AmigaOS's startup makes with C:AddDataTypes from
@@ -689,6 +692,9 @@ static const char *base_name(const char *p)
  * from the first miss until a window or a screen comes (as gexec.c's detach.PID) */
 static u8 gone_file;
 static u8 had_scr;                      /* a screen was asked for (zscreen.library alone may be there for its layers) */
+static u8 seen;                         /* the first window or screen came */
+static u32 miss_at;                     /* when gx_gone was missed */
+u8 gx_used;                             /* gintui.c: a key, a button, a menu or a close came for the program */
 void gx_gone_tell(void)
 {
     char f[300];
@@ -702,20 +708,37 @@ void gx_gone_tell(void)
     if (fd >= 0)
         gone_file = 1, sys_write(fd, gx_gone, strlen(gx_gone)), sys_close(fd);
 }
-void gx_miss(const char *name)
+/* the first window or screen: what was missed before it the program did without; only what it misses from here on can be
+ * why it gives up again at once */
+void gx_seen(void)
 {
-    if (strcmp(base_name(name), base_name(gx_gone)))
-        memcpy(gone_before, gx_gone, sizeof gx_gone);
-    snprintf(gx_gone, sizeof gx_gone, "%s", name);
+    if (!seen)
+        seen = 1, gx_gone[0] = gone_before[0] = 0;
     gx_gone_tell();
 }
+/* the same library or file: without the version wanted ("NAME.library 9", one too old was there) */
+static int same_gone(const char *a, const char *b)
+{
+    for (; *a && *a == *b; a++, b++)
+        ;
+    return (!*a || *a == ' ') && (!*b || *b == ' ');
+}
+static void miss(const char *name, u32 ver)
+{
+    if (!same_gone(base_name(name), base_name(gx_gone)))
+        memcpy(gone_before, gx_gone, sizeof gx_gone);
+    snprintf(gx_gone, sizeof gx_gone, ver ? "%.56s %u" : "%s", name, ver);
+    miss_at = gx_now();
+    gx_gone_tell();
+}
+void gx_miss(const char *name) { miss(name, 0); }
 /* found after all, in another folder (MUI looks for a class in three): the one missed before it counts again (24) */
 static void gone_not(const char *name)
 {
     const char *b = base_name(name);
-    if (!strcmp(b, base_name(gone_before)))
+    if (same_gone(b, base_name(gone_before)))
         gone_before[0] = 0;
-    if (!strcmp(b, base_name(gx_gone)))
+    if (same_gone(b, base_name(gx_gone)))
         memcpy(gx_gone, gone_before, sizeof gx_gone), gone_before[0] = 0, gx_gone_tell();
 }
 static u32 open_lib(const char *name, u32 ver);
@@ -728,6 +751,7 @@ u32 g_OpenLibrary(const char *name, u32 ver)
 }
 static u32 open_lib(const char *name, u32 ver)
 {
+    old_want = 0;
     for (int i = 0; i < G.nlib; i++)
         if (i != G_TIMER && name_is(name, libname[i])) {   /* (timer.device: OpenDevice's) */
             if (too_old(P16(G.lib[i], ZO_Library_lib_Version), libname[i], ver)) {
@@ -756,8 +780,12 @@ static u32 open_lib(const char *name, u32 ver)
         u32 lib = lib_file(name, 0, ver);
         if (lib && G.lib[G.nlib - 1] == (u8 *)lib)
             trace_lib(G.nlib - 1);
+        if (lib && too_old(P16(lib, ZO_Library_lib_Version), name, ver)) {
+            miss(name, old_want);
+            return 0;
+        }
         if (lib)
-            return too_old(P16(lib, ZO_Library_lib_Version), name, ver) ? 0 : gx_libcall(lib - 6, lib, ver, 0, 0, 0);
+            return gx_libcall(lib - 6, lib, ver, 0, 0, 0);
     }
     if (probe < 0)
         probe = getenv("ZINE_GPROBE") != 0;
@@ -775,7 +803,7 @@ static u32 open_lib(const char *name, u32 ver)
             return (u32)base;
         }
     }
-    gx_miss(name);
+    miss(name, old_want);
     static const char *const later[] = { "asl.library", "diskfont.library", "locale.library",
                                          "reqtools.library" };
     for (u32 i = 0; i < sizeof later / sizeof later[0]; i++)
@@ -869,7 +897,7 @@ u8 *gx_wb(void);
 static int zs_dpy(int t, u32 a0, u32 a1, u32 a2, u32 a3)
 {
     if (!had_scr && (t == DPY_SCREEN || t == DPY_WIN_NEW))
-        had_scr = 1, gx_gone_tell();
+        had_scr = 1, gx_seen();
     return dpy_call(t, a0, a1, a2, a3);
 }
 static void zs_free(u32 p, u32 n) { zx_FreeMem(p, n); }
@@ -1904,11 +1932,11 @@ int main(int argc, char **argv)
     if (wb && !c_GetMsg(wbport))        /* the startup code replies its message at its end (after Forbid) */
         gx_say("the program ended without replying its Workbench message");
     gx_inst_rc((int)rc);
-    int quiet = !gx_had_win && !had_scr;
+    int quiet = !gx_had_win && !had_scr, brief = !quiet && !gx_used && gx_now() - miss_at < 300;
     if (wb)                             /* (what d0 happened to hold: Workbench never looks at it) */
         rc = 0;
-    if (wb && gx_gone[0] && quiet) {    /* closed at once, nothing seen: why, most likely (23.26) */
-        gx_say("closed without a window; not found: %s (if you have it: zine add FILE)", gx_gone);
+    if (wb && gx_gone[0] && (quiet || brief)) { /* closed at once, nothing seen or done: why, most likely (23.26) */
+        gx_say("closed %s; not found: %s (if you have it: zine add FILE)", quiet ? "without a window" : "its window at once", gx_gone);
         if (!sys_isatty(2))             /* started from the desktop: ask for it (24) */
             ask_file((int)(rc & 0xFF), argc - 1, argv + 1);
     } else if (!wb && gx_gone[0] && quiet && (rc & 0xFF) >= 10)     /* (AmigaDOS: 10 an error, 20 a failure) */

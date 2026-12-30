@@ -62,6 +62,10 @@ ls /.zine/default/SYS/Libs/nosuch.library >> /root/zx/need.txt 2>&1
 /bin/zine -w /tests/zine/gneed /tests/zine/gold13 < /dev/null > /root/zx/need-as.txt 2>&1
 echo status $? >> /root/zx/need-as.txt
 /bin/zine assign >> /root/zx/need-as.txt
+cd /tests/zine
+for f in "gold13" "gold13 gold13"; do
+    /bin/zine -w /tests/zine/gneed gold13 $f < /dev/null 2>&1
+done > /root/zx/need-old.txt
 echo done > /root/zx/need-done
 EOF
 # ztgallery's script: the launcher listed, the question cancelled and answered, the guest, Ctrl+T on it, the refusal
@@ -160,6 +164,13 @@ dump /root/zx/need4.raw
 type /etc\n
 key 0x44
 waitwin 60 !ZINE
+waitwin 60 ZINE
+dump /root/zx/need5.raw
+key 0x45
+waitwin 30 !ZINE
+waitwin 60 ZINE
+dump /root/zx/need6.raw
+key 0x45
 waitfile 60 /root/zx/need-done 1
 key 0x40 0x66
 sleep 100
@@ -197,7 +208,7 @@ ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD=
 ZOOMOUT=0 SHOT_LIMIT=1600 timeout -k 20 1700 python3 tools/shot.py "$OUT/zd.fs-uae" "$OUT/zd-script.txt" "$OUT/zd" \
     >"$OUT/shot.log" 2>&1
 L=$OUT/zd-serial.txt; tr -d '\r' < "$OUT/zd.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
-for f in settings amiga-list amiga-ask amiga-back title1 title2 spr1 spr2 spr3 need1 need2 need3 need4; do
+for f in settings amiga-list amiga-ask amiga-back title1 title2 spr1 spr2 spr3 need1 need2 need3 need4 need5 need6; do
     debugfs -R "dump /root/zx/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/$f.raw" ] && python3 tools/ztmodel.py png "$OUT/$f.raw" 800 600 4 "$OUT/$f.png" >/dev/null 2>&1
 done
@@ -205,6 +216,7 @@ debugfs -R "dump /.zine/default/programs $OUT/programs" "$B/zenix.hdf" >/dev/nul
 debugfs -R "dump /root/zx/title.txt $OUT/title.txt" "$B/zenix.hdf" >/dev/null 2>&1
 debugfs -R "dump /root/zx/need.txt $OUT/need.txt" "$B/zenix.hdf" >/dev/null 2>&1
 debugfs -R "dump /root/zx/need-as.txt $OUT/need-as.txt" "$B/zenix.hdf" >/dev/null 2>&1
+debugfs -R "dump /root/zx/need-old.txt $OUT/need-old.txt" "$B/zenix.hdf" >/dev/null 2>&1
 debugfs -R "dump /root/zx/spr.txt $OUT/spr.txt" "$B/zenix.hdf" >/dev/null 2>&1
 debugfs -R "dump /root/zx/nocon.txt $OUT/nocon.txt" "$B/zenix.hdf" >/dev/null 2>&1
 grep -a 'zenith-amiga: \|^zine: \|display: ' "$L" | sed 's/^/  /' | head -60
@@ -300,6 +312,10 @@ added: uninstalled (1 files removed)
 ls: /.zine/default/SYS/Libs/nosuch.library: not found" ]; then
     ok "a missing library asked for in a window, a wrong file refused, the right one kept, the program started again"
 else no "the missing file's window: $(cat "$OUT/need-t.txt" | head -8)"; fi
+if [ "$(tr -d '\r' < "$OUT/need-old.txt")" = "zine: gneed: closed without a window; not found: iffparse.library 99 (if you have it: zine add FILE)
+zine: gneed: closed its window at once; not found: nosuch.library (if you have it: zine add FILE)" ]; then
+    ok "asked too when the library there is too old, and when the program opened a window and gave up"
+else no "too old, a window first: $(cat "$OUT/need-old.txt" | head -4)"; fi
 if [ "$(tr -d '\r' < "$OUT/need-as.txt")" = "zine: gneed: closed without a window; not found: the volume or assign NoAssign: (zine assign NoAssign: FOLDER makes it)
 zine: NoAssign: kept, gneed started again
 status 0

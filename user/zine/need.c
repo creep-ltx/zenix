@@ -75,13 +75,22 @@ int main(int argc, char **argv)
     u32 nl = strlen(argv[2]);
     folder = nl > 1 && argv[2][nl - 1] == ':';
     name = folder ? argv[2] : last_part(argv[2]);
+    char *ver = strrchr(name, ' ');     /* "NAME.library 9": one too old was there */
+    if (ver && ver[1] >= '0' && ver[1] <= '9' && ver - name > 8 && !memcmp(ver - 8, ".library", 8))
+        *ver++ = 0;
+    else
+        ver = 0;
     if (zt_open("zine-need") < 0)
         return rc;
-    char head[96], l1[200], l2[160];
+    char head[120], l1[200], l2[160];
     const char *prog = last_part(argv[3]);
     snprintf(head, sizeof head, folder ? "%.40s needs the folder %.40s" : "%.40s needs %.40s", prog, name);
     snprintf(l1, sizeof l1, folder ? "%.40s closed at once. It looked in %.40s, a name that no folder has yet." :
              "%.40s closed at once. The last file it asked for, %.40s, was not found.", prog, name);
+    if (ver) {
+        snprintf(head, sizeof head, "%.40s needs %.40s, version %.8s", prog, name, ver);
+        snprintf(l1, sizeof l1, "%.40s closed at once. It asked for version %.8s of %.40s; the one there is older.", prog, ver, name);
+    }
     if (folder) {
         snprintf(l2, sizeof l2, "Its readme may say what %.32s is (often its own folder). Choose it: ZINE remembers it.", name);
         u32 n = (u32)(prog - argv[3]);
