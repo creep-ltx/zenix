@@ -716,7 +716,7 @@ needs its x bit) and reads its header; two kinds start another program instead o
   `fpu`; refused on a real 68040/060 until its FPSP part is loaded, D105 step 2). **Lazy ownership**: `fpu_owner` is the
   process whose registers the FPU holds; the switch to an FPU user that is not the owner saves the owner's (FSAVE, and
   the registers when the frame is not null) and restores its own; a switch to a non-FPU process changes nothing, except
-  with memory protection on a 6888x or 68040 (`fpu_eager`: the owner saved and the FPU reset, so a process that never
+  with memory protection on a 6888x, a 68040 or Emu68's FPU (`fpu_eager`: the owner saved and the FPU reset, so a process that never
   called `FPU_ON` sees nothing of it). On a full 68060 the PCR's DFP bit is set while a non-FPU process runs: its FPU
   instruction is a fault ("an FPU instruction without fpu(FPU_ON)"). At an exit the owner's registers are dropped and
   `fpu_owner` cleared before the area is freed; before a ZINE take-over the owner is saved, after it the FPU is reset.

@@ -1306,7 +1306,7 @@ void schedule(void)
             stack_fail(n, STK_USER);
         /* D105 5.2 (docs/d105-fpu.md): lazy FPU ownership. An FPU user's registers go in when it is not the one whose
          * registers the FPU holds (the owner's saved first); a non-FPU process changes nothing, except with protection
-         * on a 6888x or 68040 (decision 1: the owner saved, the FPU reset). Then the 68060's DFP: set for a non-FPU
+         * without the 68060's DFP (decision 1: the owner saved, the FPU reset). Then the 68060's DFP: set for a non-FPU
          * process (its FPU instruction traps), clear for an FPU user, written only when it changes. */
         if (__builtin_expect(n->fpu != 0, 0)) {
             if (fpu_owner != n)
@@ -1680,7 +1680,7 @@ long cpu_pcr(void);                     /* start.S: the 68060's PCR, -1 without 
  * with interrupts masked (the switch reads it). ---- */
 struct proc *fpu_owner;                 /* whose registers the FPU holds (0: no one's: reset, or saved) */
 u8 fpu_kind;                            /* FK_*, set by fpu_init */
-u8 fpu_eager;                           /* decision 1: protection on with a 6888x or 68040 */
+u8 fpu_eager;                           /* decision 1: protection on, no 68060's DFP */
 u8 fpu_sp;                              /* step 2: the FPSP part of a real 68040/060 loaded */
 static u16 fpu_bytes;                   /* an area's size: GFPU_BYTES' registers (112) and this FPU's largest frame */
 static u8 fpu_idle_len;
@@ -1729,7 +1729,7 @@ KINIT void fpu_init(const struct bootinfo *bi)
     if (fpu_kind == FK_060)
         fpu_dfp(1);                     /* (the idle process: no FPU user) */
     irq_restore(s);
-    fpu_eager = mmu_on && fpu_kind <= FK_040;
+    fpu_eager = mmu_on && fpu_kind != FK_060;       /* (the 68060's DFP keeps the others out) */
     kprintf("fpu: %s FPU%s\n", name[fpu_kind], fpu_eager ? ", saved at every switch away (protection on)" : "");
 }
 

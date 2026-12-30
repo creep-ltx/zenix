@@ -297,6 +297,10 @@ kernel's, written for this (not ZINE's):
   *proposed* estimate). Lazy stays on the machines without protection (where it adds no gap) and on the 060 (DFP).
   **Recommended**, because D60 promises full protection where it is on; the switch's code is the same functions with
   one more test.
+- **Emu68** (2026-12-30): its MMU came after this was written, and `fpu_eager` left it out: with protection on a stray
+  changed the owner's registers (*seen* on the real PiStorm A1200, `fputorture stray-protected`). Now every FPU but the
+  68060's is saved at the switch when protection is on. `tools/fpu-test.sh 040` checks the same kernel path in FS-UAE (its
+  68040 runs FSIN itself, which the kernel takes as Emu68's kind).
 
 ### 5.8 The kernel never uses the FPU
 

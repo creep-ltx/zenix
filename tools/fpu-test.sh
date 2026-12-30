@@ -4,7 +4,8 @@
 # on a 68020 with a 68881 and no MMU (lazy saving: fsuae/fpu/a1200-020-881.fs-uae) and on a 68030 with a 68882 and its
 # MMU (protection on: the owner saved at every switch away, decision 1: fsuae/matrix/a1200-030.fs-uae); the kernel's
 # boot line naming the FPU; the divide-by-zero fault's line; no panic. A machine without an FPU: fputorture says so.
-#   tools/fpu-test.sh [881|030|none]...     (default: 881 030 none)
+# 040: FS-UAE's 68040, which runs FSIN itself: the kernel takes it as Emu68's FPU, and saves with protection on too.
+#   tools/fpu-test.sh [881|030|040|none]... (default: 881 030 040 none)
 cd "$(dirname "$0")/.." || exit 1
 BD=${ZENIX_BUILD:-build}
 make -s BUILD=$BD all >/dev/null 2>&1 || { echo "build failed"; exit 1; }
@@ -22,7 +23,7 @@ chk() {     # NAME LOG CHECK
                  *) echo "FAIL $1: fputorture $3: ${l:-no result}"; pass=0 ;; esac
 }
 rx() { if grep -aqE -- "$3" "$2"; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi; }
-for m in ${@:-881 030 none}; do
+for m in ${@:-881 030 040 none}; do
     case $m in
     881) run 881 fsuae/fpu/a1200-020-881.fs-uae keep exit exc sig stray; L=$OUT/881.log
          rx "68881: the kernel finds it" "$L" "^fpu: 68881 FPU$"
@@ -31,6 +32,10 @@ for m in ${@:-881 030 none}; do
          rx "68030 + 68882 with protection: the kernel finds it and saves at every switch away" "$L" \
             "^fpu: 68882 FPU, saved at every switch away \(protection on\)$"
          for t in info keep exit exc sig stray; do chk "68882, protected" "$L" $t; done ;;
+    040) run 040 fsuae/matrix/a1200-040.fs-uae keep exit exc sig stray-protected; L=$OUT/040.log
+         rx "68040 of Emu68's kind with protection: saved at every switch away" "$L" \
+            "^fpu: Emu68's FPU, saved at every switch away \(protection on\)$"
+         for t in info keep exit exc sig stray; do chk "Emu68's kind, protected" "$L" $t; done ;;
     none) run none fsuae/a1200-020-fast.fs-uae keep; L=$OUT/none.log
          rx "no FPU: fputorture says so" "$L" "^fputorture info: INFO: no usable FPU"
          grep -aq "^fpu: " "$L" && { echo "FAIL no FPU: the kernel named one"; pass=0; } ;;

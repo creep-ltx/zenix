@@ -178,7 +178,7 @@ SPLIT[card-test]="card|panic|mmu|scale|zenith|login"      # D65: an emulated Pic
 SPLIT[con7-test]="pal|chip|lace|shot|desk"              # D133: one machine each; the picture through the cage rig
 SPLIT[kern-test]="split split040 stale040|exit heal altstack hangup|oom oom040|storm guest4"   # the audit of 2026-12-24's kernel fixes (D129, K-01..K-14, DRV-02)
 SPLIT[mmu-test]="020 030 lc040|040 060 lc060|030+d41 040+strict 060+d41 060+strict"   # D41 section 19: every FS-UAE CPU model, protection on or the reason off (D60 stage 3: every server confined; stage 5: MMU=STRICT, MMU=D41)
-SPLIT[fpu-test]="881|030|none"                      # D105: a 68020 + 68881 (lazy), a 68030 + 68882 with protection, no FPU
+SPLIT[fpu-test]="881|030|040|none"                    # D105: a 68020 + 68881 (lazy), a 68030 + 68882 and an Emu68-like 68040 with protection, no FPU
 SPLIT[bench-test]="stock|881|030"                   # D136: a machine each
 SPLIT[mmubench-test]="030|040|060"                  # D60 9.4: the cost of protection, one job per CPU
 SPLIT[zine-guest-test]="a|b|c|d|e|g|h|m|f|k|s|j|p|q|x|n|i"   # D57: the stock A1200 (step (a), step (b), step (c): the Aminet programs, step (d): zine install, the Amiga menu, ASL, step (e): BOOPSI and MUI programs with OpenMUI, g: the openmui package, bigger MUI programs, iconify, h: OpenMUI's programs, ToDo, MUIMine, what MUI 3.8 opens), the 68040 with protection, the 68060 with its FPU, s: custom screens (step (f)), j: their double buffering, pointer, requesters, fonts, widths (21)
