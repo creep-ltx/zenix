@@ -1,0 +1,49 @@
+PutMsg         -0--
+WaitPort       -kkd
+GetMsg         -k--
+GetMsg none    0k-k
+ReplyMsg       -0--
+FindTask       -kkk
+FindTask name  0---
+FindPort       0--k
+AllocSignal    --k-
+Signal         -0-k
+Wait           kkk-
+SetSignal      -k--
+FreeSignal     k-k-
+SetTaskPri     -kkk
+AllocMem       -0-d
+FreeMem        k--k
+AllocVec       -0d-
+FreeVec        ----
+AvailMem       -kk-
+TypeOfMem      -k-k
+CopyMem        -0--
+AddHead        -kdk
+AddTail        -k-k
+Insert         -kdk
+FindName       ---k
+FindName none  0--k
+Remove         kk--
+RemHead        -kk-
+RemTail        -kk-
+RemHead none   0kk-
+Enqueue        --kk
+OldOpenLibrary --dk
+CloseLibrary   00-k
+OpenLibrary    --dk
+InitBitMap     k-kk
+InitRastPort   ----
+SetAPen        ---k
+SetBPen        ---k
+SetDrMd        ---k
+Move           kkkk
+Draw           ---k
+Text           00--
+TextLength     --k-
+RectFill       ---k
+WritePixel     0--k
+ReadPixel      ----
+SetRast        k-k-
+BltClear       0k-k
+WaitTOF        -0--

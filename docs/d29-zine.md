@@ -2724,7 +2724,9 @@ dos.library's `SetProgramDir` changes what `GetProgramDir` answers. A program st
 that this mode lacks (`AddGList`, `SizeWindow`) is most often one for the Workbench: `zine` then names `zine -w` in a second line
 (BSnake, AlphaQuad, Columnar and Blokop all run so; checked with `gcalls gadget`).
 
-**Size:** zine.blob 159,464 bytes (158,300 before), tlayers.library 40,252 (34,504 before). *Seen* in FS-UAE: Gravity Attack
+**The registers AmigaOS keeps** over a call are kept here too (D57 29.5; `gregs`).
+
+**Size:** zine.blob 159,696 bytes (158,300 before), tlayers.library 40,284 (34,504 before). *Seen* in FS-UAE: Gravity Attack
 shows its title and its menu. *Verified* in FS-UAE: `tools/zine-emu-test.sh` runs `gcalls draw` ("two screens", "a low
 screen", "window calls", "program dir") and `ggels sum`: the test program's 906 lines about GELs, compared by their sum with what AmigaOS 3.2.1 gave
 (`tools/tests/zine/ggels.txt`). Never on the A1200.

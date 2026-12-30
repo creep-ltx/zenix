@@ -47,6 +47,16 @@
     CFB     \name, \fn, \n, \r
     rts
 .endm
+/* the same with registers kept that the rules let a function change and AmigaOS does not (measured on 3.1 and 3.2.1, d57 29.5):
+ * programs count on them. keep: a register or a movem list */
+.macro CFK name, keep, fn, n, r:vararg
+    .globl  \name
+\name:
+    movem.l \keep,-(%sp)
+    CFB     \name\()_k, \fn, \n, \r
+    movem.l (%sp)+,\keep
+    rts
+.endm
 /* the same with d1 as d0: most of dos.library's old calls answer in both (measured on 3.1 and 3.2.1), and MeetBall reads
  * with the handle Open left in d1 */
 .macro CFDD name, fn, n, r:vararg

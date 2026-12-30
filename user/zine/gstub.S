@@ -362,38 +362,44 @@ gs_SetSR:
     CF  gs_Allocate, c_Allocate, 2, %a0, %d0
     CF  gs_Deallocate, c_Deallocate, 3, %a0, %a1, %d0
     CF  gs_AllocMem, zx_AllocMem, 2, %d0, %d1
-    CF  gs_FreeMem, zx_FreeMem, 2, %a1, %d0
-    CF  gs_AvailMem, g_AvailMem, 1, %d1
-    CF  gs_Insert, c_Insert, 3, %a0, %a1, %a2
-    CF  gs_AddHead, c_AddHead, 2, %a0, %a1
+    CFK gs_FreeMem, %d0/%a1, zx_FreeMem, 2, %a1, %d0
+    CFK gs_AvailMem, %a0, g_AvailMem, 1, %d1
+    CFK gs_Insert, %a0, c_Insert, 3, %a0, %a1, %a2
+    CFK gs_AddHead, %a0, c_AddHead, 2, %a0, %a1
     CF  gs_AddTail, c_AddTail, 2, %a0, %a1
     CF  gs_Remove, c_Remove, 1, %a1
-    CF  gs_RemHead, c_RemHead, 1, %a0
-    CF  gs_RemTail, c_RemTail, 1, %a0
-    CF  gs_Enqueue, c_Enqueue, 2, %a0, %a1
-    CF  gs_FindName, c_FindName, 2, %a0, %a1
+    CFK gs_RemHead, %a0, c_RemHead, 1, %a0
+    CFK gs_RemTail, %a0, c_RemTail, 1, %a0
+    CFK gs_Enqueue, %a0-%a1, c_Enqueue, 2, %a0, %a1
+    CFK gs_FindName, %a1, c_FindName, 2, %a0, %a1
     CF  gs_AddTask, g_AddTask, 3, %a1, %a2, %a3
     CF  gs_RemTask, g_RemTask, 1, %a1
-    CF  gs_FindTask, c_FindTask, 1, %a1
-    CF  gs_SetTaskPri, g_SetTaskPri, 2, %a1, %d0
-    CF  gs_SetSignal, c_SetSignal, 2, %d0, %d1
+    CFK gs_FindTask, %a0, c_FindTask, 1, %a1
+    CFK gs_SetTaskPri, %a0-%a1, g_SetTaskPri, 2, %a1, %d0
+    CFK gs_SetSignal, %d1, c_SetSignal, 2, %d0, %d1
     CF  gs_SetExcept, c_SetExcept, 2, %d0, %d1
-    CF  gs_Wait, c_Wait, 1, %d0
-    CF  gs_Signal, c_Signal, 2, %a1, %d0
-    CF  gs_AllocSignal, c_AllocSignal, 1, %d0
-    CF  gs_FreeSignal, c_FreeSignal, 1, %d0
+    CFK gs_Wait, %d1/%a0, c_Wait, 1, %d0
+    CFK gs_Signal, %a1, c_Signal, 2, %a1, %d0
+    CFK gs_AllocSignal, %a0, c_AllocSignal, 1, %d0
+    CFK gs_FreeSignal, %d0/%a0, c_FreeSignal, 1, %d0
     CF  gs_AddPort, g_AddPort, 1, %a1
     CF  gs_RemPort, g_RemPort, 1, %a1
     CF  gs_PutMsg, c_PutMsg, 2, %a0, %a1
-    CF  gs_GetMsg, c_GetMsg, 1, %a0
+    CFK gs_GetMsg, %d1/%a1, c_GetMsg, 1, %a0
     CF  gs_ReplyMsg, c_ReplyMsg, 1, %a1
-    CF  gs_WaitPort, c_WaitPort, 1, %a0
+    .globl  gs_WaitPort            /* a0 and d1 kept, the message in a1 too: "WaitPort, GetMsg" with a0 set once is common (d57 29.5) */
+gs_WaitPort:
+    movem.l %d1/%a0,-(%sp)
+    CFB     gs_WaitPort_k, c_WaitPort, 1, %a0
+    move.l  %d0,%a1
+    movem.l (%sp)+,%d1/%a0
+    rts
     CF  gs_FindPort, g_FindPort, 1, %a1
-    CF  gs_OldOpenLibrary, g_OldOpenLibrary, 1, %a1
+    CFK gs_OldOpenLibrary, %a1, g_OldOpenLibrary, 1, %a1
     CF  gs_CloseLibrary, g_CloseLibrary, 1, %a1
-    CF  gs_OpenLibrary, g_OpenLibrary, 2, %a1, %d0
+    CFK gs_OpenLibrary, %a1, g_OpenLibrary, 2, %a1, %d0
     CF  gs_RawDoFmt, c_RawDoFmt, 4, %a0, %a1, %a2, %a3
-    CF  gs_TypeOfMem, c_TypeOfMem, 1, %a1
+    CFK gs_TypeOfMem, %d1/%a1, c_TypeOfMem, 1, %a1
     CF  gs_InitSemaphore, g_InitSemaphore, 1, %a0
 /* ObtainSemaphore (and its shared form), ReleaseSemaphore: every register as it was (exec's autodocs promise it, and
  * HippoPlayer keeps a list's index in d0 across them, 22) */
@@ -457,7 +463,7 @@ gs_ReleaseSemaphore:
     CF  gs_AddPart, g_AddPart, 3, %d1, %d2, %d3
     CF  gs_Exit, gx_exit, 1, %d1
     /* graphics */
-    CF  gs_TextLength, c_TextLength, 3, %a1, %a0, %d0
+    CFK gs_TextLength, %a0, c_TextLength, 3, %a1, %a0, %d0
     CF  gs_Text, g_Text, 3, %a1, %a0, %d0
     CF  gs_SetFont, c_SetFont, 2, %a1, %a0
     CF  gs_OpenFont, g_OpenFont, 1, %a0
@@ -466,14 +472,14 @@ gs_ReleaseSemaphore:
     CF  gs_CloseFont, c_CloseFont, 1, %a1
     CF  gs_AskFont, c_AskFont, 2, %a1, %a0
     CF  gs_InitRastPort, g_InitRastPort, 1, %a1
-    CF  gs_InitBitMap, g_InitBitMap, 4, %a0, %d0, %d1, %d2
-    CF  gs_SetRast, g_SetRast, 2, %a1, %d0
-    CF  gs_Move, c_Move, 3, %a1, %d0, %d1
-    CF  gs_Draw, g_Draw, 3, %a1, %d0, %d1
+    CFK gs_InitBitMap, %d0/%a0-%a1, g_InitBitMap, 4, %a0, %d0, %d1, %d2
+    CFK gs_SetRast, %d0/%a0, g_SetRast, 2, %a1, %d0
+    CFK gs_Move, %a0, c_Move, 3, %a1, %d0, %d1
+    CFK gs_Draw, %a1, g_Draw, 3, %a1, %d0, %d1
     CF  gs_PolyDraw, g_PolyDraw, 3, %a1, %d0, %a0
-    CF  gs_RectFill, g_RectFill, 5, %a1, %d0, %d1, %d2, %d3
+    CFK gs_RectFill, %a1, g_RectFill, 5, %a1, %d0, %d1, %d2, %d3
     CF  gs_ReadPixel, c_ReadPixel, 3, %a1, %d0, %d1
-    CF  gs_WritePixel, g_WritePixel, 3, %a1, %d0, %d1
+    CFK gs_WritePixel, %a1, g_WritePixel, 3, %a1, %d0, %d1
     CF  gs_SetAPen, c_SetAPen, 2, %a1, %d0
     CF  gs_SetBPen, c_SetBPen, 2, %a1, %d0
     CF  gs_SetDrMd, c_SetDrMd, 2, %a1, %d0
@@ -511,7 +517,7 @@ gs_ReleaseSemaphore:
     CF  gs_FreeRaster, g_FreeRaster, 3, %a0, %d0, %d1
     CF  gs_SetOutlinePen, g_SetOutlinePen, 2, %a0, %d0
     CF  gs_GetOutlinePen, g_GetOutlinePen, 1, %a0
-    CF  gs_BltClear, g_BltClear, 3, %a1, %d0, %d1
+    CFK gs_BltClear, %d1/%a1, g_BltClear, 3, %a1, %d0, %d1
     CF  gs_BltBitMap, g_BltBitMap, 11, %a0, %d0, %d1, %a1, %d2, %d3, %d4, %d5, %d6, %d7, %a2
     CF  gs_BltBitMapRastPort, g_BltBitMapRastPort, 9, %a0, %d0, %d1, %a1, %d2, %d3, %d4, %d5, %d6
     CF  gs_ClipBlit, g_ClipBlit, 9, %a0, %d0, %d1, %a1, %d2, %d3, %d4, %d5, %d6

@@ -636,30 +636,30 @@ zb_putch:
     CF  zs_RemIntServer, c_RemIntServer, 2, %d0, %a1
     CF  zs_AllocMem, zx_AllocMem, 2, %d0, %d1
     CF  zs_AllocAbs, c_AllocAbs, 2, %d0, %a1
-    CF  zs_FreeMem, zx_FreeMem, 2, %a1, %d0
-    CF  zs_AvailMem, c_AvailMem, 1, %d1
+    CFK zs_FreeMem, %d0/%a1, zx_FreeMem, 2, %a1, %d0
+    CFK zs_AvailMem, %a0, c_AvailMem, 1, %d1
     CF  zs_AllocEntry, c_AllocEntry, 1, %a0
     CF  zs_FreeEntry, c_FreeEntry, 1, %a0
-    CF  zs_Insert, c_Insert, 3, %a0, %a1, %a2
-    CF  zs_AddHead, c_AddHead, 2, %a0, %a1
+    CFK zs_Insert, %a0, c_Insert, 3, %a0, %a1, %a2
+    CFK zs_AddHead, %a0, c_AddHead, 2, %a0, %a1
     CF  zs_AddTail, c_AddTail, 2, %a0, %a1
     CF  zs_Remove, c_Remove, 1, %a1
-    CF  zs_RemHead, c_RemHead, 1, %a0
-    CF  zs_RemTail, c_RemTail, 1, %a0
-    CF  zs_Enqueue, c_Enqueue, 2, %a0, %a1
-    CF  zs_FindName, c_FindName, 2, %a0, %a1
-    CF  zs_FindTask, c_FindTask, 1, %a1
+    CFK zs_RemHead, %a0, c_RemHead, 1, %a0
+    CFK zs_RemTail, %a0, c_RemTail, 1, %a0
+    CFK zs_Enqueue, %a0-%a1, c_Enqueue, 2, %a0, %a1
+    CFK zs_FindName, %a1, c_FindName, 2, %a0, %a1
+    CFK zs_FindTask, %a0, c_FindTask, 1, %a1
     CFS zs_SetTaskPri, c_SetTaskPri, 2, %a1, %d0
-    CF  zs_SetSignal, c_SetSignal, 2, %d0, %d1
+    CFK zs_SetSignal, %d1, c_SetSignal, 2, %d0, %d1
     CF  zs_SetExcept, c_SetExcept, 2, %d0, %d1
-    CF  zs_Wait, c_Wait, 1, %d0
+    CFK zs_Wait, %d1/%a0, c_Wait, 1, %d0
     CFS zs_Signal, c_Signal, 2, %a1, %d0
     CFS zs_AddTask, c_AddTask, 3, %a1, %a2, %a3
     CF  zs_RemTask, c_RemTask, 1, %a1
-    CF  zs_AllocSignal, c_AllocSignal, 1, %d0
-    CF  zs_FreeSignal, c_FreeSignal, 1, %d0
-    CF  zs_OldOpenLibrary, c_OldOpenLibrary, 1, %a1
-    CF  zs_OpenLibrary, c_OpenLibrary, 2, %a1, %d0
+    CFK zs_AllocSignal, %a0, c_AllocSignal, 1, %d0
+    CFK zs_FreeSignal, %d0/%a0, c_FreeSignal, 1, %d0
+    CFK zs_OldOpenLibrary, %a1, c_OldOpenLibrary, 1, %a1
+    CFK zs_OpenLibrary, %a1, c_OpenLibrary, 2, %a1, %d0
     CF  zs_TaggedOpenLibrary, c_TaggedOpenLibrary, 1, %d0
     CF  zs_CloseLibrary, c_CloseLibrary, 1, %a1
     CF  zs_OpenResource, c_OpenResource, 1, %a1
@@ -667,7 +667,7 @@ zb_putch:
     CF  zs_CloseDevice, c_CloseDevice, 1, %a1
     CF  zs_SetFunction, c_SetFunction, 3, %a1, %a0, %d0
     CF  zs_RawDoFmt, c_RawDoFmt, 4, %a0, %a1, %a2, %a3
-    CF  zs_TypeOfMem, c_TypeOfMem, 1, %a1
+    CFK zs_TypeOfMem, %d1/%a1, c_TypeOfMem, 1, %a1
     CF  zs_CopyMem, c_CopyMem, 3, %a0, %a1, %d0
     CF  zs_AllocVec, c_AllocVec, 2, %d0, %d1
     CF  zs_FreeVec, c_FreeVec, 1, %a1
@@ -694,7 +694,7 @@ zb_putch:
     CF  zs_VBeamPos, c_VBeamPos, 0
     CF  zs_SetRGB4, c_SetRGB4, 5, %a0, %d0, %d1, %d2, %d3
     CF  zs_LoadRGB4, c_LoadRGB4, 3, %a0, %a1, %d0
-    CF  zs_InitBitMap, c_InitBitMap, 4, %a0, %d0, %d1, %d2
+    CFK zs_InitBitMap, %d0/%a0-%a1, c_InitBitMap, 4, %a0, %d0, %d1, %d2
     CF  zs_AllocRaster, c_AllocRaster, 2, %d0, %d1
     CF  zs_FreeRaster, c_FreeRaster, 3, %a0, %d0, %d1
     CF  zs_FreeBitMap, c_FreeBitMap, 1, %a0
@@ -749,7 +749,13 @@ zs_LoadSeg:
     CF  zs_GetSysTime, c_GetSysTime, 1, %a0
     CFS zs_PutMsg, c_PutMsg, 2, %a0, %a1
     CFS zs_ReplyMsg, c_ReplyMsg, 1, %a1
-    CF  zs_WaitPort, c_WaitPort, 1, %a0
+    .globl  zs_WaitPort            /* a0 and d1 kept, the message in a1 too: "WaitPort, GetMsg" with a0 set once is common (d57 29.5) */
+zs_WaitPort:
+    movem.l %d1/%a0,-(%sp)
+    CFB     zs_WaitPort_k, c_WaitPort, 1, %a0
+    move.l  %d0,%a1
+    movem.l (%sp)+,%d1/%a0
+    rts
     CF  zs_CreateMsgPort, c_CreateMsgPort, 0
     CF  zs_DeleteMsgPort, c_DeleteMsgPort, 1, %a0
     CF  zs_OpenWindowTagList, c_OpenWindowTagList, 2, %a0, %a1
@@ -920,14 +926,14 @@ zs_ReleaseSemaphore:
     CF  zs_CloseFont, c_CloseFont, 1, %a1
     CF  zs_SetFont, c_SetFont, 2, %a1, %a0
     CF  zs_AskFont, c_AskFont, 2, %a1, %a0
-    CF  zs_TextLength, c_TextLength, 3, %a1, %a0, %d0
+    CFK zs_TextLength, %a0, c_TextLength, 3, %a1, %a0, %d0
     CF  zs_Text, c_Text, 3, %a1, %a0, %d0
-    CF  zs_Move, c_Move, 3, %a1, %d0, %d1
+    CFK zs_Move, %a0, c_Move, 3, %a1, %d0, %d1
     CF  zs_SetAPen, c_SetAPen, 2, %a1, %d0
     CF  zs_SetBPen, c_SetBPen, 2, %a1, %d0
     CF  zs_SetDrMd, c_SetDrMd, 2, %a1, %d0
-    CF  zs_RectFill, c_RectFill, 5, %a1, %d0, %d1, %d2, %d3
-    CF  zs_SetRast, c_SetRast, 2, %a1, %d0
+    CFK zs_RectFill, %a1, c_RectFill, 5, %a1, %d0, %d1, %d2, %d3
+    CFK zs_SetRast, %d0/%a0, c_SetRast, 2, %a1, %d0
     CF  zs_SetChipRev, c_SetChipRev, 1, %d0
     CF  zs_GetBitMapAttr, c_GetBitMapAttr, 2, %a0, %d1
     CF  zs_BestModeIDA, c_BestModeIDA, 1, %a0
@@ -947,7 +953,7 @@ zs_ReleaseSemaphore:
     CF  zs_FindDisplayInfo, c_FindDisplayInfo, 1, %d0
     CF  zs_NextDisplayInfo, c_NextDisplayInfo, 1, %d0
     CF  zs_GetDisplayInfoData, c_GetDisplayInfoData, 5, %a0, %a1, %d0, %d1, %d2
-    CF  zs_BltClear, c_BltClear, 3, %a1, %d0, %d1
+    CFK zs_BltClear, %d1/%a1, c_BltClear, 3, %a1, %d0, %d1
     CF  zs_GetSprite, c_GetSprite, 2, %a0, %d0
     CF  zs_FreeSprite, c_FreeSprite, 1, %d0
     .globl  zs_DoPkt                /* dos DoPkt (16.19): its seven registers d1-d7 as an array */
@@ -964,7 +970,7 @@ zs_DoPkt:
     CF  zs_AllocSpriteDataA, c_AllocSpriteDataA, 2, %a2, %a1
     CF  zs_ChangeExtSpriteA, c_ChangeExtSpriteA, 4, %a0, %a1, %a2, %a3
     CF  zs_FreeSpriteData, c_FreeSpriteData, 1, %a2
-    CF  zs_Draw, c_Draw, 3, %a1, %d0, %d1
+    CFK zs_Draw, %a1, c_Draw, 3, %a1, %d0, %d1
     CF  zs_PolyDraw, c_PolyDraw, 3, %a1, %d0, %a0
     CF  zs_VideoControl, c_VideoControl, 2, %a0, %a1
     CF  zs_ScrollVPort, c_ScrollVPort, 1, %a0
@@ -982,7 +988,7 @@ zs_DoPkt:
     CF  zs_Fault, c_Fault, 4, %d1, %d2, %d3, %d4
     CF  zs_PrintFault, c_PrintFault, 2, %d1, %d2
     CF  zs_WaitBOVP, c_WaitBOVP, 1, %a0
-    CF  zs_WritePixel, c_WritePixel, 3, %a1, %d0, %d1
+    CFK zs_WritePixel, %a1, c_WritePixel, 3, %a1, %d0, %d1
     CF  zs_ReadPixel, c_ReadPixel, 3, %a1, %d0, %d1
     CF  zs_QueryOverscan, c_QueryOverscan, 3, %a0, %a1, %d0
     CF  zs_WBenchTo, c_WBenchTo, 0

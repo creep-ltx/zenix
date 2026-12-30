@@ -1,0 +1,96 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* gregs (DESIGN D57 29.5): what 49 calls of exec's and graphics' do with d0, d1, a0 and a1, which a function may change and
+ * programs still count on. A line a call: k kept, 0 zero, d the same as the answer in d0, - changed. gregs.txt is AmigaOS
+ * 3.2.1's output (3.1's differs in one letter); tools/regs_check.py says where a k of it is lost */
+typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef int s32; typedef short s16;
+u32 lcall(void *base, s32 lvo, u32 *r); void rcall(void *base, s32 lvo, u32 *r);
+enum { D0, D1, D2, D3, D4, D5, D6, D7, A0, A1, A2, A3, A4, A5 };
+static u8 *Sys, *Dos, *Gfx, *Int;
+void *memset(void *d, int c, unsigned long n) { u8 *p = d; while (n--) *p++ = (u8)c; return d; }
+void *memcpy(void *d, const void *s, unsigned long n) { u8 *p = d; const u8 *q = s; while (n--) *p++ = *q++; return d; }
+#define C(base, lvo, ...) ({ u32 _r[14] = { 0 }; __VA_ARGS__; lcall(base, lvo, _r); })
+static void pr(const char *f, u32 a, u32 b, u32 c, u32 d) { u32 v[4] = { a, b, c, d }; C(Dos, -954, _r[D1] = (u32)f, _r[D2] = (u32)v); }
+#define X 0xFFFFFFFFu
+#define M0 0x11110000u
+/* X: a marker there. Prints for d0 d1 a0 a1: k kept, 0 zero, d the same as d0's answer, - changed */
+static u32 go(const char *n, u8 *base, s32 lvo, u32 d0, u32 d1, u32 a0, u32 a1, u32 d2, u32 d3, u32 a2)
+{
+    u32 r[7] = { d0 == X ? M0 : d0, d1 == X ? M0 + 2 : d1, a0 == X ? M0 + 4 : a0, a1 == X ? M0 + 6 : a1, d2, d3, a2 }, o[4];
+    static char s[5];
+    for (int i = 0; i < 4; i++) o[i] = r[i];
+    rcall(base, lvo, r);
+    for (int i = 0; i < 4; i++) s[i] = r[i] == o[i] ? 'k' : !r[i] ? '0' : i && r[i] == r[0] ? 'd' : '-';
+    pr("%-14s %s\n", (u32)n, (u32)s, 0, 0);
+    return r[0];
+}
+int gmain(void)
+{
+    Sys = *(u8 **)4;
+    Dos = (void *)C(Sys, -552, _r[A1] = (u32)"dos.library"); Gfx = (void *)C(Sys, -552, _r[A1] = (u32)"graphics.library");
+    Int = (void *)C(Sys, -552, _r[A1] = (u32)"intuition.library");
+    u8 *mp = (u8 *)C(Sys, -666), *rp = (u8 *)C(Sys, -666);
+    static u8 msg[40] __attribute__((aligned(4))), n1[20] __attribute__((aligned(4))), n2[20] __attribute__((aligned(4))), n3[20] __attribute__((aligned(4)));
+    static u32 li[4];
+    *(u32 *)(msg + 14) = (u32)rp; *(u16 *)(msg + 18) = 40;
+    go("PutMsg", Sys, -366, X, X, (u32)mp, (u32)msg, 0, 0, 0);
+    go("WaitPort", Sys, -384, X, X, (u32)mp, X, 0, 0, 0);
+    go("GetMsg", Sys, -372, X, X, (u32)mp, X, 0, 0, 0);
+    go("GetMsg none", Sys, -372, X, X, (u32)mp, X, 0, 0, 0);
+    go("ReplyMsg", Sys, -378, X, X, X, (u32)msg, 0, 0, 0);
+    C(Sys, -372, _r[A0] = (u32)rp);
+    u32 me = go("FindTask", Sys, -294, X, X, X, 0, 0, 0, 0);
+    go("FindTask name", Sys, -294, X, X, X, (u32)"gregs nobody", 0, 0, 0);
+    go("FindPort", Sys, -390, X, X, X, (u32)"gregs nobody", 0, 0, 0);
+    u32 b = go("AllocSignal", Sys, -330, X, X, X, X, 0, 0, 0);
+    go("Signal", Sys, -324, 1u << (b & 31), X, X, me, 0, 0, 0);
+    go("Wait", Sys, -318, 1u << (b & 31), X, X, X, 0, 0, 0);
+    go("SetSignal", Sys, -306, 0, 0, X, X, 0, 0, 0);
+    go("FreeSignal", Sys, -336, b, X, X, X, 0, 0, 0);
+    go("SetTaskPri", Sys, -300, 0, X, X, me, 0, 0, 0);
+    u32 m = go("AllocMem", Sys, -198, 64, 0x10001, X, X, 0, 0, 0);
+    go("FreeMem", Sys, -210, 64, X, X, m, 0, 0, 0);
+    m = go("AllocVec", Sys, -684, 64, 0x10001, X, X, 0, 0, 0);
+    go("FreeVec", Sys, -690, X, X, X, m, 0, 0, 0);
+    go("AvailMem", Sys, -216, X, 0, X, X, 0, 0, 0);
+    go("TypeOfMem", Sys, -534, X, X, X, (u32)msg, 0, 0, 0);
+    go("CopyMem", Sys, -624, 20, X, (u32)n1, (u32)n2, 0, 0, 0);
+    li[0] = (u32)&li[1], li[1] = 0, li[2] = (u32)&li[0];
+    *(char **)(n1 + 10) = "a", *(char **)(n2 + 10) = "b", *(char **)(n3 + 10) = "c";
+    go("AddHead", Sys, -240, X, X, (u32)li, (u32)n1, 0, 0, 0);
+    go("AddTail", Sys, -246, X, X, (u32)li, (u32)n2, 0, 0, 0);
+    go("Insert", Sys, -234, X, X, (u32)li, (u32)n3, 0, 0, (u32)n1);
+    go("FindName", Sys, -276, X, X, (u32)li, (u32)"b", 0, 0, 0);
+    go("FindName none", Sys, -276, X, X, (u32)li, (u32)"z", 0, 0, 0);
+    go("Remove", Sys, -252, X, X, X, (u32)n3, 0, 0, 0);
+    go("RemHead", Sys, -258, X, X, (u32)li, X, 0, 0, 0);
+    go("RemTail", Sys, -264, X, X, (u32)li, X, 0, 0, 0);
+    go("RemHead none", Sys, -258, X, X, (u32)li, X, 0, 0, 0);
+    go("Enqueue", Sys, -270, X, X, (u32)li, (u32)n1, 0, 0, 0);
+    u32 l = go("OldOpenLibrary", Sys, -408, X, X, X, (u32)"dos.library", 0, 0, 0);
+    go("CloseLibrary", Sys, -414, X, X, X, l, 0, 0, 0);
+    l = go("OpenLibrary", Sys, -552, 0, X, X, (u32)"dos.library", 0, 0, 0);
+    C(Sys, -414, _r[A1] = l);
+    static u8 rpt[100] __attribute__((aligned(4))), bm[40] __attribute__((aligned(4))); u32 pl = C(Sys, -198, _r[D0] = 40 * 40, _r[D1] = 0x10002);
+    go("InitBitMap", Gfx, -390, 1, 320, (u32)bm, X, 40, 0, 0);
+    *(u32 *)(bm + 8) = pl;
+    go("InitRastPort", Gfx, -198, X, X, X, (u32)rpt, 0, 0, 0);
+    *(u32 *)(rpt + 4) = (u32)bm;
+    go("SetAPen", Gfx, -342, 1, X, X, (u32)rpt, 0, 0, 0);
+    go("SetBPen", Gfx, -348, 0, X, X, (u32)rpt, 0, 0, 0);
+    go("SetDrMd", Gfx, -354, 1, X, X, (u32)rpt, 0, 0, 0);
+    go("Move", Gfx, -240, 10, 10, X, (u32)rpt, 0, 0, 0);
+    go("Draw", Gfx, -246, 40, 20, X, (u32)rpt, 0, 0, 0);
+    go("Text", Gfx, -60, 3, X, (u32)"abc", (u32)rpt, 0, 0, 0);
+    go("TextLength", Gfx, -54, 3, X, (u32)"abc", (u32)rpt, 0, 0, 0);
+    go("RectFill", Gfx, -306, 2, 2, X, (u32)rpt, 30, 30, 0);
+    go("WritePixel", Gfx, -324, 5, 5, X, (u32)rpt, 0, 0, 0);
+    go("ReadPixel", Gfx, -318, 5, 5, X, (u32)rpt, 0, 0, 0);
+    go("SetRast", Gfx, -234, 0, X, X, (u32)rpt, 0, 0, 0);
+    go("BltClear", Gfx, -300, 1600, 0, X, pl, 0, 0, 0);
+    go("WaitTOF", Gfx, -270, X, X, X, X, 0, 0, 0);
+    C(Gfx, -228);
+    C(Sys, -210, _r[A1] = pl, _r[D0] = 40 * 40);
+    C(Sys, -672, _r[A0] = (u32)mp), C(Sys, -672, _r[A0] = (u32)rp);
+    pr("gregs: end\n", 0, 0, 0, 0);
+    return 0;
+}

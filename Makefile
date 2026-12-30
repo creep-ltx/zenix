@@ -2376,7 +2376,7 @@ $(BUILD)/zlibs/icon.library: user/zine/libs/icon.c display/zfiles/amicon.c displ
 	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/icon-s.o $(BUILD)/zlibs/icon-c.o $(BUILD)/zlibs/icon-a.o $(BUILD)/zlibs/icon-t.o $(BUILD)/zlibs/icon-lc.o -o $(BUILD)/zlibs/icon.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/icon.o $@
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(GUESTLIBS:%=$(BUILD)/zlibs/%.library)
-GUESTTESTS := gcgx gsock ghello gwin gblit ggels gpoke gpeek gfpu gmiss glof gneed gfall gdet ggad ggfx gcalls gasl gboopsi gfakemui gmui38 gcon gcdev gscreen gdbuf gsmore gplay gaud gexe gopen gold13
+GUESTTESTS := gregs gcgx gsock ghello gwin gblit ggels gpoke gpeek gfpu gmiss glof gneed gfall gdet ggad ggfx gcalls gasl gboopsi gfakemui gmui38 gcon gcdev gscreen gdbuf gsmore gplay gaud gexe gopen gold13
 $(BUILD)/zinetests/gold13: tools/tests/zine/ztlib.S
 # ggad (13.8) in C: its sections joined into one (ggad.ld), then the same hunk writer
 $(BUILD)/zinetests/ggad: tools/tests/zine/ggad.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
@@ -2394,6 +2394,15 @@ $(BUILD)/zinetests/ggfx: tools/tests/zine/ggfx.c tools/tests/zine/ggadc.S tools/
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/ggfx-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/ggfx-s.o $(BUILD)/zinetests/ggfx-c.o -o $(BUILD)/zinetests/ggfx.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/ggfx.o $@
+# gregs (29.5) in C, built as ggfx is, its call that gives all four registers back in gregsc.S
+$(BUILD)/zinetests/gregs: tools/tests/zine/gregs.c tools/tests/zine/gregsc.S tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
+	@mkdir -p $(BUILD)/zinetests
+	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/gregs.c -o $(BUILD)/zinetests/gregs-c.o $(DEPTO) $(BUILD)/zinetests/gregs-c.o.dep
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/gregs-c.o
+	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/gregs-s.o
+	$(CC) $(ASFLAGS) tools/tests/zine/gregsc.S -o $(BUILD)/zinetests/gregs-r.o
+	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gregs-s.o $(BUILD)/zinetests/gregs-c.o $(BUILD)/zinetests/gregs-r.o -o $(BUILD)/zinetests/gregs.o
+	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/gregs.o $@
 # gcalls (22.7) in C, built as ggfx is
 $(BUILD)/zinetests/gcalls: tools/tests/zine/gcalls.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests

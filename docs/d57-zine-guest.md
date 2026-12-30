@@ -5204,4 +5204,12 @@ Three programs of one batch ended here and start on AmigaOS 3.2.
 - **`OwnBlitter` starts the look for a takeover** (23.19), as `Disable` does. Turbo Hockey (Blitz Basic) calls no other function before it puts its own handlers
   in the vectors and waits for them: it stood still with no window and no word, now `zine` says it needs the whole machine. Checked by `gcalls take blitter`.
 
+### 29.5 The registers AmigaOS keeps (2026-12-30)
+A library call may change D0, D1, A0 and A1, but AmigaOS keeps some of them, and programs live on it: Greed and Turbo Hockey call `WaitPort` and `GetMsg` with
+A0 set once. `gregs` calls 49 functions of exec's and graphics' and prints what became of the four; its output on AmigaOS 3.1 and 3.2.1 is the same but for one
+letter (`tools/tests/zine/gregs.txt`). What AmigaOS keeps, ZINE now keeps in both modes (`CFK`, zcf.i), 27 calls in all; `WaitPort` also leaves the message in A1. A saved register costs
+two moves a call. Checked by `gregs` with `tools/regs_check.py`, in `tools/zine-guest-test.sh` and `tools/zine-emu-test.sh`.
+
+(Greed itself runs from a Shell only: started from the Workbench it reads a list that it makes only there, and ends.)
+
 ANSIEd's demo works on AmigaOS and not here: it calls dos 28 bytes under its base, a BCPL entry in the middle of a vector, to start a console handler of its own. It says "finddevice failed" in a requester.

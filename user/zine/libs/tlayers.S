@@ -66,6 +66,10 @@ tl_true:
     CF  tg_\lvo, \fn, \n, \r1, \r2, \r3, \r4, \r5, \r6, \r7, \r8, \r9, \r10, \r11
     TGE \lvo, tg_\lvo
 .endm
+.macro TGK lvo, keep, fn, n, r:vararg     /* with registers kept (CFK) */
+    CFK tg_\lvo, \keep, \fn, \n, \r
+    TGE \lvo, tg_\lvo
+.endm
     .section .rodata.tltable,"a"
     .balign 4
     .globl  tl_table
@@ -94,16 +98,16 @@ tl_table:
     TG  174, c_InitGMasks, 1, %a0
     TG  180, g_DrawEllipse, 5, %a1, %d0, %d1, %d2, %d3
     TG  186, g_AreaEllipse, 5, %a1, %d0, %d1, %d2, %d3
-    TG  234, g_SetRast, 2, %a1, %d0
-    TG  246, g_Draw, 3, %a1, %d0, %d1
+    TGK 234, %d0/%a0, g_SetRast, 2, %a1, %d0
+    TGK 246, %a1, g_Draw, 3, %a1, %d0, %d1
     TG  252, g_AreaMove, 3, %a1, %d0, %d1
     TG  258, g_AreaDraw, 3, %a1, %d0, %d1
     TG  264, g_AreaEnd, 1, %a1
     TG  282, g_InitArea, 3, %a0, %a1, %d0
-    TG  306, g_RectFill, 5, %a1, %d0, %d1, %d2, %d3
+    TGK 306, %a1, g_RectFill, 5, %a1, %d0, %d1, %d2, %d3
     TG  312, g_BltPattern, 7, %a1, %a0, %d0, %d1, %d2, %d3, %d4
     TG  318, c_ReadPixel, 3, %a1, %d0, %d1
-    TG  324, g_WritePixel, 3, %a1, %d0, %d1
+    TGK 324, %a1, g_WritePixel, 3, %a1, %d0, %d1
     TG  330, g_Flood, 4, %a1, %d2, %d0, %d1
     TG  336, g_PolyDraw, 3, %a1, %d0, %a0
     TG  396, g_ScrollRaster, 7, %a1, %d0, %d1, %d2, %d3, %d4, %d5

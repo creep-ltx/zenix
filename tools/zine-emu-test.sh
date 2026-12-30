@@ -16,7 +16,9 @@ OUT=${ZENIX_OUT:-/tmp/zenix-zine}; mkdir -p $OUT
 # the stray write's place: a byte of upd_release, kernel code that no session's way back runs (D60 7.3)
 NM=${TOOLPREFIX:-$( command -v m68k-elf-nm >/dev/null && echo m68k-elf- || echo "$HOME/opt/m68k-elf/bin/m68k-elf-")}nm
 off=$($NM $BD/kernel.elf | awk '$3 == "upd_release" { print $1 }')
-withpoke() { { cat "$1" tools/tests/zine-poke-test.txt | sed "s/@OFF@/${off:-0}/"; printf 'stop\n'; } > "$2"; }   # (stop: not idle until the time limit)
+# (the kernel's place is read at the start: later the sessions' lines have pushed the boot's out of the log)
+withpoke() { { sed -n 1,2p "$1"; echo "send KBASE=\$(dmesg | grep '^kernel:' | head -1 | cut -d' ' -f5); echo kbase-\$KBASE\\r"; echo 'wait kbase-0x 20'
+        sed 1,2d "$1"; sed "s/@OFF@/${off:-0}/" tools/tests/zine-poke-test.txt; printf 'stop\n'; } > "$2"; }   # (stop: not idle until the time limit)
 withpoke tools/tests/zine-null-test.txt "$OUT/zine-null.txt"
 ZENIX_BUILD=$BD tools/run-test.sh fsuae/a1200-020-fast.fs-uae 640 "$OUT/zine-null.txt" > $OUT/serial.log 2>&1
 L=$OUT/serial.log
@@ -25,7 +27,7 @@ ok() { echo "PASS $1"; }
 no() { echo "FAIL $1"; pass=0; }
 log=$(tr -d '\r' < $L)
 n=$(echo "$log" | grep -ac '^zine: back after [0-9]* s (0)')
-[ "$n" = 64 ] && ok "every session came back (the kernel's 'back' line 64 times)" || no "the kernel's 'back' line $n times, not 64 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zwb, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, the UTF-8 name, znext, zlibs, zwrite, zcase, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zdetach, zsound, gcalls draw, ggels, gcalls gadget)"
+[ "$n" = 65 ] && ok "every session came back (the kernel's 'back' line 65 times)" || no "the kernel's 'back' line $n times, not 65 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zwb, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, the UTF-8 name, znext, zlibs, zwrite, zcase, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zdetach, zsound, gcalls draw, ggels, gcalls gadget, gregs)"
 echo "$log" | grep -aq '^count=20 ok=20' && ok "the console's shell ran zine twenty times and went on" || no "the console's loop: $(echo "$log" | grep -a '^count=')"
 # the best of three readings each: the process before may still be taken apart (some 9 KB)
 best() { echo "${3:-$log}" | grep -a "^$1 RAM free" | sed -n "$2p" | tr -dc '0-9\n' | sort -n | tail -1; }
@@ -171,6 +173,8 @@ echo "$log" | grep -aq '^ggels-rc=0' && echo "$log" | grep -aiq "^ggels-sum: $wa
     no "the whole machine: ggels, not $want: $(echo "$log" | grep -a '^ggels-\|^ZINE: ggels' | tail -2)"
 echo "$log" | grep -aq '^ZINE: gcalls looks like a program for a window: in Zenith, "zine -w" runs it in one' && ok "a program stopped at a gadget call is told of zine -w" ||
     no "zine -w not named: $(echo "$log" | grep -a '^ZINE: gcalls\|^gadget-rc' | tail -3)"
+echo "$log" | grep -aq '^gregs-rc=0' && lost=$(python3 tools/regs_check.py $L 2>&1) && ok "the whole machine: exec's and graphics' calls keep the registers AmigaOS keeps (gregs, 49 calls)" ||
+    no "gregs: $lost"
 echo "$log" | grep -aq '^zine-null-done' || no "the script did not reach its end"
 # audit 2026-12-24 ZINE-01: the same stray write without memory protection: the kernel's own sum finds it
 echo "$log" | grep -aq "^zine: Zenix's memory was changed while the Amiga program had the machine" &&
