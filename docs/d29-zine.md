@@ -2740,6 +2740,19 @@ made whether or not the folder it lies in exists, as `Open` asks for none; a fol
 one made in it. *Seen* in FS-UAE: Loto 2.4 opens (it stopped at `CreateDir("ram:T")` before). *Verified* in FS-UAE:
 `gcalls create dir`, the same checks in the whole machine and in a window. zine.blob 160,680 bytes (159,696 before).
 
+### 16.34 GetPrefs in the whole machine (2026-12-31)
+
+intuition.library's `GetPrefs` and `GetDefPrefs` answer Workbench 3.1's default Preferences, as many bytes as are asked
+for: the window mode's code, moved to `butil.c`, which both modes build. *Verified* in FS-UAE: `gcalls preferences` in
+the whole machine and in a window. zine.blob 160,960 bytes (160,680 before).
+
+### 16.35 RemIntServer finds the server itself (2026-12-31)
+
+AmigaOS takes the server's node off its list whatever number the call gives. Telekommando leaves D0 as it was; ZINE took
+that for no interrupt and did nothing, the game added the same server again, and the chain then pointed at itself: the
+machine hung in the interrupt. The node is now looked for in the chains, in both modes, and left alone when it is on
+none. *Seen* in FS-UAE: its title picture. *Verified*: `gcalls interrupt server off`, in the whole machine and in a window.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

@@ -70,15 +70,22 @@ void c_AddIntServer(u32 n, struct zint *is)
     }
 }
 
+/* taken off whichever chain it is on: AmigaOS unlinks the node before it looks at the number, and Telekommando leaves the
+ * number unset (16.35); a node on no chain is left alone */
 void c_RemIntServer(u32 n, struct zint *is)
 {
-    if (n < 16 && chains[n].tailpred) {
-        u16 s = INTENAR & 0x4000;
-        INTENA = 0x4000;
-        c_Remove(&is->node);
-        if (s)
-            INTENA = 0xC000;
-    }
+    (void)n;
+    u16 s = INTENAR & 0x4000;
+    INTENA = 0x4000;
+    for (u32 c = 0; c < 16; c++)
+        for (struct znode *k = chains[c].tailpred ? chains[c].head : 0; k && k->succ; k = k->succ)
+            if (k == &is->node) {
+                c_Remove(k);
+                goto out;
+            }
+out:
+    if (s)
+        INTENA = 0xC000;
 }
 
 /* ---- the rest of exec ---- */
@@ -3609,7 +3616,7 @@ F(Insert); F(AddHead); F(AddTail); F(Remove); F(RemHead); F(RemTail); F(Enqueue)
 F(SetTaskPri); F(SetExcept); F(SetSignal); F(Wait); F(Signal); F(AllocSignal); F(FreeSignal); F(OldOpenLibrary); F(OpenLibrary);
 F(CloseLibrary); F(TaggedOpenLibrary); F(StackSwap); F(OpenResource); F(OpenDevice); F(CloseDevice); F(SetFunction); F(RawDoFmt); F(TypeOfMem); F(CopyMem);
 F(CacheControl); F(AllocVec); F(FreeVec); F(CreatePool); F(DeletePool); F(AllocPooled); F(FreePooled);
-F(InitRastPort); F(InitBitMap); F(AllocRaster); F(FreeRaster); F(AllocBitMap); F(FreeBitMap);
+F(InitRastPort); F(InitBitMap); F(GetPrefs); F(AllocRaster); F(FreeRaster); F(AllocBitMap); F(FreeBitMap);
 F(Cause); F(AllocMisc); F(FreeMisc); F(AllocPotBits); F(FreePotBits); F(WritePotgo); F(AddICRVector); F(RemICRVector); F(AbleICR); F(SetICR); F(goon);
 F(Open); F(Close); F(Seek); F(LoadSeg); F(UnLoadSeg);
 F(DoIO); F(SendIO); F(CheckIO); F(WaitIO); F(AbortIO);
@@ -3703,7 +3710,7 @@ static void (*const dos_fn[])(void) = { zs_Read, zs_Write, zs_Input, zs_Output, 
     zs_GetProgramDir, zs_SetProgramDir, zs_CreateDir };
 static const u16 int_lvo[] = { 792, 78, 210, 612, 198, 66, 252, 246, 606, 204, 72, 150, 270, 60, 300,
     510, 516, 426, 768, 774, 780,
-    474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294, 282, 348, 330, 264, 702, 54 };
+    474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294, 282, 348, 330, 264, 702, 54, 126, 132 };
 static void (*const int_fn[])(void) = { zs_MoveScreen, /* (ScreenPosition: as MoveScreen, no answer) */ zs_CloseWorkBench, zs_OpenWorkBench, zs_OpenScreenTagList, zs_OpenScreen,
     zs_CloseScreen, zs_ScreenToFront, zs_ScreenToBack, zs_OpenWindowTagList, zs_OpenWindow, zs_CloseWindow,
     zs_ModifyIDCMP, zs_SetPointer, zs_SetPointer, zs_ViewPortAddress,
@@ -3712,7 +3719,7 @@ static void (*const int_fn[])(void) = { zs_MoveScreen, /* (ScreenPosition: as Mo
     zs_QueryOverscan, zs_WBenchTo, zs_WBenchTo, zs_ActivateWindow, zs_DisplayAlert, zs_AllocRemember,
     zs_FreeRemember, zs_DrawBorder, zs_EasyRequestArgs, zs_RethinkDisplay, zs_RethinkDisplay, zs_MakeScreen,
     zs_MoveScreen, zs_ViewAddress, zs_ShowTitle, zs_AutoRequest, zs_IntuiTextLength,
-    zs_SetMenuStrip, zs_SetMenuStrip, zs_ClearMenuStrip };
+    zs_SetMenuStrip, zs_SetMenuStrip, zs_ClearMenuStrip, zs_GetPrefs, zs_GetPrefs };
 _Static_assert(sizeof exec_lvo / 2 == sizeof exec_fn / sizeof exec_fn[0], "exec table");
 _Static_assert(sizeof gfx_lvo / 2 == sizeof gfx_fn / sizeof gfx_fn[0], "graphics table");
 _Static_assert(sizeof dos_lvo / 2 == sizeof dos_fn / sizeof dos_fn[0], "dos table");

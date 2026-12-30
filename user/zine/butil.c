@@ -186,3 +186,31 @@ void (*const zu_ut_fn[])(void) = { zs_FindTagItem, zs_GetTagData, zs_PackBoolTag
     zs_ToUpper, zs_ToLower, zs_SMult64, zs_UMult64, zs_GetUniqueID, zs_rts, zs_rts, zs_rts, zs_rts };
 _Static_assert(sizeof zu_ut_lvo / 2 == sizeof zu_ut_fn / sizeof zu_ut_fn[0], "utility table");
 const u16 zu_ut_n = sizeof zu_ut_lvo / 2;
+
+/* ---- intuition.library's one call here ---- */
+/* GetPrefs(buffer a0, size d0) (-132), GetDefPrefs (-126): struct Preferences (232 bytes) as Workbench 3.1's defaults:
+ * topaz 8, the key repeat and the double click, the pointer's and the screen's colours, the printer's page
+ * (both modes: d29 16.34) */
+u32 c_GetPrefs(u8 *b, int16_t n)
+{
+    static const struct { u8 o, z; u16 v; } set[] = {
+        { 0, 1, 8 }, { 2, 2, 5 },                               /* FontHeight, BaudRate (9600) */
+        { 10, 2, 0x9C40 }, { 16, 2, 9 }, { 18, 2, 0x27C0 },     /* KeyRptSpeed 40 ms, KeyRptDelay 600 ms */
+        { 22, 2, 1 }, { 24, 2, 7 }, { 26, 2, 0xA120 },          /* DoubleClick 1.5 s */
+        { 102, 2, 0xE44 }, { 104, 2, 0 }, { 106, 2, 0xEEC }, { 108, 2, 1 },
+        { 110, 2, 0xAAA }, { 112, 2, 0 }, { 114, 2, 0xFFF }, { 116, 2, 0x68B },
+        { 120, 2, 0x81 }, { 122, 2, 0x2C }, { 124, 2, 1 },      /* the View's place, EnableCLI */
+        { 126, 2, 7 }, { 164, 2, 5 }, { 166, 2, 75 }, { 174, 2, 7 }, { 178, 2, 66 } };    /* the printer: its margins, page length */
+    u8 p[232];
+    if (!b)
+        return 0;
+    zmemset(p, 0, sizeof p);
+    for (u32 i = 0; i < sizeof set / sizeof set[0]; i++)
+        if (set[i].z == 1)
+            p[set[i].o] = (u8)set[i].v;
+        else
+            *(u16 *)(p + set[i].o) = set[i].v;
+    if (n > 0)
+        zmemcpy(b, p, n < (s32)sizeof p ? (u32)n : sizeof p);
+    return (u32)b;
+}

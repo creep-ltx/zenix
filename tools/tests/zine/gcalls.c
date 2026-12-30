@@ -1661,6 +1661,40 @@ static void check_mkdir(void)
     r |= (C(Dos, -72, _r[D1] = (u32)"RAM:gcdir") && !there("RAM:gcdir")) << 7;
     ok("create dir", r == 0xFF, r, C(Dos, -132));
 }
+/* GetPrefs and GetDefPrefs: the default Preferences, as many bytes as asked for (d29 16.34) */
+static void check_prefs(void)
+{
+    static u8 b[240];
+    for (int i = 0; i < 240; i++)
+        b[i] = 0x5a;
+    u32 r = C(Int, -132, _r[A0] = (u32)b, _r[D0] = 232);
+    int whole = r == (u32)b && b[0] == 8 && *(u16 *)(b + 110) == 0xAAA && *(u16 *)(b + 116) == 0x68B && !b[231] && b[232] == 0x5a;
+    b[0] = 0, b[100] = 0x5a;
+    r = C(Int, -126, _r[A0] = (u32)b, _r[D0] = 100);
+    ok("preferences", whole && r == (u32)b && b[0] == 8 && b[100] == 0x5a, (u32)whole, b[0]);
+}
+/* RemIntServer with a number that is no interrupt: the server is taken off all the same, and once added again it runs
+ * (d29 16.35) */
+static void check_intserver(void)
+{
+    static u32 n;
+    static const u16 code[] = { 0x5291, 0x7000, 0x4E75 };       /* addq.l #1,(a1); moveq #0,d0; rts */
+    static u8 is[22];
+    u32 a[2];
+    is[8] = 2, *(u32 *)(is + 14) = (u32)&n, *(u32 *)(is + 18) = (u32)code;
+    for (int i = 0; i < 2; i++) {
+        volatile u32 *vn = &n;
+        u32 was = *vn;
+        C(Sys, -168, _r[D0] = 5, _r[A1] = (u32)is);
+        C(Dos, -198, _r[D1] = 10);
+        C(Sys, -174, _r[D0] = 0x1234, _r[A1] = (u32)is);
+        a[i] = *vn - was, was = *vn;
+        C(Dos, -198, _r[D1] = 5);
+        if (*vn != was)
+            a[i] = 0;
+    }
+    ok("interrupt server off", a[0] && a[1], a[0], a[1]);
+}
 /* CopyMem to an address cut to 16 bits, below and above 0 (d57 29.6, VTrainer): left out, the source as it was */
 static void check_cutcopy(void)
 {
@@ -1754,6 +1788,8 @@ int gmain(void)
         check_keeps();
         check_assign();
         check_mkdir();
+        check_prefs();
+        check_intserver();
         if (!drawing)
             check_cutcopy();
         check_gfx();
@@ -1806,6 +1842,8 @@ int gmain(void)
     check_keeps();
     check_assign();
     check_mkdir();
+    check_prefs();
+    check_intserver();
     if (!drawing)
         check_cutcopy();
     check_exec();

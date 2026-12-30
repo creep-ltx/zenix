@@ -352,14 +352,18 @@ void g_AddIntServer(u32 num, u8 *is)
     busy = 0;
     gx_clock_go();
 }
+/* whatever its number says, as AmigaOS (d29 16.35) */
 void g_RemIntServer(u32 num, u8 *is)
 {
-    if (num == INTB_VERTB && is && P32(is, 0) && P32(is, 4)) {
-        u8 was = busy;                  /* (a server may take itself off) */
-        busy = 1;
-        c_Remove((struct znode *)is);
-        busy = was;
-    }
+    (void)num;
+    for (struct znode *n = gx_vbl.head; n && n->succ; n = n->succ)
+        if (n == (struct znode *)is) {
+            u8 was = busy;              /* (a server may take itself off) */
+            busy = 1;
+            c_Remove(n);
+            busy = was;
+            return;
+        }
 }
 
 /* Cause(interrupt a1) (-180): a software interrupt, run at once */

@@ -181,8 +181,8 @@ gm_getcc:
     ENTRY 3, 48, gm_one                 /* ClearDMRequest, SetDMRequest */
     ENTRY 3, 258, gm_zero
     MORE 3, 78, g_CloseWorkBench, 0     /* yes, with no window of the guest's on it */
-    MORE 3, 126, g_GetPrefs, 2, %a0, %d0
-    MORE 3, 132, g_GetPrefs, 2, %a0, %d0
+    MORE 3, 126, c_GetPrefs, 2, %a0, %d0
+    MORE 3, 132, c_GetPrefs, 2, %a0, %d0
     MORE 3, 210, gx_wb, 0               /* OpenWorkBench */
     MORE 3, 294, g_ViewAddress, 0
     MORE 3, 300, g_ViewPortAddress, 1, %a0
