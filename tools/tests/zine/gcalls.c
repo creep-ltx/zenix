@@ -1581,6 +1581,9 @@ int gmain(void)
     }
     if (as && as[0] == 'd') {
         drawing = 1;
+        const u16 *gb = (const u16 *)Gfx;       /* GfxBase's facts of the display, PAL (gfx_facts, blibs.c) */
+        ok("display facts", gb[103] == 0x14 && gb[106] == 311 && gb[107] == 455 && gb[108] == 256 && gb[109] == 640 && gb[110] == 1226 &&
+           gb[111] == 1299 && gb[116] == 16285 && gb[117] == 93, gb[106], gb[116]);
         check_keeps();
         check_assign();
         check_gfx();

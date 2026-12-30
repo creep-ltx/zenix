@@ -4190,7 +4190,20 @@ void zb_libs_init(void)
     *(u32 *)(gb + ZO_GfxBase_copinit) = ZBLANK;
     *(u32 *)(gb + ZO_GfxBase_LOFlist) = ZBLANK;
     *(u32 *)(gb + ZO_GfxBase_SHFlist) = ZBLANK;
-    *(u16 *)(gb + ZO_GfxBase_DisplayFlags) = Z.pal ? 4 : 1;     /* PAL, NTSC (graphics/gfxbase.h) */
+    /* the display's facts as AmigaOS 3.2.1 has them (guest.c gfx_facts, measured): PAL and REALLY_PAL, or NTSC; the
+     * last row and column a display can have, the usual ones, dots a metre, a line's time. A compiled AMOS program shows
+     * no screen that starts below MaxDisplayRow (CLOCKV15) */
+    static const u16 pal[8] = { 311, 455, 256, 640, 1226, 1299, 16285, 93 };
+    *(u16 *)(gb + ZO_GfxBase_DisplayFlags) = Z.pal ? 0x14 : 1;
+    for (int i = 0; i < 6; i++)
+        ((u16 *)(gb + ZO_GfxBase_MaxDisplayRow))[i] = pal[i];
+    ((u16 *)(gb + ZO_GfxBase_MicrosPerLine))[0] = pal[6];
+    ((u16 *)(gb + ZO_GfxBase_MicrosPerLine))[1] = pal[7];
+    if (!Z.pal) {
+        *(u16 *)(gb + ZO_GfxBase_MaxDisplayRow) = 261;
+        *(u16 *)(gb + ZO_GfxBase_NormalDisplayRows) = 200;
+        *(u16 *)(gb + ZO_GfxBase_NormalDPMY) = 1015;
+    }
     *(u8 *)(gb + ZO_GfxBase_VBlank) = Z.pal ? 50 : 60;
     u8 crb = Z.ecs ? 1 : 0;             /* GFXF_HR_AGNUS; GFXF_HR_DENISE: an ECS Denise answers $FC, Lisa $F8 */
     if ((DENISEID & 0xFF) == 0xFC || Z.aga)

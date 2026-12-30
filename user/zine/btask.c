@@ -21,12 +21,13 @@ struct zt {
     u32 wake;                           /* a sleeper's frame (zt_sleep) */
     u32 mem, memsize;                   /* what ZINE allocated for it (this record first), freed when it ends */
     u32 exitcode, exitdata, seglist;    /* CreateNewProc's NP_ExitCode, NP_ExitData, NP_Seglist with NP_FreeSeglist */
-    u8 sleeping;
+    u8 sleeping, seg;                   /* seg: made from a segment list (a program detaching starts itself so) */
 };
 _Static_assert(__builtin_offsetof(struct zt, next) == 396, "struct zt: blobs.S offsets");
 
 enum { TS_RUN = 2, TS_READY = 3, TS_WAIT = 4, TS_REMOVED = 6 };
 enum { ZT_YIELD, ZT_WAIT, ZT_SLEEP, ZT_EXIT };
+#define IB_VIEWLORD(ib) ((ib) + ZO_IntuitionBase_ViewLord)
 #define THIS       EB(ZO_ExecBase_ThisTask, u32)
 #define T8(t, o)   (*(volatile s8 *)((t) + ZO_Task_##o))
 #define T32(t, o)  (*(volatile u32 *)((t) + ZO_Task_##o))
@@ -275,11 +276,39 @@ u32 c_AddTask(u32 t, u32 pc, u32 fin)
     return add(t, z, pc, fin ? fin : (u32)zt_ret, 0, 0);
 }
 
+/* a program that detaches from its Shell (d29 16.16): its first process starts the program's own segments with
+ * CreateProc and returns at once, as the Shell would give its prompt back; the rest is the program. So with a process
+ * made from a segment list left and nothing shown yet, the first process only leaves, and the last such process ends
+ * the session with the first one's code. A program that has shown something ends with its first process. */
+static u8 gone;
+static u32 gone_code;
+static int detached(const struct zt *but)
+{
+    for (struct zt *z = zt_first.next; z; z = z->next)
+        if (z->seg && z != but)
+            return 1;
+    return 0;
+}
+
+/* the first process returned or called Exit (blobs.S zx_rts, zx_Exit): back when the session ends with it */
+void zt_leave(u32 code);
+void zt_leave(u32 code)
+{
+    if (!zt_on || THIS != Z.proc || Z.shown || !detached(0) ||
+        *(u32 *)(Z.lib[1] + ZO_GfxBase_ActiView) != IB_VIEWLORD(Z.lib[3]))
+        return;
+    gone = 1;
+    gone_code = code;
+    zt_yield(ZT_EXIT);                  /* back only in supervisor mode */
+    gone = 0;
+}
+
 /* the running task ends (its entry returned, dos Exit, RemTask(0)): its exit hook first; never returns */
 void zt_exit(u32 code) __attribute__((noreturn));
 void zt_exit(u32 code)
 {
     if (!zt_on || THIS == Z.proc) {     /* the first process: the session ends (9.1) */
+        zt_leave(code);
         zr_code = code;
         zb_stop(ZH_RETURN, 0);
     }
@@ -288,6 +317,10 @@ void zt_exit(u32 code)
         zb_libcall(z->exitcode, ZEXEC, code, 0, z->exitdata, 0);
     if (z->seglist)
         c_UnLoadSeg(z->seglist);
+    if (gone && !detached(z)) {
+        zr_code = gone_code;
+        zb_stop(ZH_RETURN, 0);
+    }
     zt_yield(ZT_EXIT);
     zb_stop(ZH_STOP, ZS_WAIT);          /* in supervisor mode: cannot leave */
 }
@@ -318,6 +351,10 @@ void c_RemTask(u32 t)
     unlink_rec(z);
     zt_en(s);
     free_task(z);
+    if (gone && !detached(0)) {
+        zr_code = gone_code;
+        zb_stop(ZH_RETURN, 0);
+    }
 }
 
 /* ---- the calls that see more than one task (blibs.c keeps the one-task forms) ---- */
@@ -518,6 +555,7 @@ static u32 new_proc(u32 seg, u32 entry, u32 freeseg, u32 stack, const char *name
     z->exitcode = ecode;
     z->exitdata = edata;
     z->seglist = freeseg ? seg : 0;
+    z->seg = seg != 0;
     z_segarray(pr, seg);
     struct znode *pn = (struct znode *)pr;
     pn->type = NT_PROCESS;

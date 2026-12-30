@@ -1944,6 +1944,11 @@ with `rte`; an interrupt's return goes the same way when a switch is pending.
 - **The end of a task:** a process or task whose entry returns, calls dos `Exit` or `RemTask(0)` ends (its exit code
   hook first, its seglist unloaded with `NP_FreeSeglist`); the session goes on with the others. **The session ends
   when the program's first process ends**, whatever its other tasks are doing (their memory goes with the program's).
+  One exception (2026-12-30; CLOCKV15, a compiled AMOS program): **a program that detaches from its Shell** starts its
+  own segments with `CreateProc` and returns at once. So when the first process ends with a process made from a
+  segment list (`CreateProc`, `NP_Seglist`) still there and nothing shown yet (no screen, no View loaded), only that
+  process ends; the last such process ends the session, with the first one's return code. A program that has shown
+  something ends with its first process, so a demo's music process left behind does not keep Zenix away.
 - `Delay` and graphics' `WaitTOF`, with other tasks: the task sleeps (in `TaskWait`, no signal used) until its frame
   comes (CIA-A's frame counter, 5.4's clock); the vertical blank wakes it. `timer.device` requests are completed by the
   vertical blank (and by the idle loop), so a task waiting for one does not hold the CPU; `WaitIO` and `DoIO` wait for
@@ -1975,7 +1980,7 @@ number of tasks is what memory allows; a task's stack has no guard (as on AmigaO
 **Size and speed** (the budget): about 3 KB of blob for the switching, the calls and audio.device's playing; a task
 switch is about 70 instructions plus the FPU's state. The single-task path: one `tst.b` at each interrupt's return.
 
-**Tests** (FS-UAE, `tools/zine-emu-test.sh`): `ztask` (two tasks ping-ponging signals and messages, priorities and
+**Tests** (FS-UAE, `tools/zine-emu-test.sh`): `zdetach` (a program that detaches), `ztask` (two tasks ping-ponging signals and messages, priorities and
 preemption from an interrupt, Forbid holding the task, a semaphore waited for, a task's end, RemTask of another;
 on the 68020 and with the FPU state on the 68060), `zsound` (a process from `CreateNewProc` plays a sound through
 audio.device, double-buffered with two writes, while the first task draws; the channel's DMA seen on, the writes
@@ -2621,6 +2626,12 @@ and scroll, line patterns), and the three calls' registers; `tools/zine-guest-te
 **Never on the A1200.** That test's free memory is now the best of
 three readings each time: a process still being taken apart made a single one 9 KB low now and then. After the long series
 the login shell may hold one more block (62 -> 68 KB, seen with ps) for its history.
+
+**Black AMOS programs** (2026-12-30): CLOCKV15 and LandscapeDEM (compiled with AMOS 1.x) ran, black: AMOS puts only the
+screens above GfxBase's `MaxDisplayRow` in its Copper list, and that was 0. `DisplayFlags`, `MaxDisplayRow` and
+`MaxDisplayColumn`, `NormalDisplayRows` and `NormalDisplayColumns`, `NormalDPMX` and `NormalDPMY`, `MicrosPerLine` and
+`MinDisplayColumn` now have the values measured on AmigaOS 3.2.1, as window mode has had. *Seen* in FS-UAE: the clock
+runs, Landscape shows its title. *Verified*: `gcalls draw` "display facts" in `tools/zine-emu-test.sh`.
 
 ### 16.26 Assigns a program makes itself (2026-12-28)
 

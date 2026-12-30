@@ -358,9 +358,14 @@ zs_cc:
  * supervisor mode it falls through. */
     .globl  zx_rts, zx_Exit, zx_ColdReboot, zx_unsup
 zx_rts:
-    move.l  %d0,zr_code
+    tst.b   zt_on                   /* a program that detached goes on in its other process (16.16) */
+    beq.s   1f
+    move.l  %d0,-(%sp)
+    jsr     zt_leave                /* back when the session ends here */
+    move.l  (%sp)+,%d0
+1:  move.l  %d0,zr_code
     move.l  #1,zr_how               /* ZH_RETURN */
-    bra.s   zs_catch
+    bra.w   zs_catch
 zx_Exit:
     tst.b   zt_on                   /* in a task that is not the first: that task ends (16.16) */
     beq.s   2f
@@ -371,9 +376,14 @@ zx_Exit:
     beq.s   1f
     move.l  %d1,%d0
     bra.w   zb_segret
-1:  move.l  %d1,zr_code
+1:  tst.b   zt_on
+    beq.s   3f
+    move.l  %d1,-(%sp)
+    jsr     zt_leave
+    move.l  (%sp)+,%d1
+3:  move.l  %d1,zr_code
     move.l  #2,zr_how               /* ZH_EXIT */
-    bra.s   zs_catch
+    bra.w   zs_catch
 zx_ColdReboot:
     move.l  #3,zr_how               /* ZH_REBOOT */
     bra.s   zs_catch

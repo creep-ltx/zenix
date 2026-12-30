@@ -87,6 +87,8 @@ send rm -r /tmp/zg\r
 wait zenix:/# 20
 send zine /tests/zine/ztask; echo ztask-rc=$?\r
 wait ztask-rc= 120
+send zine /tests/zine/zdetach; echo zdetach-rc=$?\r
+wait zdetach-rc= 60
 send zine /tests/zine/zsound; echo zsound-rc=$?\r
 wait zsound-rc= 120
 send zine /tests/zine/zalloc b; echo zallocb-rc=$?\r
