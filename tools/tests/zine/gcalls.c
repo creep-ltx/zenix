@@ -1716,6 +1716,10 @@ int gmain(void)
         pr("gcalls: end\n", 0, 0, 0);
         return 0;
     }
+    if (as && as[0] == 'g') {           /* "gadget": AddGList, which the whole machine lacks: ended, zine -w named (d29 16.32) */
+        C(Int, -438);
+        return 0;
+    }
     if (as && as[0] == 'p') {           /* "patch": QBlit, which window mode lacks, patched; the old one ends the program */
         extern void vblank(void);
         void (*old)(void) = (void (*)(void))C(Sys, -420, _r[A1] = (u32)Gfx, _r[A0] = (u32)-276, _r[D0] = (u32)vblank);

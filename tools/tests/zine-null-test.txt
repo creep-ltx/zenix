@@ -101,5 +101,7 @@ send zine -t /tests/zine/gcalls draw; echo draw-rc=$?\r
 wait draw-rc= 90
 send zine -t /tests/zine/ggels sum; echo ggels-rc=$?\r
 wait ggels-rc= 90
+send zine -t /tests/zine/gcalls gadget; echo gadget-rc=$?\r
+wait gadget-rc= 90
 send date; echo zine-null-done\r
 wait zine-null-done 20

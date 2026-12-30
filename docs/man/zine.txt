@@ -584,7 +584,9 @@ OPTIONS
     -w, --workbench
                   run PROGRAM as a guest started as from the Workbench
     -t, --take-over
-                  the whole machine, as without an option
+                  the whole machine, as without an option. A program
+                  that stops at a gadget or window call is one for the
+                  Workbench: -w runs it in a window
     install, uninstall, list, assign, set
                   the prefix's programs and assigns (above)
     --blob FILE   (root only) use FILE instead of zine.blob (the tests'

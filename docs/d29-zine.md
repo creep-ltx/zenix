@@ -2720,7 +2720,9 @@ ViewPort is the program's own. Another screen coming to the front brings its col
 
 **A window's small calls.** `MoveWindow` and `SetWindowTitles` change the Window's fields, `WindowToFront`, `WindowToBack`,
 `RefreshWindowFrame` and `WindowLimits` do nothing: this mode draws no frames, and a window's RastPort is its screen's.
-dos.library's `SetProgramDir` changes what `GetProgramDir` answers.
+dos.library's `SetProgramDir` changes what `GetProgramDir` answers. A program stopped at a call of Intuition's or GadTools'
+that this mode lacks (`AddGList`, `SizeWindow`) is most often one for the Workbench: `zine` then names `zine -w` in a second line
+(BSnake, AlphaQuad, Columnar and Blokop all run so; checked with `gcalls gadget`).
 
 **Size:** zine.blob 159,464 bytes (158,300 before), tlayers.library 40,252 (34,504 before). *Seen* in FS-UAE: Gravity Attack
 shows its title and its menu. *Verified* in FS-UAE: `tools/zine-emu-test.sh` runs `gcalls draw` ("two screens", "a low

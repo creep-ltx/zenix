@@ -1102,6 +1102,8 @@ int main(int argc, char **argv)
             fn = zl_name40(lib, b->lvo);
         dprintf(1, "ZINE: %s called %s %s%s(offset -%u, from %08x), which ZINE does not support yet: stopped\n",
                 name, lib, fn ? fn : "", fn ? " " : "", b->lvo, b->pc);
+        if (b->lib == 3 || b->lib == 13)                /* Intuition's and GadTools': gadgets, windows that change size: a program for the Workbench */
+            dprintf(1, "ZINE: %s looks like a program for a window: in Zenith, \"zine -w\" runs it in one\n", name);
         break;
     }
     case ZH_CRASH:

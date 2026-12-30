@@ -25,7 +25,7 @@ ok() { echo "PASS $1"; }
 no() { echo "FAIL $1"; pass=0; }
 log=$(tr -d '\r' < $L)
 n=$(echo "$log" | grep -ac '^zine: back after [0-9]* s (0)')
-[ "$n" = 63 ] && ok "every session came back (the kernel's 'back' line 63 times)" || no "the kernel's 'back' line $n times, not 63 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zwb, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, the UTF-8 name, znext, zlibs, zwrite, zcase, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zdetach, zsound, gcalls draw, ggels)"
+[ "$n" = 64 ] && ok "every session came back (the kernel's 'back' line 64 times)" || no "the kernel's 'back' line $n times, not 64 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zwb, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, the UTF-8 name, znext, zlibs, zwrite, zcase, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zdetach, zsound, gcalls draw, ggels, gcalls gadget)"
 echo "$log" | grep -aq '^count=20 ok=20' && ok "the console's shell ran zine twenty times and went on" || no "the console's loop: $(echo "$log" | grep -a '^count=')"
 # the best of three readings each: the process before may still be taken apart (some 9 KB)
 best() { echo "${3:-$log}" | grep -a "^$1 RAM free" | sed -n "$2p" | tr -dc '0-9\n' | sort -n | tail -1; }
@@ -169,6 +169,8 @@ print("%08x" % h)')
 echo "$log" | grep -aq '^ggels-rc=0' && echo "$log" | grep -aiq "^ggels-sum: $want" &&
     ok "the whole machine: GELs (Bobs, collisions, AnimObs) as AmigaOS 3.2.1 gives them (tools/tests/zine/ggels.txt, its sum)" ||
     no "the whole machine: ggels, not $want: $(echo "$log" | grep -a '^ggels-\|^ZINE: ggels' | tail -2)"
+echo "$log" | grep -aq '^ZINE: gcalls looks like a program for a window: in Zenith, "zine -w" runs it in one' && ok "a program stopped at a gadget call is told of zine -w" ||
+    no "zine -w not named: $(echo "$log" | grep -a '^ZINE: gcalls\|^gadget-rc' | tail -3)"
 echo "$log" | grep -aq '^zine-null-done' || no "the script did not reach its end"
 # audit 2026-12-24 ZINE-01: the same stray write without memory protection: the kernel's own sum finds it
 echo "$log" | grep -aq "^zine: Zenix's memory was changed while the Amiga program had the machine" &&
