@@ -13,13 +13,14 @@ volatile int kwork_pending;
 u16 irq_save(void) { return 0; }
 void irq_restore(u16 sr) { (void)sr; }
 
-static u16 joy0, joy1, pra = 0xFF, pot = 0xFFFF, potgo, tblo, tbhi, icr, crb;
+static u16 joy0, joy1, pra = 0xFF, pot = 0xFFFF, potgo, tblo, tbhi, icr, crb, vhpos;
 volatile u16 *fake_reg(u32 a)
 {
     if (a == 0xBFE601) return &tblo;
     if (a == 0xBFE701) return &tbhi;
     if (a == 0xBFED01) return &icr;
     if (a == 0xBFEF01) return &crb;
+    if (a == 0xDFF006) return &vhpos;
     return a == 0xDFF00A ? &joy0 : a == 0xDFF00C ? &joy1 : a == 0xBFE001 ? &pra : a == 0xDFF016 ? &pot : &potgo;
 }
 
@@ -64,7 +65,9 @@ static void frame(int code, int moved)
     pot = p;
     tick();                             /* (the lines may still be the code's) */
     joy0 = (u16)((was & 0xFF00) | ((was + moved) & 0xFF));
+    vhpos += 8 << 8;                    /* half a millisecond on: the movement's again */
     tick();
+    vhpos += 150 << 8;
 }
 
 int main(void)
@@ -108,6 +111,13 @@ int main(void)
     check(asked && potgo == 0xFF00 && !input_wheel() && fx == 5, "input: an ordinary mouse is asked, says nothing and loses no movement");
     check(tblo == (1500 & 0xFF) && tbhi == 1500 >> 8, "input: the answer's time in the timer");
     input_read(o); fx = fy = 0; kwork_pending = 0;
+    samples = 0;
+    for (int i = 0; i < 100; i++) {     /* a hand's movement at 100 Hz, asked at 50: every tick away from an answer sees it */
+        input_poll(); input_wheel_ask(0); input_wheel_isr();
+        for (int k = 0; k < 2; k++) vhpos += 100 << 8, joy0 = (u16)((joy0 & 0xFF00) | ((joy0 + 1 + k) & 0xFF)), tick();
+    }
+    check(samples == 200, "input: asking for the wheel costs the pool no sample of a tick away from the answer");
+    input_read(o); fx = fy = 0;
     frame(0xF, 3);                      /* 1111: X1 and Y1 folded into X0 and Y0 give 1010, a step up */
     check(input_wheel() == 1 && kwork_pending, "input: the wheel's step up");
     frame(0xD, 3);                      /* 1101 -> 1001 */

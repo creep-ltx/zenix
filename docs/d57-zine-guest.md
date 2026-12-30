@@ -4897,3 +4897,14 @@ own asynchronous readers do. It started, asked and waited for ever. Two things w
 - **Also looked at:** AmiFTP opens its window at 192 x 117 on AmigaOS 3.2 too. Opened and drew at once: WookieChat, AmiGemini, GoFetch,
   Charon, AmFinger, AmiTradeCenter, AmigaMap, AmiPOP, ArLan, Apartee. Grapevine wants `socket.library` (another network), Iris `bgui.library`.
 - **Checks:** gcalls `file packets`, gboopsi's packet.
+
+### 25.4 Where a second process's stack lies; a hunk end too many (2026-12-30)
+
+- **A child's stack lies above its maker's.** Reloj said "Stack Overflow" as soon as it started its second process. SAS/C's
+  stack check compares the stack pointer, in every process of the program, with the bottom of the main process's stack. On AmigaOS
+  a later stack usually lies higher, as the first free place is taken from the bottom of memory. With memory protection Zenix hands memory out from
+  the top, so every later one lay lower. The main stack is now taken with 64 KB free above it, given back at once, and `stack_above`
+  (gexec.c) looks for a child's stack in the arenas above the maker's, then in a region of its own, which falls into that gap. Without
+  room above it lies anywhere, as before. The same for `AddTask`.
+- **A `HUNK_END` with no hunk before it** is passed over: the file was refused as damaged. `moire`, from 1985, has them.
+- **Checks:** `ghello` ("its stack lies above the first's"; its file ends with one `HUNK_END` too many).

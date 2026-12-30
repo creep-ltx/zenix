@@ -410,7 +410,8 @@ one C source, compiled into both, so a file the loader would refuse is refused w
   with 16-bit words, AmigaDOS Manual; the public text does not say where the word stream is padded to a longword, so
   the loader accepts the padding once at the end of the hunk's stream and step 1 tests both forms), `HUNK_DEBUG` and
   `HUNK_NAME` skipped by their lengths, `HUNK_SYMBOL` walked unit by unit (a name length, the name, a value; a zero
-  longword ends it: it has no length word of its own), `HUNK_END`. Every count and offset range-checked with arithmetic
+  longword ends it: it has no length word of its own), `HUNK_END` (one with no
+  hunk before it is passed over: d57 25.4). Every count and offset range-checked with arithmetic
   that cannot wrap; a
   relocation names a hunk that exists and an offset with offset + 4 within its size.
 - `0x3F7` (`HUNK_DREL32` in the AmigaDOS Manual, the short form in the Guru Book): decided at step 1, it is

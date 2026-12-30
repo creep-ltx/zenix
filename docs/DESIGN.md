@@ -756,7 +756,8 @@ one: 1010 a step up, 1001 a step down; the public AmigaOS driver TankMouse, MIT)
 instead: not read.
 **The kernel asks** (`kernel/input.c`) once a frame, in graphics mode right after the vertical blank's
 reading of the pointer, and CIA-A's timer B's interrupt takes the answer: nothing waits, the cost is one short interrupt
-a frame. While the lines carry the code they are no movement (the next reading takes all of it), and it does not ask
+a frame. While the lines carry the code, and for eight lines of the beam after it (half a millisecond), they are no movement (the next
+reading takes all of it; until 2026-12-30 every reading after a question was left out, half of the tick's, and a hand's movement hardly filled the random pool: D126), and it does not ask
 while a button of that port is down: an ordinary mouse's right button would pass for an answer. A guest of ZINE that has
 the timer keeps it, and on a machine without memory protection one that opened ciaa.resource; the wheel rests
 meanwhile. A question whose interrupt never came ends at the next frame.

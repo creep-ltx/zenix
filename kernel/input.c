@@ -27,6 +27,7 @@
 volatile u16 *fake_reg(u32 a);
 #endif
 
+#define BEAM_LINE ((u8)(REG16(0xDFF006) >> 8))  /* VHPOSR: the low 8 bits of the beam's line */
 #define JOY0DAT REG16(0xDFF00A)
 #define JOY1DAT REG16(0xDFF00C)
 #define POTGOR  REG16(0xDFF016)
@@ -49,6 +50,8 @@ static u32 ibtn;                         /* CON_INPUT's buttons (D38's tests): h
 static int inited;
 enum { WH_IDLE, WH_ASKED, WH_AFTER };    /* the wheel: asked, the lines not the movement's; just let go of */
 static volatile u8 wst;
+static u8 wline;                        /* the beam's line (its low 8 bits) when the pin was let go of */
+#define WH_LINES 8                      /* the lines are the movement's again half a millisecond later */
 static signed char wheel;               /* steps since the last look, up positive */
 
 void input_init(void)
@@ -65,12 +68,13 @@ void input_poll(void)
     if (!inited)
         return;
     u16 sv = irq_save();                 /* the tick and gcon's vertical blank both read: one at a time */
-    if (wst) {                          /* (the wheel's code on the lines, or gone from them this moment: next time) */
-        if (wst == WH_AFTER)
-            wst = WH_IDLE;
+    /* the wheel's code on the lines, or gone from them this moment: next time. Only then: with every look after a question left
+     * out a hand was seen each other tick, half of its steps were none, and the entropy pool (D126) hardly believed it */
+    if (wst == WH_ASKED || (wst == WH_AFTER && (u8)(BEAM_LINE - wline) < WH_LINES)) {
         irq_restore(sv);
         return;
     }
+    wst = WH_IDLE;
     u16 j0 = JOY0DAT, j1 = JOY1DAT;
     dx += (signed char)((j0 & 0xFF) - (last0 & 0xFF));
     dy += (signed char)((j0 >> 8) - (last0 >> 8));
@@ -99,6 +103,7 @@ KCOLD static void wheel_end(void)
     POTGO = POT_IDLE;
     CIAA_CRB = 0;
     CIAA_ICR = 0x02;
+    wline = BEAM_LINE;
     wst = WH_AFTER;
 }
 

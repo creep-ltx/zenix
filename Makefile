@@ -2478,7 +2478,7 @@ $(BUILD)/zinetests/gboopsi: tools/tests/zine/gboopsi.c tools/tests/zine/ggadc.S 
 $(BUILD)/zinetests/g%: tools/tests/zine/g%.S tools/tests/zine/gt.i tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
 	$(CC) $(ASFLAGS) -m68881 -Itools/tests/zine $< -o $(BUILD)/zinetests/g$*.o
-	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/g$*.o $@
+	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py $(if $(filter hello,$*),-e) -r $(BUILD)/zinetests/g$*.o $@
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img: $(BUILD)/guest.zx $(GUESTTESTS:%=$(BUILD)/zinetests/%)
 zine-tests: $(ZINETESTS:%=$(BUILD)/zinetests/%)
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img: $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zine-null.blob $(BUILD)/zine-trace.blob $(ZINETESTS:%=$(BUILD)/zinetests/%) $(BUILD)/zinetests/big/zbig

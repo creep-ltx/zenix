@@ -317,9 +317,8 @@ static int walk1(struct walk *w, struct zh_info *inf)
                 return fail(w, " is damaged (a debug or name block ends early)", ~0u);
             break;
         case HUNK_END:
-            if (!body)
-                return fail(w, " is damaged (a hunk end without a hunk)", ~0u);
-            body = 0, cur++;
+            if (body)                   /* (one with no hunk before it ends nothing: 1985's linker wrote them, moire) */
+                body = 0, cur++;
             break;
         case HUNK_OVERLAY:              /* the end of the node (a missing HUNK_END before it ends the last hunk) */
         case HUNK_BREAK:

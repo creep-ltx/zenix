@@ -32,6 +32,8 @@ start:
     sub.l   %a1,%a1
     jsr     LVO_FindTask(%a6)
     move.l  %d0,8(%a4)                  /* this task */
+    lea     mainsp(%pc),%a0
+    move.l  %sp,(%a0)
     move.l  4(%a4),%a6
     lea     tags(%pc),%a0
     lea     child(%pc),%a1
@@ -177,7 +179,12 @@ child:                                  /* the second process: prints, signals t
     lea     t_child(%pc),%a0
     move.l  %a0,%d1
     jsr     LVO_PutStr(%a6)
-    move.l  0(%a4),%a6
+    cmp.l   mainsp(%pc),%sp             /* its stack lies above the first's: SAS/C's stack check counts on it (25.4) */
+    bls     1f
+    lea     t_above(%pc),%a0
+    move.l  %a0,%d1
+    jsr     LVO_PutStr(%a6)
+1:  move.l  0(%a4),%a6
     move.l  8(%a4),%a1
     move.l  #0x8000,%d0
     jsr     LVO_Signal(%a6)
@@ -185,6 +192,7 @@ child:                                  /* the second process: prints, signals t
     rts
 
     .even
+mainsp: .long   0
 tags:   .long   NP_Entry, 0, NP_Name, 0, 0, 0
 dosname: .asciz "dos.library"
 t_hello: .asciz "hello\n"
@@ -192,6 +200,7 @@ t_fmt:  .asciz "ghello: printf %ld %s %lx\n"
 t_str:  .asciz "string"
 t_cname: .asciz "gchild"
 t_child: .asciz "ghello: child runs\n"
+t_above: .asciz "ghello: child's stack above\n"
 t_sig:  .asciz "ghello: signalled\n"
 t_file: .asciz "T:ghello.txt"
 t_prog: .asciz "PROGDIR:ghello"

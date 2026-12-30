@@ -628,6 +628,58 @@ static u8 *task_add(u8 *t, u32 pc, u32 finalpc)
     return t;
 }
 
+/* a child's stack: above the stack its maker runs on where an arena has the room, as AmigaOS's first fit gives it. SAS/C's
+ * stack check holds sp against its main process's stack base in every process of the program (25.4). From the top of the
+ * highest free chunk; without one from a region of its own, which Zenix puts into the highest gap it fits in: main_stack left
+ * one there. Without that either anywhere */
+static u32 stack_above(u32 size)
+{
+    u32 here = (u32)&size, n = (size + 7) & ~7u, best = 0;
+    struct zmh *from = 0;
+    for (struct zmh *h = (struct zmh *)zm_list->head; h->node.succ; h = (struct zmh *)h->node.succ) {
+        if (h->node.pri || !(h->attrs & MEMF_FAST) || h->upper < here || h->free < n)
+            continue;
+        for (struct zchunk *c = h->first; c; c = c->next) {
+            u32 at = (u32)c + c->bytes - n;
+            if (c->bytes >= n && at > here && at > best)
+                best = at, from = h;
+        }
+    }
+    if (!best) {
+        struct zmh *h = !nofast && slots_free() > FEW ? region(n, MEMF_FAST, 1) : 0;
+        if (h && h->lower > here)
+            return h->lower;
+        if (h)
+            zx_FreeMem(h->lower, n);
+        return gx_alloc(size, MEMF_PUBLIC);
+    }
+    for (struct zchunk **pp = &from->first, *c; (c = *pp); pp = &c->next)
+        if (best >= (u32)c && best < (u32)c + c->bytes) {
+            if (best == (u32)c)
+                *pp = c->next;
+            else
+                c->bytes -= n;
+            from->free -= n;
+            break;
+        }
+    return best;
+}
+
+/* the main process's stack: with memory protection Zenix hands its memory out from the top down, and every later stack would
+ * lie below this one. So it is taken with a gap above it, given back at once: a child's stack finds room there */
+static u32 main_stack(u32 size)
+{
+    void *gap = nofast ? 0 : sys_memalloc(65536);
+    u32 s = gx_alloc(size, MEMF_PUBLIC);
+    if (gap)
+        sys_memfree(gap);
+    if (gap && s > (u32)gap) {          /* (from the bottom up: no gap wanted) */
+        zx_FreeMem(s, size);
+        s = gx_alloc(size, MEMF_PUBLIC);
+    }
+    return s;
+}
+
 #define TASKSTK 8192                    /* the runtime's own part of a task's stack (22.6, below) */
 u8 *gx_task_new(u32 size, const char *name, s32 pri, u32 stack, u32 pc, u32 finalpc, u8 type)
 {
@@ -635,7 +687,7 @@ u8 *gx_task_new(u32 size, const char *name, s32 pri, u32 stack, u32 pc, u32 fina
     u8 *t = (u8 *)gx_alloc(size, MEMF_PUBLIC | MEMF_CLEAR);
     u32 room = pc ? TASKSTK : 0;        /* (a process a program makes: room for the runtime's own code, as AddTask's; its
                                          * tc_SPLower is where its own stack ends. The main one has 32 KB at least) */
-    u8 *s = (u8 *)gx_alloc(stack + room, MEMF_PUBLIC);
+    u8 *s = (u8 *)(pc ? stack_above(stack + room) : main_stack(stack));
     if (!t || !s) {
         if (t)
             zx_FreeMem((u32)t, size);
@@ -683,7 +735,7 @@ u32 g_AddTask(u8 *t, u32 pc, u32 finalpc)
     u32 lo = P32(t, ZO_Task_tc_SPLower), hi = P32(t, ZO_Task_tc_SPUpper), sp = P32(t, ZO_Task_tc_SPReg), stk = 0, size = 0;
     if (lo < sp && sp <= hi) {
         size = ((hi - lo + 7) & ~7u) + TASKSTK;
-        if (!(stk = gx_alloc(size, MEMF_PUBLIC)))
+        if (!(stk = stack_above(size)))
             return 0;
         P32(stk, 0) = 0x5A475354u;
         u32 top = stk + size - ((hi - sp + 3) & ~3u);

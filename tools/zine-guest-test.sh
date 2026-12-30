@@ -1046,6 +1046,7 @@ hello_checks() {    # $1 the part
     has '^ghello: printf 12345 string 12ABCDEF$'; check "$1: VPrintf with a long, a string and a number in 16s, in capitals (RawDoFmt, shared with take-over)" $?
     has '^ghello: child runs$' && has '^ghello: signalled$'
     check "$1: a second process (CreateNewProc) runs and signals the first (the user-mode task switch)" $?
+    has "^ghello: child's stack above\$"; check "$1: ... its stack lies above the first's (25.4)" $?
     has '^ghello: file ok$'; check "$1: a file written and read back on T: (a real Zenix file through the assigns)" $?
     has '^ghello: progdir ok$'; check "$1: PROGDIR: found (Lock)" $?
     has '^ghello: mem and delay ok$'; check "$1: AvailMem and Delay" $?

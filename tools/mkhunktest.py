@@ -13,7 +13,9 @@ With -r the code may hold absolute 32-bit addresses (a library's RomTag and tabl
 object is linked at 0 with its relocations kept (ld -q), and each R_68K_32 in the code becomes a HUNK_RELOC32 entry
 to the hunk itself.
 
-usage: mkhunktest.py [-r | -c] in.o out
+With -e first, one more HUNK_END follows the last, as a linker of 1985 wrote them (docs/d57-zine-guest.md 25.4).
+
+usage: mkhunktest.py [-e] [-r | -c] in.o out
 """
 import os
 import struct
@@ -22,6 +24,9 @@ import sys
 import tempfile
 
 args = sys.argv[1:]
+extra_end = args[:1] == ["-e"]
+if extra_end:
+    args = args[1:]
 reloc = args[:1] == ["-r"]
 crunch = args[:1] == ["-c"]
 if reloc or crunch:
@@ -67,7 +72,7 @@ h += struct.pack(">II", 0x3E9, n) + code
 if offs:                                                    # HUNK_RELOC32: the offsets, all to hunk 0
     h += struct.pack(">III", 0x3EC, len(offs), 0) + b"".join(struct.pack(">I", o) for o in sorted(offs))
     h += struct.pack(">I", 0)
-h += struct.pack(">I", 0x3F2)
+h += struct.pack(">I", 0x3F2) * (2 if extra_end else 1)
 if data and crunch:                                         # HUNK_OVERLAY, length 0: one longword, HUNK_BREAK's number
     h += struct.pack(">III", 0x3F5, 0, 0x3F6) + data
 elif data:                                                  # HUNK_OVERLAY, length 1 (2 longwords follow), HUNK_BREAK
