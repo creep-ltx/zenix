@@ -5217,3 +5217,8 @@ taken as it is, as `AddPart` would join it, and `OC_BuiltInLanguage` 0 means tha
 English too. AmigaOS 3.2 goes on past the same call. Checked by `gasl` ("catalog path").
 
 ANSIEd's demo works on AmigaOS and not here: it calls dos 28 bytes under its base, a BCPL entry in the middle of a vector, to start a console handler of its own. It says "finddevice failed" in a requester.
+
+### 29.6 A pointer kept in a word (2026-12-31)
+VTrainer (Blitz Basic) keeps `AllocMem`'s answer in a 16-bit variable and copies 72 bytes with `CopyMem` to what is left of it: below 32 KB or in the last 32 KB of
+all. On an Amiga nothing is there or nobody misses it; here the program ended. `CopyMem` and `CopyMemQuick` in guest mode leave out a copy to such an address when no memory of
+the program's is there, said once with `ZINE_GDEBUG`. It costs one compare a call. Checked by `gcalls cut copy`. *Seen*: VTrainer 4.2 shows the picture AmigaOS 3.1 shows.

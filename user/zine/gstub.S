@@ -417,7 +417,7 @@ gs_ReleaseSemaphore:
     movem.l (%sp)+,%d0-%d1/%a0-%a1
     rts
     CF  gs_AttemptSemaphore, g_AttemptSemaphore, 1, %a0
-    CF  gs_CopyMem, c_CopyMem, 3, %a0, %a1, %d0
+    CF  gs_CopyMem, g_CopyMem, 3, %a0, %a1, %d0
     CF  gs_CacheClearU, g_CacheClearU, 0
     CF  gs_CacheClearE, g_CacheClearU, 0
     CF  gs_CacheControl, g_CacheControl, 2, %d0, %d1

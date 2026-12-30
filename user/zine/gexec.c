@@ -19,6 +19,19 @@ static int nofast;                      /* the machine has no fast RAM (the stoc
 static u8 peak_n, peak_own;             /* the most slots held at once, the most big blocks then (ZINE_GDEBUG) */
 static u32 peak_step;
 
+/* CopyMem (-624) and CopyMemQuick: a copy to an address that is a 16-bit number and no memory of the program's is left out
+ * (d57 29.6): VTrainer keeps AllocMem's answer in a word and copies there, on an Amiga into low memory or into nothing */
+void g_CopyMem(u32 s, u32 d, u32 n)
+{
+    if (d + 0x8000 < 0x10000 && !c_TypeOfMem(d)) {
+        static u8 said;
+        if (!said)
+            said = 1, gx_say("CopyMem of %u bytes to %x, no memory: left out", n, d);
+        return;
+    }
+    c_CopyMem(s, d, n);
+}
+
 static struct zmh *header_add(u8 *mem, u32 size, u32 attrs, int own)
 {
     struct zmh *h = (struct zmh *)mem;

@@ -1661,6 +1661,16 @@ static void check_mkdir(void)
     r |= (C(Dos, -72, _r[D1] = (u32)"RAM:gcdir") && !there("RAM:gcdir")) << 7;
     ok("create dir", r == 0xFF, r, C(Dos, -132));
 }
+/* CopyMem to an address cut to 16 bits, below and above 0 (d57 29.6, VTrainer): left out, the source as it was */
+static void check_cutcopy(void)
+{
+    static u8 b[72];
+    b[0] = 1, b[71] = 2;
+    C(Sys, -624, _r[A0] = (u32)b, _r[A1] = 0x1c78, _r[D0] = 72);
+    C(Sys, -624, _r[A0] = (u32)b, _r[A1] = 0xffff8010, _r[D0] = 72);
+    C(Sys, -630, _r[A0] = (u32)b, _r[A1] = 0xfffffee0, _r[D0] = 72);
+    ok("cut copy", b[0] == 1 && b[71] == 2, 0, 0);
+}
 /* two screens of the program's own: each keeps its own colours, and one opened low does not hide the other (d29 16.32) */
 static void check_screens(void)
 {
@@ -1736,6 +1746,8 @@ int gmain(void)
         check_keeps();
         check_assign();
         check_mkdir();
+        if (!drawing)
+            check_cutcopy();
         check_gfx();
         check_layer();
         check_lines();
@@ -1786,6 +1798,8 @@ int gmain(void)
     check_keeps();
     check_assign();
     check_mkdir();
+    if (!drawing)
+        check_cutcopy();
     check_exec();
     check_dates();
     check_items();
