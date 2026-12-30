@@ -1696,6 +1696,27 @@ static u32 icon_stack(const char *path)
     sys_close(fd);
     return n == (int)sizeof d && P16(d, 0) == 0xE310 ? P32(d, 74) : 0;
 }
+/* a program whose icon is a project's with the program itself as its default tool (Elements): the Workbench starts it with
+ * that project, so its own name is its first file too, and the icon's tool types are read from there (28) */
+int ieq(const char *a, const char *b, u32 n);     /* gdos.c */
+static int icon_self(const char *path)
+{
+    char ip[256];
+    struct ustat st;
+    snprintf(ip, sizeof ip, "%s.info", path);
+    int fd = sys_open(ip, O_RDONLY), yes = 0;
+    if (fd < 0)
+        return 0;
+    u32 l = strlen(G.name), n = sys_fstat(fd, &st) == 0 && st.size < 65536 ? st.size : 0;
+    u8 *d = n > 78 + l ? (u8 *)gx_alloc(n, MEMF_PUBLIC) : 0;
+    if (d && sys_read(fd, d, n) == (int)n && P16(d, 0) == 0xE310 && d[48] == 4)    /* WBPROJECT */
+        for (u32 i = 78; i + l < n && !yes; i++)        /* the string: after its length, a drawer or a volume */
+            yes = !d[i + l] && (d[i - 1] == '/' || d[i - 1] == ':' || d[i - 1] == l + 1) && ieq((char *)d + i, G.name, l);
+    if (d)
+        zx_FreeMem((u32)d, n);
+    sys_close(fd);
+    return yes;
+}
 
 /* (24) the window that asks for the file that was not found, /lib/zine/need (user/zine/need.c): it takes this process's
  * place (zine waits on for it) and starts the program again when it has the file. Not there, or no memory: as before */
@@ -1819,7 +1840,7 @@ int main(int argc, char **argv)
     if (wb) {                           /* no CLI, no streams: the WBStartup message on the process's port */
         P32(pr, ZO_Process_pr_CLI) = 0;
         P32(pr, ZO_Process_pr_CIS) = P32(pr, ZO_Process_pr_COS) = 0;
-        u32 nargs = (u32)argc - 1;
+        u32 nargs = argc == 2 && icon_self(path) ? 2 : (u32)argc - 1;
         wbmsg = (u8 *)gx_alloc(SM_SIZEOF + nargs * WA_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR);
         wbport = (u8 *)gx_alloc(ZO_MsgPort_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR);
         if (!wbmsg || !wbport)
@@ -1827,9 +1848,11 @@ int main(int argc, char **argv)
         gx_port_init(wbport, 0, 0);     /* the Workbench's, so no signal of the program's: DCTelnet asks for number 31 */
         P8(wbport, ZO_MsgPort_mp_Flags) = 2;            /* PA_IGNORE */
         u8 *wa = wbmsg + SM_SIZEOF;
-        for (u32 i = 0; i < nargs; i++)
-            if (wbarg(wa + i * WA_SIZEOF, argv[1 + i]) < 0)
-                gx_die(argv[1 + i], zwhy("no such file"));
+        for (u32 i = 0; i < nargs; i++) {
+            const char *f = argv[(int)i + 1 < argc ? 1 + i : 1];
+            if (wbarg(wa + i * WA_SIZEOF, f) < 0)
+                gx_die(f, zwhy("no such file"));
+        }
         P8(wbmsg, ZO_Node_ln_Type) = 5;                 /* NT_MESSAGE */
         P32(wbmsg, ZO_Message_mn_ReplyPort) = (u32)wbport;
         P16(wbmsg, ZO_Message_mn_Length) = SM_SIZEOF;

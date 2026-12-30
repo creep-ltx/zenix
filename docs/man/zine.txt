@@ -243,7 +243,9 @@ DESCRIPTION
 
     zine -w starts PROGRAM as the Workbench starts a tool: no CLI, a
     Workbench message naming it and each FILE, its icon's stack size
-    and tool types (the desktop will start Amiga icons this way).
+    and tool types (the desktop will start Amiga icons this way). When
+    its icon is a project's that names PROGRAM itself as its tool, PROGRAM
+    is its first FILE too, as on the Workbench.
 
     zine set changes how one program runs (Settings... in
     zenith-amiga(1) does it in a window), from its next start on; zine set

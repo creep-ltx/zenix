@@ -290,6 +290,12 @@ u32 gmain(void)
         u8 *rp = (u8 *)P32(win, 50);
         colours(rp, 2);
         locks((u8 *)P32(rp, 4), rp, P16(win, 4), P16(win, 6), 2);
+        u8 *bm = (u8 *)P32(rp, 4);      /* cleared and set by BltBitMap: the pens' colours (28), 0, then 5 through its planes */
+        for (u32 i = 0, mt = 0, m = 255; i < 4; i++, mt = i == 3 ? 0xFF : 0, m = i == 2 ? 0xFA : 5)
+            if (i != 1)
+                C(Gfx, -30, _r[A0] = _r[A1] = (u32)bm, _r[D2] = i ? 60 : 50, _r[D3] = 50, _r[D4] = _r[D5] = 8, _r[D6] = mt, _r[D7] = m);
+        pen(rp, 0), fill(rp, 70, 50, 77, 57), pen(rp, 5), fill(rp, 80, 50, 87, 57);
+        said("cleared and set", (rgb(rp, 53, 53) != rgb(rp, 73, 53)) + (rgb(rp, 63, 53) != rgb(rp, 83, 53)));
         C(Cgx, -150, _r[A1] = (u32)rp, _r[D0] = 100, _r[D1] = 100, _r[D2] = 40, _r[D3] = 40, _r[D4] = 0x123456);
         pr("gcgx: shown window\n", 0, 0, 0, 0);
         key(win);

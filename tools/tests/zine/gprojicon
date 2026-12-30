@@ -1,0 +1,5 @@
+# gneed under a project's icon that names it as its own tool (tools/zine-guest-test.sh; docs/d57-zine-guest.md 28): the
+# DiskObject's first 78 bytes, WB_DISKMAGIC and the type WBPROJECT in them, then the default tool
+mkdir /tmp/pi; cp /tests/zine/gneed /tmp/pi/gproj
+printf '\343\020\000\001\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\004\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\006gproj\000' > /tmp/pi/gproj.info
+zine -w /tmp/pi/gproj; echo gprojicon-rc=$?; rm -r /tmp/pi

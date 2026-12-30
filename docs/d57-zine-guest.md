@@ -5150,3 +5150,7 @@ added there and seen by the program.
 - **exec's DeviceList in the whole-machine mode** was empty, and so was the ResourceList. Blitz Basic 2's keyboard commands walk the DeviceList for `keyboard.device` with no end check (23.26, the window
   mode's), so a game with them hung on a black screen (Blob). The six devices and the CIAs' resources are listed now, `keyboard.device`'s base with room for what that runtime writes there. Checked by `zcalls`.
 - **`AutoRequest` and `IntuiTextLength` in the whole-machine mode** (Anoid, Pranger): the first is said in the output and answered with the left choice, as `EasyRequest` is there. Checked by `zcalls`.
+- **A window cleared by a blit on a true-colour desktop** was black: ReAction's window.class fills its background with `BltBitMap` and a minterm that clears (0) or sets (`$FF`) whatever the source, the
+  pen's planes chosen by the mask (Armada: black behind grey gadgets). On a window's 16- or 32-bit canvas such a blit gives the colours of the pens now. A BitMap of the program's own keeps the plain values. Checked by `gcgx`.
+- **A program with a project's icon** (Elements): its icon is of the type project and its default tool is the program itself, so the Workbench starts it with that icon as its first file, and it
+  reads its tool types from there alone (without them: "Cannot find Elements data file"). `zine -w PROGRAM` without files does the same for such an icon. Checked by part a (`gproj`).

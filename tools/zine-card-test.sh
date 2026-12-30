@@ -76,7 +76,7 @@ p = out + "/s1.txt"
 s = open(p, "rb").read().decode("latin-1").replace("\r", "") if os.path.exists(p) else ""
 m = re.search(r"^gcgx: modes (\d+)$", s, re.M)
 check(bool(m) and int(m.group(1)) == 33, "the card's 33 modes in the display database (%s)" % (m and m.group(1)))
-for f, n in (("all", 1), ("lut8", 13), ("rgb16", 14), ("argb32", 14), ("window", 8)):
+for f, n in (("all", 1), ("lut8", 13), ("rgb16", 14), ("argb32", 14), ("window", 9)):
     l = re.findall(r"^gcgx: %s (.*) ok$" % f, s, re.M)
     w = re.findall(r"^gcgx: %s (.* BAD .*)$" % f, s, re.M)
     check(len(l) == n and not w, "%s: %d of %d (%s)" % (f, len(l), n, ", ".join(w or l)))

@@ -355,6 +355,25 @@ static void o_blit(const u8 *s, int sx, int sy, u8 *d, int dx, int dy, int w, in
         }
         return;
     }
+    int wx, wy;
+    if (df > CX_LUT8 && ((mt & 0xF0) == 0 || (mt & 0xF0) == 0xF0) && rt->win_bm(d, &wx, &wy)) {
+        /* cleared or set, whatever the source: a window's pens (28), as a backfill hook fills it: all but the pen's planes
+         * cleared, then those set */
+        u32 m = mask & 255, on = mt & 0xF0 ? m : 0, was = ~0u, c = 0;
+        for (int y = dy; y < dy + h; y++) {
+            u8 *p = at(d, df, dx, y);
+            if (m == 255)
+                run(p, df, pixel_of(d, df, on), w);
+            else
+                for (int x = dx; x < dx + w; x++, p += 1u << df) {
+                    u32 is = df == CX_RGB16 ? *(u16 *)p : *(u32 *)p;
+                    if (is != was)
+                        was = is, c = pixel_of(d, df, (o_get(d, x, y) & ~m) | on);
+                    put1(p, df, c, ~0u);
+                }
+        }
+        return;
+    }
     u8 *px;
     u32 *v = rows_get(w, &px);
     if (!v)

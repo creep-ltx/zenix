@@ -92,7 +92,7 @@ static void as_drop(int i)
 static char prefix[PMAX], progdir[PMAX];
 static char wbdir[PMAX];                /* the user's Workbench folder, PREFIX/Workbench (23); "": none */
 
-static int ieq(const char *a, const char *b, u32 n)
+int ieq(const char *a, const char *b, u32 n)
 {
     for (u32 i = 0; i < n; i++) {
         u8 x = (u8)a[i], y = (u8)b[i];

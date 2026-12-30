@@ -157,6 +157,8 @@ send zine -g /tests/zine/glof; echo glof-rc=$?-$((40+6))\r
 wait -46 60
 send zine -w /tests/zine/gneed; echo gneed-rc=$?-$((40+4))\r
 wait -44 60
+send sh /tests/zine/gprojicon; echo gproj-$((40+54))\r
+wait -94 60
 send zine -w /tests/zine/gfall; echo gfall-rc=$?-$((40+51))\r
 wait -91 60
 send zine -w /tests/zine/gdet; echo gdet-rc=$?-$((40+52))\r
@@ -1126,6 +1128,8 @@ hello_checks() {    # $1 the part
     check "$1: a Copper list of the program's own in GfxBase's LOFlist: the whole machine asked for (28)" $?
     has 'zine: gneed: closed without a window; not found: nosuch.library (if you have it: zine add FILE)' && has '^gneed-rc=0-44'
     check "$1: a tool that closes at once for want of a library: the library named" $?
+    has 'zine: gproj: .*NoAssign' && has '^gprojicon-rc=0$'
+    check "$1: a program whose project icon has itself as default tool gets itself as its first file (28)" $?
     has 'zine: gfall ended by a fault; not found: nowhere.library (if you have it: zine add FILE)' && has '^gfall-rc=139-91'
     check "$1: a tool that calls the library it did not get: the library named (status 139)" $?
     has '^gdet-rc=0-92' && has '^lives on'
