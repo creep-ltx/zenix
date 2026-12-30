@@ -5149,3 +5149,4 @@ added there and seen by the program.
 - **BEAMCON0** (`$DFF1DC`, PAL or NTSC; ComTracker sets it at its start) is among the registers whose writes are dropped in the window mode.
 - **exec's DeviceList in the whole-machine mode** was empty, and so was the ResourceList. Blitz Basic 2's keyboard commands walk the DeviceList for `keyboard.device` with no end check (23.26, the window
   mode's), so a game with them hung on a black screen (Blob). The six devices and the CIAs' resources are listed now, `keyboard.device`'s base with room for what that runtime writes there. Checked by `zcalls`.
+- **`AutoRequest` and `IntuiTextLength` in the whole-machine mode** (Anoid, Pranger): the first is said in the output and answered with the left choice, as `EasyRequest` is there. Checked by `zcalls`.

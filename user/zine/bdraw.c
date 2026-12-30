@@ -133,6 +133,29 @@ u32 c_TextLength(u8 *rp, const char *s, u16 n)
     return (u32)x;
 }
 
+#ifdef ZINE_BLOB
+/* IntuiTextLength(itext a0) (-330): the first IntuiText's width in its font (at 8), or the system's */
+const char *zb_itext(const u8 *it);
+u32 c_OpenFont(const u8 *ta);
+u32 c_IntuiTextLength(const u8 *it)
+{
+    const char *t = zb_itext(it);
+    if (!t)
+        return 0;
+    u8 rp[100];                         /* (only its font is read) */
+    u32 n = 0;
+    while (t[n])
+        n++;
+    const u8 *ta = *(const u8 *const *)(it + 8);
+    u32 f = ta ? c_OpenFont(ta) : 0;
+    *(u32 *)(rp + RP_Font) = f ? f : 0;            /* (none: 8 pixels a character, topaz 8's) */
+    n = c_TextLength(rp, t, (u16)n);
+    if (f)
+        c_CloseFont((u8 *)f);
+    return n;
+}
+#endif
+
 void c_Move(u8 *rp, u16 x, u16 y)
 {
     if (!rp)

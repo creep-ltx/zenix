@@ -2829,6 +2829,35 @@ u32 c_EasyRequestArgs(u32 win, const u8 *es, u32 idcmp, const u8 *args)
     return bars ? 1 : 0;
 }
 
+/* AutoRequest(window a0, body a1, posText a2, negText a3, ...) (-348): said in the output as EasyRequest's, TRUE when there
+ * is a choice on the left. An IntuiText's text is at 12, the next one at 16 */
+const char *zb_itext(const u8 *it)
+{
+    const char *t = it && c_TypeOfMem((u32)it) ? *(const char *const *)(it + 12) : 0;
+    return t && c_TypeOfMem((u32)t) ? t : 0;
+}
+static void say_it(const char *before, const u8 *it)
+{
+    char t[120];
+    if (!zb_itext(it))
+        return;
+    say_fmt("%s", (const u8 *[]){ (const u8 *)(const char *[]){ zb_itext(it) } }, t, sizeof t);
+    zb_say(before);
+    zb_say(t);
+}
+u32 c_AutoRequest(u32 win, const u8 *body, const u8 *pos, const u8 *neg)
+{
+    (void)win;
+    zb_say("ZINE: the program asks (a requester):");
+    for (u32 n = 0; zb_itext(body) && n < 20; n++, body = *(const u8 *const *)(body + 16))
+        say_it(" ", body);
+    say_it(" [", pos ? pos : neg);
+    if (pos)
+        say_it("|", neg);
+    zb_say(pos ? "]: answered with the left one\n" : "]: answered\n");
+    return pos != 0;
+}
+
 /* the trace build: the shown screen's BitMap at the end (bytes per row, rows, depth, the planes, a sum of plane 0) */
 void zb_screen_report(void)
 {
@@ -3379,7 +3408,7 @@ F(ChangeScreenBuffer);
 F(Allocate); F(Deallocate); F(FindSemaphore); F(GetVPModeID); F(ModeNotAvailable); F(BltClear); F(GetSprite);
 F(FreeSprite); F(Draw); F(PolyDraw); F(VideoControl); F(ScrollVPort); F(MakeVPort); F(MrgCop); F(QueryOverscan);
 F(WBenchTo); F(ActivateWindow); F(DisplayAlert); F(AllocRemember); F(FreeRemember); F(DrawBorder);
-F(EasyRequestArgs); F(RethinkDisplay); F(MakeScreen); F(MoveScreen); F(Lock); F(UnLock); F(DupLock); F(Examine);
+F(EasyRequestArgs); F(AutoRequest); F(IntuiTextLength); F(RethinkDisplay); F(MakeScreen); F(MoveScreen); F(Lock); F(UnLock); F(DupLock); F(Examine);
 F(ExNext); F(Info); F(CurrentDir); F(ParentDir); F(DateStamp); F(DupLockFromFH); F(OpenFromLock); F(ParentOfFH);
 F(ExamineFH); F(NameFromLock); F(SameLock); F(AssignLock); F(AssignPath); F(AssignAdd); F(RemAssignList);
 F(GetColorMap); F(FreeColorMap); F(GetRGB4); F(SetRGB4CM); F(SetRGB32CM); F(GetRGB32); F(InitVPort); F(InitView);
@@ -3447,7 +3476,7 @@ static void (*const dos_fn[])(void) = { zs_Read, zs_Write, zs_Input, zs_Output, 
     zs_GetProgramDir };
 static const u16 int_lvo[] = { 78, 210, 612, 198, 66, 252, 246, 606, 204, 72, 150, 270, 60, 300,
     510, 516, 426, 768, 774, 780,
-    474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294, 282 };
+    474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294, 282, 348, 330 };
 static void (*const int_fn[])(void) = { zs_CloseWorkBench, zs_OpenWorkBench, zs_OpenScreenTagList, zs_OpenScreen,
     zs_CloseScreen, zs_ScreenToFront, zs_ScreenToBack, zs_OpenWindowTagList, zs_OpenWindow, zs_CloseWindow,
     zs_ModifyIDCMP, zs_SetPointer, zs_SetPointer, zs_ViewPortAddress,
@@ -3455,7 +3484,7 @@ static void (*const int_fn[])(void) = { zs_CloseWorkBench, zs_OpenWorkBench, zs_
     zs_ChangeScreenBuffer,
     zs_QueryOverscan, zs_WBenchTo, zs_WBenchTo, zs_ActivateWindow, zs_DisplayAlert, zs_AllocRemember,
     zs_FreeRemember, zs_DrawBorder, zs_EasyRequestArgs, zs_RethinkDisplay, zs_RethinkDisplay, zs_MakeScreen,
-    zs_MoveScreen, zs_ViewAddress, zs_ShowTitle };
+    zs_MoveScreen, zs_ViewAddress, zs_ShowTitle, zs_AutoRequest, zs_IntuiTextLength };
 _Static_assert(sizeof exec_lvo / 2 == sizeof exec_fn / sizeof exec_fn[0], "exec table");
 _Static_assert(sizeof gfx_lvo / 2 == sizeof gfx_fn / sizeof gfx_fn[0], "graphics table");
 _Static_assert(sizeof dos_lvo / 2 == sizeof dos_fn / sizeof dos_fn[0], "dos table");

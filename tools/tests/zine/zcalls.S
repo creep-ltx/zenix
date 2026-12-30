@@ -471,6 +471,20 @@ main:
     move.l  %d0,%a0
     cmp.w   #128,18(%a0)        /* lib_PosSize */
     bne     fail
+    lea     itx1(%pc),%a0       /* an IntuiText of two characters: 16 wide in topaz 8 */
+    lea     itxt(%pc),%a1
+    move.l  %a1,12(%a0)
+    move.l  V_int(%a4),%a6
+    jsr     -330(%a6)           /* IntuiTextLength */
+    cmp.l   #16,%d0
+    bne     fail
+    sub.l   %a0,%a0
+    lea     itx1(%pc),%a1
+    move.l  %a1,%a2
+    move.l  %a1,%a3
+    jsr     -348(%a6)           /* AutoRequest: said, the left one */
+    tst.l   %d0
+    beq     fail
     SAY     m_int
     /* ---- utility.library ---- */
     STEP    15
@@ -675,6 +689,11 @@ glyphA:   .byte 0x38, 0x6c, 0xc6, 0xfe, 0xc6, 0xc6, 0xc6
 m_exec:   .asciz "zcalls: exec's IO requests, public ports and debug serial port answered\n"
 m_dos:    .asciz "zcalls: IsInteractive, FWrite, GetProgramName, ReadArgs answered\n"
 m_gfx:    .asciz "zcalls: topaz 8 drew an A; GetBitMapAttr, SetChipRev, BestModeIDA answered\n"
+itxt:     .asciz "ok"
+    .balign 4
+itx1:     .byte 1,0,1,0
+    .word 0,0
+    .long 0,0,0
 kbdname:  .asciz "keyboard.device"
 m_int:    .asciz "zcalls: the public screen and screen buffers answered\n"
 m_util:   .asciz "zcalls: utility.library's tags, division, multiply, Stricmp and dates answered\n"

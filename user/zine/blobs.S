@@ -974,6 +974,8 @@ zs_DoPkt:
     CF  zs_FreeRemember, c_FreeRemember, 2, %a0, %d0
     CF  zs_DrawBorder, c_DrawBorder, 4, %a0, %a1, %d0, %d1
     CF  zs_EasyRequestArgs, c_EasyRequestArgs, 4, %a0, %a1, %a2, %a3
+    CF  zs_AutoRequest, c_AutoRequest, 4, %a0, %a1, %a2, %a3
+    CF  zs_IntuiTextLength, c_IntuiTextLength, 1, %a0
     CF  zs_RethinkDisplay, c_RethinkDisplay, 0
     CF  zs_MakeScreen, c_MakeScreen, 1, %a0
     CF  zs_MoveScreen, c_MoveScreen, 3, %a0, %d0, %d1
