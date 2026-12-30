@@ -327,7 +327,7 @@ card      4000     96
 # the RAM floppy's RAM disk 619 -> 616 KB for it (Makefile).
 dbg       1300     24
 dbgmod    3750     20
-mmu      26100    360
+mmu      26150    360
 embed    55250      0
 # 2026-12-27: +300, Emu68's own ROM boards left out of the board check (cache.c, 40 bytes; the kernel may grow, lean).
 # 2026-12-27: vfs 12,650 -> 13,700, /dev and /dev/pts listed and their files' stat (one table for open, stat and lists).
@@ -354,5 +354,6 @@ embed    55250      0
 # TOTAL 279,400 -> 279,850.
 # 2026-12-29 (memset's big clears with MOVEM, eight registers at a time): + 144, TOTAL 279,850 -> 280,000.
 # 2026-12-30 (GUEST_TIMER 2: the mouse's wheel leaves CIA-A's timer B to a guest that sets it itself): proc 20,350 -> 20,450
-TOTAL   280000
+# 2026-12-30 (a guest's read over a page's edge into memory not its own, 68040 and 68060): mmu 26,100 -> 26,150, TOTAL 280,000 -> 280,100.
+TOTAL   280100
 ROOM       800

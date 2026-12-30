@@ -5144,3 +5144,6 @@ added there and seen by the program.
 - **A Copper list hung into GfxBase** (PerOneMine4, and the partner's "Should have black bg"): the game opens a screen and then writes the address of its own Copper list, with its
   own colours, into `GfxBase->LOFlist`, which graphics' vertical blank server shows. The whole-machine mode does so now (and shows the screen again when the old address is put back); the window mode says
   that the program needs the whole machine, as for `LoadView`. (A grab that reads the screen's planes and ColorMap, as `wasabi grab` does, shows such a program wrongly on AmigaOS too.)
+- **A read over the end of the program's memory** (ColorPicker copies 2,328 bytes from a table of 36): the page behind is shown as empty since 23.47, but a long that begins in the program's own page
+  and ends in the next one ended it: a 68040 and a 68060 report such a fault with the address the operand begins at. The page after that one is granted now (`mmu_grant`, `G_STUB`). Checked by `gcalls`.
+- **BEAMCON0** (`$DFF1DC`, PAL or NTSC; ComTracker sets it at its start) is among the registers whose writes are dropped in the window mode.

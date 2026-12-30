@@ -542,7 +542,7 @@ DESCRIPTION
     not run, and the guest is told they failed where the call can say so.
 
     With memory protection a guest's writes to the chips' colours,
-    sprites, BPLCON1, POTGO, DMACON, INTENA and INTREQ are ignored, and a
+    sprites, BPLCON1, BEAMCON0, POTGO, DMACON, INTENA and INTREQ are ignored, and a
     blit it starts by writing the blitter's registers is done by the CPU in
     its own memory; the left mouse button is where it looks for it in the
     CIA. What it writes to the sound chip is passed on (below). A write to

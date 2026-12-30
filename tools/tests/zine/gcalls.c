@@ -1615,6 +1615,14 @@ int gmain(void)
     if (cm)
         C(Sys, -210, _r[A1] = (u32)cm, _r[D0] = 100000);
     ok("chip reads", cm && !bad, bad, sum);
+    /* a read that begins in the program's memory and ends behind it (ColorPicker copies more than its table has), and the
+     * PAL or NTSC bit written in passing (ComTracker) */
+    u32 eb = C(Sys, -198, _r[D0] = 200000, _r[D1] = 1), ev = 0;
+    for (u32 k = 0, e = (eb + 200000 + 4095) & ~4095u; eb && k < 3; k++, e += 4096)
+        ev += *(volatile u32 *)(e - 2) & 0;
+    C(Sys, -210, _r[A1] = eb, _r[D0] = 200000);
+    *(volatile u16 *)0xDFF1DC = 0x0020;
+    ok("reads past the end", eb && !ev, eb, ev);
     /* memory that may lie anywhere is fast RAM while there is some, not the room beside a chip block (23.36) */
     u32 cb = C(Sys, -198, _r[D0] = 1000, _r[D1] = 2), slow = 0, got = 0, *ls = 0, *lb;
     for (; got < 600 && (lb = (u32 *)C(Sys, -198, _r[D0] = 1000, _r[D1] = 1)); got++) {

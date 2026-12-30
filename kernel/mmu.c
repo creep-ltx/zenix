@@ -1807,6 +1807,9 @@ KMMU static int mmu_grant_(struct proc *p, u32 lo, u32 hi, u32 how)
 {
     int pi = (int)(p->slot);
     struct grant *g = 0;
+    if (how == G_STUB && dget(trees[pi].root, lo & ~PGM))
+        lo += 7;                        /* (its page is there: the operand goes on into the next one, whose fault a 68040 and
+                                         * 68060 report with the address it begins at) */
     lo &= ~PGM;
     if (how == G_STUB) {                /* (bit 11: free for the system on a 040 and 060, unused in a 030's 4 KB page) */
         u16 s = enter();

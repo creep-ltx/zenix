@@ -480,10 +480,10 @@ static int guest_access(struct proc *c, u8 *fr, u32 fmt)
         if (!chip && !c->gstray++)
             kprintf("\n[kernel] pid %d (%s) read %p, memory not its own: shown as empty\n", c->pid, c->name, fa);
     } else if (fa - 0xDFF096u >= 8 && fa - 0xDFF120u >= 0x0A0 && fa - 0xDE0000u >= 0x2000 &&
-               fa - 0xDFF0A0u >= 0x40 && fa != 0xDFF034 && fa != 0xDFF102 && !snd &&
+               fa - 0xDFF0A0u >= 0x40 && fa != 0xDFF034 && fa != 0xDFF102 && fa != 0xDFF1DC && !snd &&
                !(g && fa - 0xDFF040u < 0x40))
         /* ($DFF0A0: Paula's channels, silent; $DFF034, POTGO: before a look at the right button; $DFF102, BPLCON1: a
-         * packer's flicker while it unpacks a program, 23.28) */
+         * packer's flicker while it unpacks a program, 23.28; $DFF1DC, BEAMCON0: a music player's PAL or NTSC) */
         return 0;
     if (fmt == 4)
         return rd ? 1 : 2;
