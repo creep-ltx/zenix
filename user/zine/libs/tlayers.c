@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* The whole-machine mode's layers.library (docs/d29-zine.md 16.25): layers on the program's own BitMaps and the rest of
- * graphics' drawing, the window mode's own files (glayer.c, garea.c, gdraw.c, gmore.c, gutil.c, g47.c, bdraw.c) built
+ * graphics' drawing, the window mode's own files (glayer.c, garea.c, gdraw.c, gimage.c, gmore.c, gutil.c, g47.c, bdraw.c) built
  * once more, with what they ask of the runtime given here. Read by zine beside the program (LIBS:) and loaded when the
  * program opens layers.library or first makes one of these calls (blob.c zb_late): the others pay nothing for it. The
  * CPU draws, so the blitter is waited for before each call. */
@@ -63,8 +63,36 @@ s32 t_BltBitMap(const u8 *s, s16 sx, s16 sy, u8 *d, s16 dx, s16 dy, s16 w, s16 h
     return g_BltBitMap(s, sx, sy, d, dx, dy, w, h, mt, mask, tmp);
 }
 
-extern const struct { s32 lvo; void (*fn)(void); } tl_table[];
-void tl_setup(void)                     /* at the library's initialisation: the calls into graphics' slots */
+/* AddFont(font a1), RemFont(font a1): on and off the list OpenFont looks through (the default font stays) */
+void t_AddFont(u8 *tf)
+{
+    u32 r[14] = { [A(0)] = (u32)G.gfx + ZO_GfxBase_TextFonts, [A(1)] = (u32)tf };
+    if (tf)
+        zl_call(zl_sys, -246, r);       /* AddTail */
+}
+void t_RemFont(u8 *tf)
+{
+    u32 r[14] = { [A(1)] = (u32)tf };
+    if (tf && tf != zd_topaz)
+        zl_call(zl_sys, -252, r);       /* Remove */
+}
+
+/* gimage.c's: OpenFont; the BOOPSI images of an Image chain are left out (no classes in this mode) */
+u32 g_OpenFont(const u8 *ta) { u32 r[14] = { [A(0)] = (u32)ta }; return zl_call(G.gfx, -72, r); }
+size_t strlen(const char *s) { const char *p = s; while (*p) p++; return (size_t)(p - s); }
+u8 *gx_dri_rp(u8 *rp) { (void)rp; return 0; }
+u32 gx_dometh(u8 *obj, const u32 *msg) { (void)obj, (void)msg; return 0; }
+
+struct tl_call { s32 lvo; void (*fn)(void); };
+extern const struct tl_call tl_table[], tl_itable[];
+static void put(u8 *lib, const struct tl_call *t)
+{
+    for (; lib && t->fn; t++) {
+        u32 r[14] = { [A(1)] = (u32)lib, [A(0)] = (u32)t->lvo, [D(0)] = (u32)t->fn };
+        zl_call(zl_sys, -420, r);       /* SetFunction */
+    }
+}
+void tl_setup(void)                     /* at the library's initialisation: the calls into graphics' and Intuition's slots */
 {
     u32 o[14] = { [A(1)] = (u32)"graphics.library", [D(0)] = 0 };
     G.exec = zl_sys;
@@ -72,8 +100,7 @@ void tl_setup(void)                     /* at the library's initialisation: the 
     if (!G.gfx)
         return;
     zd_topaz = (u8 *)P32(G.gfx, ZO_GfxBase_DefaultFont);
-    for (u32 i = 0; tl_table[i].fn; i++) {
-        u32 r[14] = { [A(1)] = (u32)G.gfx, [A(0)] = (u32)tl_table[i].lvo, [D(0)] = (u32)tl_table[i].fn };
-        zl_call(zl_sys, -420, r);       /* SetFunction */
-    }
+    put(G.gfx, tl_table);
+    u32 i[14] = { [A(1)] = (u32)"intuition.library", [D(0)] = 0 };
+    put((u8 *)zl_call(zl_sys, -552, i), tl_itable);
 }

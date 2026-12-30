@@ -387,8 +387,8 @@ zx_Exit:
 zx_ColdReboot:
     move.l  #3,zr_how               /* ZH_REBOOT */
     bra.s   zs_catch
-/* a vector ZINE does not have: its slot is "jsr zx_unsup", so the return address is the slot + 6. One of graphics' may be
- * in the drawing library read beside the program (blob.c zb_late, d29 16.25): then the call goes on through its slot */
+/* a vector ZINE does not have: its slot is "jsr zx_unsup", so the return address is the slot + 6. One of graphics' or
+ * Intuition's may be in the drawing library read beside the program (blob.c zb_late, d29 16.25): then the call goes on through its slot */
 zx_unsup:
     movem.l %d0-%d1/%a0-%a1,-(%sp)
     move.l  16(%sp),-(%sp)
@@ -751,6 +751,8 @@ zs_LoadSeg:
     CF  zs_OpenWindow, c_OpenWindow, 1, %a0
     CF  zs_CloseWindow, c_CloseWindow, 1, %a0
     CF  zs_ModifyIDCMP, c_ModifyIDCMP, 2, %a0, %d0
+    CF  zs_SetMenuStrip, c_SetMenuStrip, 2, %a0, %a1
+    CF  zs_ClearMenuStrip, c_ClearMenuStrip, 1, %a0
     CF  zs_SetPointer, c_SetPointer, 1, %a0
     CF  zs_ViewPortAddress, c_ViewPortAddress, 1, %a0
     .globl  zs_SetRGB32             /* a0 the ViewPort, d0 the pen, d1-d3 red, green, blue */

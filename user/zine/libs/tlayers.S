@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* The whole-machine mode's layers.library with the rest of graphics' drawing (docs/d29-zine.md 16.25): its start, layers'
- * vectors in layers_lib.fd's order (0: a call no program has asked for) and graphics' calls (TG: the offset, the C
- * function, its registers), which tl_setup puts into graphics' slots when the library is loaded. */
+ * vectors in layers_lib.fd's order (0: a call no program has asked for) and graphics' and Intuition's calls (TG: the offset, the C
+ * function, its registers), which tl_setup puts into their slots when the library is loaded. */
 #include "zlib.i"
     LIBRARY layers.library, 40, 1, "layers 40.1 (28.12.2026) Zenix", tl_setup
     VEC tl_InitLayers               /* -30 */
@@ -97,6 +97,8 @@ tl_table:
     TGE 438, tl_nop
     TGE 654, tl_true
     TG  468, g_InitTmpRas, 3, %a0, %a1, %d0
+    TG  480, t_AddFont, 1, %a1
+    TG  486, t_RemFont, 1, %a1
     TG  504, g_AndRectRegion, 2, %a0, %a1
     TG  510, g_OrRectRegion, 2, %a0, %a1
     TG  516, g_NewRegion, 0
@@ -133,6 +135,14 @@ tl_table:
     TG  1038, g_SetRPAttrsA, 2, %a0, %a1
     TG  1044, g_GetRPAttrsA, 2, %a0, %a1
     TG  1056, g_WriteChunkyPixels, 7, %a0, %d0, %d1, %d2, %d3, %a2, %d4
+    .section .rodata.tltable,"a"
+    .long   0, 0
+/* Intuition's calls the blob has not */
+    .globl  tl_itable
+tl_itable:
+    .text
+    TG  114, g_DrawImage, 4, %a0, %a1, %d0, %d1
+    TG  216, g_PrintIText, 4, %a0, %a1, %d0, %d1
     .section .rodata.tltable,"a"
     .long   0, 0
     .text

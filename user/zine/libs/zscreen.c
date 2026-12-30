@@ -1684,11 +1684,13 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
     if (pens || like)
         for (i = 0; pens && i < 13 && pens[i] != 0xFFFF; i++)
             pp[i] = (u16)(pens[i] & 255);
-    else {                              /* the old look: all in the screen's DetailPen and BlockPen (measured on 3.1) */
-        static const u16 old[13] = { 0, 1, 1, 1, 1, 1, 0, 0, 1, 0, 1, 1, 1 };
+    else {      /* the old look (measured on 3.1, 15 pairs): lines, fills and texts in BlockPen, the texts on a fill in
+                 * DetailPen; a BlockPen of 0 changes places with DetailPen, and two equal pens count as 0 and 1 */
+        static const u8 old[13] = { 0, 1, 1, 1, 1, 1, 0, 0, 1, 0, 1, 1, 1 };
+        u16 line = dpen == bpen ? 1 : bpen ? bpen : dpen, on = dpen == bpen || !bpen ? 0 : dpen;
         for (i = 0; i < 13; i++)
-            pp[i] = i == P_BACK ? 0 : dpen == 255 || bpen == 255 ? old[i] : old[i] ? bpen : dpen;
-        pp[P_DETAIL] = pp[P_BARDETAIL] = dpen, pp[P_BLOCK] = pp[P_BARBLOCK] = bpen;
+            pp[i] = i == P_BACK ? 0 : old[i] ? line : on;
+        pp[P_DETAIL] = dpen, pp[P_BLOCK] = bpen;
     }
     pp[13] = 0xFFFF;
     P16(dri, 0) = 3, P16(dri, 2) = 13, P32(dri, 4) = (u32)pp, P32(dri, 8) = P32(rt->gfx, GB_DefaultFont);

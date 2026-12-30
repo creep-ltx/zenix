@@ -72,7 +72,7 @@ gx_missing:
     move.l  (%sp)+,%d0
     subq.l  #6,%d0
     move.l  %d0,-(%sp)
-    jsr     gx_missing_c            /* returns only with $ZINE_GPROBE: the call answers 0 */
+    jsr     gx_missing_c            /* returns for a reserved vector, and with $ZINE_GPROBE: 0 */
     addq.l  #4,%sp
     moveq   #0,%d0
     rts

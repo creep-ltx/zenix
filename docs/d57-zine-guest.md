@@ -5174,3 +5174,11 @@ Checked by `gcalls` (part a: `super bitmap` and the four lines after it).
 TurboBase asks how large the Workbench's screen is and opens a hires screen of that size. On a graphics card's desktop (800 x 600) that is more than the 288 lines an Amiga monitor shows without interlace, so
 the window showed the upper left part, every line twice: the program's first requester was cut off. A screen with exactly the desktop's size, larger than its mode shows, is shown whole now, in the desktop's pixels
 (`view_of` in `zscreen.c`). Checked by `tools/zine-screen-test.sh` (`gscreen desk`).
+### 29.3 The old look's pens, a requester's title, reserved vectors
+- **A black screen** (Galaxy mapper): a screen without `SA_Pens` whose DetailPen is 1 and BlockPen 0. The frames were drawn in BlockPen: black on black. Measured on AmigaOS 3.1 for 15 pairs: lines, fills
+  and texts are in BlockPen and the texts on a fill in DetailPen (23.59), but with a BlockPen of 0 the two change places, and two equal pens count as DetailPen 0 and BlockPen 1. `dri_Pens[DETAILPEN]` and
+  `[BLOCKPEN]` stay as asked. Checked by `gcalls` ("old look's pens").
+- **A requester without a title of its own** (`AutoRequest`, an EasyStruct with no `es_Title`) has its window's title, and "System Request" only when there is none, as the autodoc says.
+- **The fourth vector of every library** (-24) is reserved and answers 0, as on AmigaOS; it ended the program. Checked by `gcalls` ("reserved vector").
+
+ANSIEd's demo works on AmigaOS and not here: it calls dos 28 bytes under its base, a BCPL entry in the middle of a vector, to start a console handler of its own. It says "finddevice failed" in a requester.

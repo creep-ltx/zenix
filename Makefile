@@ -2275,7 +2275,7 @@ $(BUILD)/zinetests/zlibs: tools/tests/zine/zlibs.S tools/tests/zine/zt.i tools/m
 # ---- ZINE's guest mode (DESIGN D57, docs/d57-zine-guest.md 12): /lib/zine/guest, an ordinary user program (ZEXE,
 # libz, libdisplay) holding the shared parts of the blob (bcore, bmem, bdraw: built again here), the hunk loader and the
 # LVO names; the test programs g* (tools/tests/zine/g*.S) in /tests/zine ----
-GUESTOBJS := $(BUILD)/gq-guest.uo $(BUILD)/gq-gexec.uo $(BUILD)/gq-gdos.uo $(BUILD)/gq-gcmd.uo $(BUILD)/gq-zpath.uo $(BUILD)/gq-gintui.uo $(BUILD)/gq-gdraw.uo $(BUILD)/gq-gstub.o \
+GUESTOBJS := $(BUILD)/gq-guest.uo $(BUILD)/gq-gexec.uo $(BUILD)/gq-gdos.uo $(BUILD)/gq-gcmd.uo $(BUILD)/gq-zpath.uo $(BUILD)/gq-gintui.uo $(BUILD)/gq-gdraw.uo $(BUILD)/gq-gimage.uo $(BUILD)/gq-gstub.o \
              $(BUILD)/gq-ggad.uo $(BUILD)/gq-ggt.uo $(BUILD)/gq-gmenu.uo $(BUILD)/gq-greq.uo $(BUILD)/gq-gtimer.uo $(BUILD)/gq-ginput.uo $(BUILD)/gq-gblit.uo $(BUILD)/gq-gres.uo $(BUILD)/gq-gaudio.uo \
              $(BUILD)/gq-glayer.uo $(BUILD)/gq-garea.uo $(BUILD)/gq-gmore.uo $(BUILD)/gq-gdosm.uo $(BUILD)/gq-ginst.uo $(BUILD)/gq-gnotify.uo $(BUILD)/gq-gmores.o $(BUILD)/gq-gscreen.uo $(BUILD)/keys.no $(BUILD)/cfgfile.uo $(BUILD)/gq-bres.uo $(BUILD)/gq-bkeys.uo $(BUILD)/gq-gutil.uo $(BUILD)/gq-gname.uo $(BUILD)/gq-g47.uo \
              $(BUILD)/gq-bcore.uo $(BUILD)/gq-bmem.uo $(BUILD)/gq-bdraw.uo $(BUILD)/gq-butil.uo $(BUILD)/gq-bargs.uo \
@@ -2320,7 +2320,7 @@ $(BUILD)/zlibs/%.library: user/zine/libs/%.c user/zine/libs/%.S user/zine/bprop.
 	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/$*-s.o $(BUILD)/zlibs/$*-c.o $(BUILD)/zlibs/$*-lc.o -o $(BUILD)/zlibs/$*.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/$*.o $@
 # layers for the whole-machine mode (d29 16.25): the window mode's drawing files built once more, what is not called left out
-TLSRC := bdraw butil glayer garea gdraw gmore gutil g47
+TLSRC := bdraw butil glayer garea gdraw gimage gmore gutil g47
 TLOBJS := $(TLSRC:%=$(BUILD)/zlibs/tl-%.o) $(BUILD)/zlibs/tl-tlayers.o $(BUILD)/zlibs/tl-zlibc.o
 TLHDRS := user/zine/zhook.i $(ZINEH) user/libz.h user/usys.h user/zine/libs/zlib.i user/zine/zcf.i
 define TLOBJ

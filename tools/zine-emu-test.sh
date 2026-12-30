@@ -158,7 +158,7 @@ echo "$log" | grep -aq '^zgroup2=7' && ok "after gpasswd -a user zine the user r
 echo "$log" | grep -aq '^zgroup3=7' && ok "zine reads a 640 program of the group zine for a user in it as a supplementary group" || no "zine group, a group-readable program: $(echo "$log" | grep -a 'zgroup3' | tail -1)"
 echo "$log" | grep -aq '^zgroup4=1' && ok "zine refuses a 640 program of root's group to that user (it reads only what the user may)" || no "zine group, root's group: $(echo "$log" | grep -a 'zgroup4' | tail -1)"
 # 16.25: the rest of graphics' drawing and layers, from layers.library read when they are first asked for; the blitter's calls
-for t in "display facts" "blitter calls keep registers" assigns "pixel array written" "pixel array read" "pixel lines" "chunky pixels" "flood" "flood outline" bltpattern "mask blit" setmaxpen fontextent "layer scroll" "own layer" "line pattern"; do
+for t in "display facts" "own font" drawimage printitext "blitter calls keep registers" assigns "pixel array written" "pixel array read" "pixel lines" "chunky pixels" "flood" "flood outline" bltpattern "mask blit" setmaxpen fontextent "layer scroll" "own layer" "line pattern"; do
     echo "$log" | grep -aq "^gcalls: $t ok\$" && ok "the whole machine: gcalls $t" || no "the whole machine: gcalls $t: $(echo "$log" | grep -a "^gcalls: $t\|^ZINE: gcalls" | tail -2)"
 done
 echo "$log" | grep -aq '^draw-rc=0' && ok "gcalls draw ends with status 0" || no "gcalls draw: $(echo "$log" | grep -a '^draw-rc\|^ZINE: gcalls' | tail -2)"

@@ -51,6 +51,9 @@ void gx_missing_c(u32 slot)
 {
     if (gx_bs)
         slot = gx_bs->home(slot);
+    for (int i = 0; i < G.nlib; i++)    /* every library's fourth vector is reserved and answers 0 */
+        if (G.lib[i] && slot == (u32)G.lib[i] - 24)
+            return;
     if (probe < 0)
         probe = getenv("ZINE_GPROBE") != 0;
     for (int i = 0; i < G.nlib; i++) {

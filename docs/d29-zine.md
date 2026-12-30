@@ -1229,9 +1229,9 @@ no new interface:
 
 **Limits that are refused with their own message before the hand-over:** nested overlays (an overlay table inside a
 node), a `HUNK_BREAK` without a table, an overlaid root that does not start at hunk 0, a hunk table of more than
-16,384 slots (`ZH_MAXTAB`, so its size in bytes cannot wrap). At run time `LoadSeg` refuses a node over the root's
-own slots (only nodes after each other in the file are checked before), and says when ZINE's 4 overlaid programs or
-16 file handles are all in use.
+16,384 slots (`ZH_MAXTAB`, so its size in bytes cannot wrap). A part may take the place of the root's
+later hunks, never of hunk 0: a packed root's unpacker and packed data are replaced so (SonicDemo). `LoadSeg` says
+when ZINE's 4 overlaid programs or 16 file handles are all in use.
 
 **What overlaid programs still cannot do under ZINE:** a supervisor that calls BCPL
 through the global vector, or a dos function ZINE lacks (`ErrorReport` on a read error, `InternalLoadSeg`,
@@ -1259,7 +1259,7 @@ node the check takes. On hardware (2026-11-04, the owner's photos): Peek plays o
 `(tabsize + 1) * 4` (a 4-byte table, then writes 4 GB past it: now `ZH_MAXTAB`, and the host tests' skips that hid it
 removed, both sizes tested), and a last node ending with the file without `HUNK_END` got end 0 (the check then walked
 the root again as a node: now its end is the file's end, and a node that does not move on is refused). Also worked in:
-nodes over the root's slots refused at run time, `UnLoadSeg` closes the overlay handle only while it is still ZINE's,
+`UnLoadSeg` closes the overlay handle only while it is still ZINE's,
 each limit says its own name, the messages name the program loaded, an overlaid root must start at hunk 0, the
 emulator test no longer names a byte offset.
 
@@ -2632,6 +2632,14 @@ screens above GfxBase's `MaxDisplayRow` in its Copper list, and that was 0. `Dis
 `MaxDisplayColumn`, `NormalDisplayRows` and `NormalDisplayColumns`, `NormalDPMX` and `NormalDPMY`, `MicrosPerLine` and
 `MinDisplayColumn` now have the values measured on AmigaOS 3.2.1, as window mode has had. *Seen* in FS-UAE: the clock
 runs, Landscape shows its title. *Verified*: `gcalls draw` "display facts" in `tools/zine-emu-test.sh`.
+
+**Fonts, images and texts** (2026-12-30): graphics' `AddFont` and `RemFont`, and Intuition's `DrawImage` and `PrintIText`
+(`gimage.c`, the window mode's own, moved unchanged out of `ggad.c`), are in layers.library too: `zb_late` now loads it for a
+missing call of Intuition's as well. The BOOPSI images of an Image chain are left out. `SetMenuStrip`, `ResetMenuStrip` and
+`ClearMenuStrip` (in the blob) keep the strip in the Window and say once "NAME has menus: this mode does not show them".
+SonicArranger's demo (its overlay parts: 16.6) comes as far as `AddGList`: gadgets are not in this mode. *Verified*:
+`gcalls draw` ("own font", "drawimage", "printitext") in `tools/zine-emu-test.sh`. **Size:** tlayers.library 34,504 bytes,
+zine.blob 156,060.
 
 ### 16.26 Assigns a program makes itself (2026-12-28)
 

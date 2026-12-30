@@ -1402,7 +1402,7 @@ u32 c_RemAssignList(const char *name, u32 lock)
  * node at the handle's position into the table (zh_load_node) and leaves the handle after its HUNK_BREAK. The file
  * is the volume's copy (the whole program is in memory), so a node loads from memory. ---- */
 #define NOVL 4                          /* overlaid programs at once (the program, and what it loads itself) */
-static struct { u32 root, tab, tabn, ovl, ovlsize, fh, slot, ent, rootlast; } ovls[NOVL];
+static struct { u32 root, tab, tabn, ovl, ovlsize, fh, slot, ent; } ovls[NOVL];
 #define ERROR_FILE_NOT_OBJECT 121       /* dos/dos.h (NDK 3.2) */
 #define ERROR_BAD_HUNK 235
 
@@ -1470,7 +1470,7 @@ int zb_ovl_root(u32 ent, const u8 *f, const struct zh_info *inf, const struct zh
     zmemcpy((void *)ov, f + inf->ovl, osz);
     files[*(u32 *)((fh << 2) + 36)].pos = inf->end;
     ovls[k].root = seg, ovls[k].tab = tab, ovls[k].tabn = tabn, ovls[k].ovl = ov, ovls[k].ovlsize = osz;
-    ovls[k].fh = fh, ovls[k].slot = *(u32 *)((fh << 2) + 36), ovls[k].ent = ent, ovls[k].rootlast = inf->last;
+    ovls[k].fh = fh, ovls[k].slot = *(u32 *)((fh << 2) + 36), ovls[k].ent = ent;
     u32 code = work[0].addr + 8;
     if (work[0].size >= 8 + 24 && *(u32 *)(code + 4) == 0xABCDu) {
         *(u32 *)(code + 8) = fh;
@@ -1534,7 +1534,6 @@ u32 c_LoadSeg(const char *name, u32 tab, u32 fh)
         return 0;
     }
     int r = !work ? -ZE_NOMEM : name ? zh_load(f, fsize, &inf, &ops, work, &seg)
-          : inf.first <= ovls[k].rootlast ? -ZE_NOEXEC       /* never over the root's own slots */
           : zh_load_node(f, fsize, &inf, &ops, work, (zu8 *)ovls[k].tab, ovls[k].tabn, &seg);
     if (!r && name && inf.ovl && zb_ovl_root(ent, f, &inf, work, seg, name)) {
         unload(seg);
@@ -1554,8 +1553,7 @@ u32 c_LoadSeg(const char *name, u32 tab, u32 fh)
         say3(who, name ? "" : "'s overlay part", "");
         if (!name)
             say_at(" at byte ", start, "");
-        say3(r == -ZE_NOMEM ? "\n" : " (it relocates to a hunk not loaded, or lies outside its hunk table or over "
-             "the root's hunks)\n", "", "");
+        say3(r == -ZE_NOMEM ? "\n" : " (it relocates to a hunk not loaded, or lies outside its hunk table)\n", "", "");
         Z.ioerr = r == -ZE_NOMEM ? 103 : ERROR_BAD_HUNK;
         return 0;
     }
@@ -3227,6 +3225,17 @@ void c_CloseWindow(u8 *win)
         c_FreeSignal(mp[MP_SigBit]);
     zx_FreeMem((u32)win, WIN_SIZEOF + MP_SIZEOF);
 }
+/* SetMenuStrip(win a0, menu a1), ResetMenuStrip; ClearMenuStrip(win a0): the window keeps the strip, and nothing shows it */
+u32 c_SetMenuStrip(u8 *win, u32 menu)
+{
+    static u8 said;
+    if (win)
+        *(u32 *)(win + 28) = menu;
+    if (!said++)
+        say3("ZINE: ", Z.blk->name, " has menus: this mode does not show them\n");
+    return 1;
+}
+void c_ClearMenuStrip(u8 *win) { if (win) *(u32 *)(win + 28) = 0; }
 u32 c_ModifyIDCMP(u8 *win, u32 f) { if (win) *(u32 *)(win + 82) = f; return 1; }
 void c_SetPointer(u32 win) { (void)win; }
 /* ---- intuition: the public screen and screen buffers (16.12) ----
@@ -3388,7 +3397,7 @@ F(Open); F(Close); F(Seek); F(LoadSeg); F(UnLoadSeg);
 F(DoIO); F(SendIO); F(CheckIO); F(WaitIO); F(AbortIO);
 F(TimerBeginIO); F(TimerAbortIO); F(AddTime); F(SubTime); F(CmpTime); F(ReadEClock); F(GetSysTime);
 F(GetMsg); F(PutMsg); F(ReplyMsg); F(WaitPort); F(CreateMsgPort); F(DeleteMsgPort);
-F(ScreenToBack); F(ShowTitle); F(FreeCprList); F(UCopperListInit); F(CMove); F(CWait); F(CBump); F(FreeCopList); F(FreeVPortCopLists); F(FindDisplayInfo); F(NextDisplayInfo); F(GetDisplayInfoData); F(OpenWindowTagList); F(OpenWindow); F(CloseWindow); F(ModifyIDCMP); F(SetPointer); F(ViewPortAddress);
+F(ScreenToBack); F(ShowTitle); F(FreeCprList); F(UCopperListInit); F(CMove); F(CWait); F(CBump); F(FreeCopList); F(FreeVPortCopLists); F(FindDisplayInfo); F(NextDisplayInfo); F(GetDisplayInfoData); F(OpenWindowTagList); F(OpenWindow); F(CloseWindow); F(ModifyIDCMP); F(SetMenuStrip); F(ClearMenuStrip); F(SetPointer); F(ViewPortAddress);
 F(LoadRGB32); F(SetRGB32); F(OpenScreenTagList); F(OpenScreen); F(CloseScreen); F(ScreenToFront);
 F(LoadView); F(WaitTOF); F(WaitBlit); F(OwnBlitter); F(DisownBlitter); F(VBeamPos); F(SetRGB4); F(LoadRGB4);
 F(Output); F(Input); F(Write); F(Read); F(PutStr); F(VPrintf); F(VFPrintf); F(FPuts); F(FPutC); F(Flush); F(IoErr);
@@ -3476,7 +3485,7 @@ static void (*const dos_fn[])(void) = { zs_Read, zs_Write, zs_Input, zs_Output, 
     zs_GetProgramDir };
 static const u16 int_lvo[] = { 78, 210, 612, 198, 66, 252, 246, 606, 204, 72, 150, 270, 60, 300,
     510, 516, 426, 768, 774, 780,
-    474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294, 282, 348, 330 };
+    474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294, 282, 348, 330, 264, 702, 54 };
 static void (*const int_fn[])(void) = { zs_CloseWorkBench, zs_OpenWorkBench, zs_OpenScreenTagList, zs_OpenScreen,
     zs_CloseScreen, zs_ScreenToFront, zs_ScreenToBack, zs_OpenWindowTagList, zs_OpenWindow, zs_CloseWindow,
     zs_ModifyIDCMP, zs_SetPointer, zs_SetPointer, zs_ViewPortAddress,
@@ -3484,7 +3493,8 @@ static void (*const int_fn[])(void) = { zs_CloseWorkBench, zs_OpenWorkBench, zs_
     zs_ChangeScreenBuffer,
     zs_QueryOverscan, zs_WBenchTo, zs_WBenchTo, zs_ActivateWindow, zs_DisplayAlert, zs_AllocRemember,
     zs_FreeRemember, zs_DrawBorder, zs_EasyRequestArgs, zs_RethinkDisplay, zs_RethinkDisplay, zs_MakeScreen,
-    zs_MoveScreen, zs_ViewAddress, zs_ShowTitle, zs_AutoRequest, zs_IntuiTextLength };
+    zs_MoveScreen, zs_ViewAddress, zs_ShowTitle, zs_AutoRequest, zs_IntuiTextLength,
+    zs_SetMenuStrip, zs_SetMenuStrip, zs_ClearMenuStrip };
 _Static_assert(sizeof exec_lvo / 2 == sizeof exec_fn / sizeof exec_fn[0], "exec table");
 _Static_assert(sizeof gfx_lvo / 2 == sizeof gfx_fn / sizeof gfx_fn[0], "graphics table");
 _Static_assert(sizeof dos_lvo / 2 == sizeof dos_fn / sizeof dos_fn[0], "dos table");

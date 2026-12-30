@@ -405,7 +405,8 @@ int zh_check_rd(const zu8 *f, zu32 hlen, zu32 len, const struct zh_rd *rd, const
     if (e || !inf->ovl || rd)           /* from the file: the parts are not walked (the caller reads such a file
                                          * whole and checks it again in memory) */
         return e;
-    /* an overlaid program: every node after the table, each inside the root's hunk table */
+    /* an overlaid program: every node after the table, each inside the root's hunk table. Its first hunk may be one of
+     * the root's (node_rd refuses 0): a packed root's unpacker and packed data are replaced by the parts (SonicDemo) */
     zu32 p = inf->end;
     const zu8 *hp;
     while (len - p >= 4 && (hp = at(&w, p, 4)) && zbe32(hp) == HUNK_HEADER) {
@@ -413,7 +414,7 @@ int zh_check_rd(const zu8 *f, zu32 hlen, zu32 len, const struct zh_rd *rd, const
         e = node_rd(f, hlen, len, rd, p, name, &ni, msg, cap);
         if (e)
             return e;
-        if (ni.first <= inf->last || ni.last >= inf->tabsize || ni.end <= p) {
+        if (ni.last >= inf->tabsize || ni.end <= p) {
             w.pos = p + 4;
             return fail(&w, " is damaged (an overlay part's hunks are outside its hunk table, at byte ", p);
         }

@@ -85,13 +85,15 @@ void zb_waitblit(void)
     }
 }
 
-/* a call of graphics' this file set does not have (blobs.S zx_unsup; ret the slot + 6), made for the first time: the rest
+/* a call of graphics' or Intuition's this file set does not have (blobs.S zx_unsup; ret the slot + 6), made for the first time: the rest
  * of its drawing is in layers.library (libs/tlayers.c, d29 16.25), which puts its calls into the slots as it loads.
  * 1: the slot has changed, the call can go on (drawing is a task's, so dos may read the file) */
 u32 zb_late(u32 ret)
 {
     static u8 tried;
     u32 slot = ret - 6, g = Z.lib[1];
+    if (slot >= g || g - slot > ((const struct zlib *)g)->negsize)
+        g = Z.lib[3];
     if (tried || !g || slot >= g || g - slot > ((const struct zlib *)g)->negsize)
         return 0;
     tried = 1;

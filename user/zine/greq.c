@@ -113,6 +113,8 @@ static u8 *build(u8 *parent, const char *title, const char *body, const char *ch
         if (dps && dps != gx_wb())
             gx_req_scr = dps;
     }
+    if (!title && parent)               /* (the autodoc: no title of its own: the window's, else the system's) */
+        title = (const char *)P32(parent, WD_Title);
     u8 *w = (u8 *)gx_open_internal(x, y, iw, ih, title ? title : "System Request",
                                    idcmp | IDCMP_GADGETUP | IDCMP_RAWKEY | IDCMP_CLOSEWINDOW,
                                    WFLG_DRAGBAR | WFLG_DEPTHGADGET | WFLG_CLOSEGADGET | WFLG_ACTIVATE | WFLG_RMBTRAP,
@@ -254,7 +256,7 @@ u32 g_AutoRequest(u8 *parent, const u8 *body, const u8 *pos, const u8 *neg)
     }
     const char *ps = pos ? (const char *)P32(pos, IT_Text) : 0, *ns = neg ? (const char *)P32(neg, IT_Text) : 0;
     snprintf(t + TMAX, TMAX, "%s%s%s", ps ? ps : "", ps && ns ? "|" : "", ns ? ns : (ps ? "" : "OK"));
-    u8 *w = build(parent, "System Request", t, t + TMAX, 0);
+    u8 *w = build(parent, 0, t, t + TMAX, 0);
     zx_FreeMem((u32)t, TMAX * 2);
     if (!w)
         return 0;

@@ -12,8 +12,8 @@
  * whose HUNK_END is missing before the next hunk or the end of the file ends there).
  * Overlays (docs/d29-zine.md 16.6; the AmigaDOS Manual's "hunk_overlay", the Guru Book ch. 22.2.10): the root node,
  * then one HUNK_OVERLAY block (its length longword is the upper bound: length + 1 longwords follow, copied as they
- * are), then overlay nodes, each a HUNK_HEADER whose first hunk is after the root's and whose last is inside the
- * root's table size, its hunks, HUNK_BREAK. Bytes after the table that are not a node (data a program reads through
+ * are), then overlay nodes, each a HUNK_HEADER whose first hunk is not 0 and whose last is inside the root's table
+ * size, its hunks, HUNK_BREAK (one of the root's later hunks may be replaced: a packed root's are). Bytes after the table that are not a node (data a program reads through
  * its overlay file handle) are left alone. A node's relocations may name the hunks before its first (its ancestors,
  * found in the hunk table).
  * A HUNK_BREAK after the root's last hunk without an overlay table ends the program; what follows is data it reads

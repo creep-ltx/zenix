@@ -374,7 +374,7 @@ static void test_overlay(void)
     CHECK(zh_check(F, FL, "prog", &inf, msg, sizeof msg) == -ZE_NOEXEC && strstr(msg, "lists hunks it cannot have"), "ovl: a node in slot 0 refused (%s)", msg);
     build_ovl(0, 0);
     F[ov_a + 15] = 1; F[ov_a + 19] = 1; F[ov_a + 63] = 1;  /* node A in the root's slot 1 */
-    CHECK(zh_check(F, FL, "prog", &inf, msg, sizeof msg) == -ZE_NOEXEC && strstr(msg, "outside its hunk table"), "ovl: a node over the root's slots refused (%s)", msg);
+    CHECK(zh_check(F, FL, "prog", &inf, msg, sizeof msg) == 0, "ovl: a node in the place of the root's last hunk taken, as a packed root's is (%s)", msg);
     build_ovl(0, 0);
     F[11] = 3;                                          /* the root's table 3 slots: node B's slot 3 beyond */
     CHECK(zh_check(F, FL, "prog", &inf, msg, sizeof msg) == -ZE_NOEXEC && strstr(msg, "outside its hunk table"), "ovl: a node beyond the table refused (%s)", msg);

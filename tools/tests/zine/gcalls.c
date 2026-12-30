@@ -711,6 +711,27 @@ static void check_lines(void)
     }
     ok("line pattern", p && !bad, bad, rp[30]);
 }
+/* PrintIText: the letters Text draws at the same place, the RastPort's pens left as they were */
+static void check_itext(void)
+{
+    static u8 rp[100], it[20];
+    u32 r = (u32)rp, bm = C(Gfx, -918, _r[D0] = 64, _r[D1] = 32, _r[D2] = 2, _r[D3] = 1), bad = 0, set = 0;
+    C(Gfx, -198, _r[A1] = r), *(u32 *)(rp + 4) = bm;
+    if (bm) {
+        u32 base = *(u16 *)(rp + 62);
+        it[0] = 1, *(u16 *)(it + 4) = 2, *(u16 *)(it + 6) = 1, *(const char **)(it + 12) = "Hg";   /* pen 1, JAM1, 2,1 */
+        rp[25] = 2;
+        C(Int, -216, _r[A0] = r, _r[A1] = (u32)it, _r[D0] = 3, _r[D1] = 2);
+        bad = rp[25] != 2;
+        C(Gfx, -354, _r[A1] = r, _r[D0] = 0), C(Gfx, -342, _r[A1] = r, _r[D0] = 1);
+        C(Gfx, -240, _r[A1] = r, _r[D0] = 5, _r[D1] = 19 + base), C(Gfx, -60, _r[A1] = r, _r[A0] = (u32)"Hg", _r[D0] = 2);
+        for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 40; x++)
+                set += rpx(r, x, y), bad += rpx(r, x, y) != rpx(r, x, y + 16);
+        C(Gfx, -924, _r[A0] = bm);
+    }
+    ok("printitext", set > 20 && !bad, set, bad);
+}
 /* DrawImage: PlanePick, PlaneOnOff, a width that is no whole word, and the RastPort left as it was (22.19) */
 static void check_image(void)
 {
@@ -1119,6 +1140,19 @@ static void __attribute__((noinline)) check_insert(void)
  * with BlockPen, their gadgets drawn in pen 0 */
 static void __attribute__((noinline)) check_old_look(void)
 {
+    /* DetailPen, BlockPen, then what lines and fills are in and what texts on a fill are in (measured on 3.1) */
+    static const u8 pair[5][4] = { { 1, 0, 1, 0 }, { 0, 0, 1, 0 }, { 2, 2, 1, 0 }, { 0, 2, 2, 0 }, { 3, 1, 1, 3 } };
+    for (int i = 0; i < 5; i++) {
+        const u8 *q = pair[i];
+        u32 t[] = { 0x80000023, 320, 0x80000024, 60, 0x80000025, 2, 0x80000026, q[0], 0x80000027, q[1], 0 };
+        u32 c = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)t), d = c ? C(Int, -690, _r[A0] = c) : 0;
+        const u16 *n = d ? *(const u16 **)(d + 4) : 0;
+        ok("old look's pens", n && n[0] == q[0] && n[1] == q[1] && n[2] == q[2] && n[3] == q[2] && n[4] == q[2] && n[5] == q[2] &&
+           n[6] == q[3] && n[7] == 0 && n[9] == q[3] && n[10] == q[2], i, n ? n[2] << 4 | n[6] : 99);
+        if (c)
+            C(Int, -66, _r[A0] = c);
+    }
+    ok("reserved vector", C(Dos, -24) == 0, 0, 0);
     u32 st[] = { 0x80000023, 320, 0x80000024, 200, 0x80000025, 2, 0x80000026, 2, 0x80000027, 3, 0x80000028, (u32)"Old", 0 };
     u32 s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st), dri = s ? C(Int, -690, _r[A0] = s) : 0;
     u32 wt[] = { 0x80000064, 20, 0x80000065, 20, 0x80000066, 200, 0x80000067, 60, 0x80000070, s, 0x8000006B, 0x100E, 0 };
@@ -1584,11 +1618,25 @@ int gmain(void)
         const u16 *gb = (const u16 *)Gfx;       /* GfxBase's facts of the display, PAL (gfx_facts, blibs.c) */
         ok("display facts", gb[103] == 0x14 && gb[106] == 311 && gb[107] == 455 && gb[108] == 256 && gb[109] == 640 && gb[110] == 1226 &&
            gb[111] == 1299 && gb[116] == 16285 && gb[117] == 93, gb[106], gb[116]);
+        static u8 af[64] __attribute__((aligned(4)));       /* a font of the program's own, on the list and off it */
+        static struct { const char *n; u16 ys; u8 st, fl; } ta = { "zzadd.font", 8, 0, 0 };
+        const u8 *def = *(const u8 *const *)(Gfx + 154);
+        for (int i = 0; i < 52; i++)
+            af[i] = def[i];
+        *(const char **)(af + 10) = ta.n;
+        C(Gfx, -480, _r[A1] = (u32)af);                     /* AddFont */
+        u32 f1 = C(Gfx, -72, _r[A0] = (u32)&ta);            /* OpenFont */
+        C(Gfx, -78, _r[A1] = f1);                           /* CloseFont */
+        C(Gfx, -486, _r[A1] = (u32)af);                     /* RemFont */
+        u32 f2 = C(Gfx, -72, _r[A0] = (u32)&ta);
+        ok("own font", f1 == (u32)af && f2 != (u32)af, f1, f2);
         check_keeps();
         check_assign();
         check_gfx();
         check_layer();
         check_lines();
+        check_image();
+        check_itext();
         pr("gcalls: end\n", 0, 0, 0);
         return 0;
     }
@@ -1636,6 +1684,7 @@ int gmain(void)
     check_lines();
     check_borders();
     check_image();
+    check_itext();
     check_frame();
     check_closewb();
     check_old();
