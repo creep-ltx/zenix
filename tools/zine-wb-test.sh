@@ -40,7 +40,7 @@ want "a new file goes to the prefix's own folder" D E "gopen: LIBS:mine reads 0,
 want "the file is as it was" E F "F-0-done"
 want "zine workbench none: gone again" F G "gopen: zt.library not opened"
 want "... its files stay" F G "4"
-want "ZINE's own library when it is new enough" G2 H "gopen: rexxsyslib.library 36.1"
+want "ZINE's own library when it is new enough" G2 H "gopen: rexxsyslib.library 36.2"
 want "... the Workbench's when a newer one is asked for (its version from the RomTag)" G2 H "gopen: rexxsyslib.library 60.7"
 want "a newer dos.library than ZINE's: refused" G2 H "gopen: dos.library not opened"
 want "VSNPrintf: cut, the whole length answered" G2 H "gopen: VSNPrintf 13 <Workbench 4>"
