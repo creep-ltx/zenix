@@ -569,7 +569,8 @@ void gx_net_look(void);                 /* gexec.c: its sockets looked at, once 
 int gx_alive(u8 *task);
 const struct zc_ops *gx_zcon(void);
 extern u8 gx_vport[];                  /* gdosm.c: the volume's (23.9) */
-extern u8 gx_hport[], gx_cport[];      /* gdosm.c: the terminal's port (23.7), the console windows' (23.44) */
+int gx_fh_fd(u32 fh);                   /* gdos.c: a handle's descriptor */
+extern u8 gx_hport[], gx_cport[], gx_fport[];  /* gdosm.c: the terminal's port (23.7), the console windows' (23.44), the files' (25.3) */
 u32 gx_con_h(u32 id);                   /* gdos.c: a handle on console window id (~0: the one opened last), or 0 */
 int gx_con_poll(u32 fh);                /* ... a read of it now: 0 would wait, 1 has something, 2 the window is gone */
 void gx_reads_due(void);                /* gdosm.c: console reads sent as packets that can be answered now */

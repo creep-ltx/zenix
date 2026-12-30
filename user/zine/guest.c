@@ -1446,7 +1446,7 @@ static u32 ovl_node(u32 tab, u32 fh)
         gx_say("an overlay part loaded with a hunk table or file guest mode did not give");
         return 0;
     }
-    int fd = (int)P32(fh << 2, ZO_FileHandle_fh_Args), pos = sys_lseek(fd, 0, 1);
+    int fd = gx_fh_fd(fh), pos = sys_lseek(fd, 0, 1);
     struct ustat st;
     u8 *f = 0;
     if (pos < 0 || sys_fstat(fd, &st) < 0 || !st.size || !(f = file_buf(st.size)) || sys_lseek(fd, 0, 0) < 0 ||

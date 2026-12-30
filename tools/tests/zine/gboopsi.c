@@ -328,7 +328,7 @@ static void check_calls(void)
     s32 pen = (s32)C(Gfx, -954, _r[A0] = 0, _r[D0] = (u32)-1, _r[D1] = 0, _r[D2] = 0, _r[D3] = 0, _r[D4] = 0);
     s32 ex = (s32)C(Gfx, -954, _r[A0] = 0, _r[D0] = (u32)-1, _r[D1] = 0, _r[D2] = 0, _r[D3] = 0, _r[D4] = 1);
     u8 *pkt = (u8 *)C(Dos, -228, _r[D1] = 3, _r[D2] = 0);                       /* DOS_STDPKT */
-    int pk = pkt && *(u32 *)(pkt + 10) == (u32)pkt + 20 && *(u32 *)(pkt + 20) == (u32)pkt;
+    int pk = pkt && *(u32 *)(pkt - 10) == (u32)pkt && *(u32 *)pkt == (u32)pkt - 20;      /* (the packet itself: d57 25.3) */
     C(Dos, -234, _r[D1] = 3, _r[D2] = (u32)pkt);
     s32 d1[3] = { 10, 5, 0 }, d2[3] = { 10, 6, 0 };
     s32 cd = (s32)C(Dos, -738, _r[D1] = (u32)d1, _r[D2] = (u32)d2);

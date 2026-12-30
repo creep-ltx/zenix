@@ -34,7 +34,6 @@ u32 g_AssignPath(const char *name, const char *path);
 u32 g_AssignAdd(const char *name, u32 lk);
 u32 g_Lock(const char *name, s32 mode);
 void gx_assign_drop(const char *name);
-int gx_fh_fd(u32 fh);
 const char *gx_cwd(void);
 
 /* one command line at work: from the heap (a program's stack may be 4 KB) and one each (the wait lets another task of

@@ -25,7 +25,6 @@ u32 gx_lock_path(const char *path);     /* gdos.c: a shared lock on a Zenix path
 const char *gx_lk_path(u32 lk);
 u32 gx_open_path(const char *path);     /* ... a file opened by its Zenix path, IoErr set */
 u32 gx_dos_fail(int r);                 /* ... IoErr from a Zenix error: 0 */
-int gx_fh_fd(u32 fh);
 
 /* a word or a long of the process's exchanged: the old one */
 static u32 swap(u32 off, u32 v)
@@ -212,6 +211,7 @@ u32 g_DeviceProc(const char *name)      /* (-174): a port to send packets to: th
  * AmigaOS 3.2's More) is answered at once, as in take-over mode */
 u8 gx_hport[ZO_MsgPort_SIZEOF] __attribute__((aligned(4)));
 u8 gx_cport[ZO_MsgPort_SIZEOF] __attribute__((aligned(4)));     /* the console windows' (23.44): a packet names its window */
+u8 gx_fport[ZO_MsgPort_SIZEOF] __attribute__((aligned(4)));     /* every open file's (25.3): a packet names its handle */
 u8 gx_vport[ZO_MsgPort_SIZEOF] __attribute__((aligned(4)));     /* the volume Zenix:'s (23.9), answered the same way */
 u32 g_Info(u32 lk, u32 *id), g_IsInteractive(u32 fh), c_Output(void), g_WaitForChar(u32 fh, u32 usec);           /* gdos.c */
 /* what a program asks the volume itself (23.9): is it a file system, its size, its root (a lock 0 and an empty name) or
@@ -224,6 +224,8 @@ static u32 volume(u32 action, u32 a1, u32 a2)
         return DOSTRUE;
     case 25:                            /* ACTION_DISK_INFO */
         return g_Info(0, (u32 *)(a1 << 2));
+    case 26:                            /* ACTION_INFO */
+        return g_Info(a1, (u32 *)(a2 << 2));
     case 15:                            /* ACTION_FREE_LOCK */
         g_UnLock(a1);
         return DOSTRUE;
@@ -252,8 +254,40 @@ static u32 pkt_fh(u32 port, u32 action, u32 a1)
     u32 h = port == (u32)gx_cport ? gx_con_h(RW(action) ? a1 : ~0u) : 0;
     return h ? h : action == ACT_WRITE ? c_Output() : g_Input();
 }
+u32 g_ExamineFH(u32 fh, u8 *fib);
+/* a packet to an open file, a1 its handle's fh_Arg1 (25.3): a program that reads ahead sends its reads itself. Done at
+ * once; the rest is the volume's */
+#define ACT_SEEK 1008
+static u32 file_pkt(u32 action, u32 a1, u32 a2, u32 a3)
+{
+    u32 fh = !(a1 & 3) && c_TypeOfMem(a1) && P32(a1, ZO_FileHandle_fh_Args) == a1 && P32(a1, ZO_FileHandle_fh_Type) == (u32)gx_fport ? a1 >> 2 : 0;
+    if (fh)
+        switch (action) {
+        case ACT_READ:
+            return (u32)g_Read(fh, (char *)a2, (s32)a3);
+        case ACT_WRITE:
+            return c_Write(fh, (const char *)a2, (s32)a3);
+        case ACT_SEEK:
+            return (u32)g_Seek(fh, (s32)a2, (s32)a3);
+        case 1007:                      /* ACTION_END: dos's Close, which sent it, takes the handle away */
+            return DOSTRUE;
+        case 1022:                      /* ACTION_SET_FILE_SIZE */
+            return (u32)g_SetFileSize(fh, (s32)a2, (s32)a3);
+        case 1030:                      /* ACTION_COPY_DIR_FH */
+            return g_DupLockFromFH(fh);
+        case 1031:                      /* ACTION_PARENT_FH */
+            return g_ParentOfFH(fh);
+        case 1034:                      /* ACTION_EXAMINE_FH */
+            return g_ExamineFH(fh, (u8 *)(a2 << 2));
+        }
+    if (action == 27)                   /* ACTION_FLUSH: nothing is kept back */
+        return DOSTRUE;
+    return volume(action, a1, a2);
+}
 u32 g_DoPkt(u32 port, u32 action, u32 a1, u32 a2, u32 a3)
 {
+    if (port == (u32)gx_fport)
+        return file_pkt(action, a1, a2, a3);
     if (port == (u32)gx_vport)
         return volume(action, a1, a2);
     if (action == 994)                  /* ACTION_SCREEN_MODE: raw or cooked keys */
@@ -276,11 +310,11 @@ u32 g_DoPkt(u32 port, u32 action, u32 a1, u32 a2, u32 a3)
 }
 static void pkt_done(u8 *p, u32 *pk, u32 *m, u8 *reply, u32 r)
 {
-    int bad = !r || (RW(P32(pk, PKT_Type)) && r == ~0u);
+    int bad = !r || ((RW(P32(pk, PKT_Type)) || P32(pk, PKT_Type) == ACT_SEEK) && r == ~0u);
     P32(pk, PKT_Res2) = bad ? g_IoErr() : 0;
     P32(pk, PKT_Res1) = r;
     P32(pk, PKT_Port) = (u32)p;
-    if (m && reply && reply != gx_hport && reply != gx_cport && reply != gx_vport)
+    if (m && reply && reply != gx_hport && reply != gx_cport && reply != gx_vport && reply != gx_fport)
         c_PutMsg(reply, (u8 *)m);
 }
 /* a read by packet is answered when there is something to read (23.44): a program that waits for its keys and for other
@@ -335,7 +369,7 @@ static void pkt_do(u8 *p, u32 *pk, u32 *m, u8 *reply)
     }
     pkt_done(p, pk, m, reply, g_DoPkt((u32)p, a, a1, P32(pk, PKT_Arg1 + 4), P32(pk, PKT_Arg1 + 8)));
 }
-void gx_packet(u8 *p, u8 *m)            /* a message put on gx_hport, gx_cport or gx_vport: its ln_Name is the DosPacket */
+void gx_packet(u8 *p, u8 *m)            /* a message put on gx_hport, gx_cport, gx_vport or gx_fport: its ln_Name is the DosPacket */
 {
     u32 *pk = (u32 *)P32(m, ZO_Node_ln_Name);
     if (!pk || ((u32)pk & 1))

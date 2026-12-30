@@ -2024,7 +2024,7 @@ Its findings:
 | Finding | Done |
 |---|---|
 | 1: `DoGadgetMethodA` wrote the GadgetInfo over OM_SET's tag list | the third long for OM_NEW/SET/NOTIFY/UPDATE, the second for other methods (the autodoc's NOTES); gboopsi checks it with OM_SET |
-| 2: `AllocDosObject`'s type numbers | the NDK's: FILEHANDLE 0 (44), EXALLCONTROL 1, FIB 2, STDPKT 3 (68, its Message and DosPacket linked), CLI 4, RDARGS 5; gboopsi checks a packet |
+| 2: `AllocDosObject`'s type numbers | the NDK's: FILEHANDLE 0 (44), EXALLCONTROL 1, FIB 2, STDPKT 3 (68, its Message and DosPacket linked; the answer is the DosPacket: 25.3), CLI 4, RDARGS 5; gboopsi checks a packet |
 | 3: `ParseIX` matched key-ups too | down only by default, "upstroke" up only, "-upstroke" both (the commodities autodoc); gboopsi checks Esc down, up, Shift+Esc and "-upstroke" |
 | 4, 5: strgclass's buffer | the cursor and the first shown character clamped to the text at every set and key; `STRINGA_MaxChars` kept for a program's own buffer, which is set first whatever the tags' order; our own buffer at most 1,024 (limits.md) |
 | 6: boopsi.library loaded for every native library, fatal | loaded early only for muimaster.library and reqtools.library, and a failure there is said at the first BOOPSI call instead; the DrawInfo asked of the runtime each time (the ABI number 2) |
@@ -4882,3 +4882,18 @@ every pixel but the letters' own shapes.
 - **A string gadget's text is in pen 1 on pen 0**, whatever the screen's and the window's pens are. ZINE took the DrawInfo's text pen, which
   is `BlockPen` or `DetailPen` on a screen in the old look: black on black there. GadTools' keep the DrawInfo's.
 - **Checks:** gcalls `borderless`, `borderless bar`, `string pens`.
+
+### 25.3 Packets to an open file (2026-12-30)
+
+AmIRC loads itself: it reads its parts by five `ACTION_READ` packets sent at once and unpacks one while the next is read, as AmigaDOS's
+own asynchronous readers do. It started, asked and waited for ever. Two things were missing:
+
+- **An open file has a handler.** Its `fh_Type` is the port `gx_fport` (gdosm.c), its `fh_Arg1` names the handle; it was 0 before, which
+  on AmigaOS is `NIL:`, whose handle keeps the 0. A packet put on that port, or sent by `DoPkt` or `SendPkt`, is done at once and answered:
+  `ACTION_READ`, `WRITE`, `SEEK`, `SET_FILE_SIZE`, `EXAMINE_FH`, `COPY_DIR_FH`, `PARENT_FH`, `FLUSH`, `END` (the handle itself goes with
+  dos's `Close`), and what the volume's port answers (23.9), `ACTION_INFO` new there. The descriptor is in `fh_Buf` now.
+- **`AllocDosObject(DOS_STDPKT)` answers the DosPacket**, as the autodoc says, not the StandardPacket it lies in: the packet had no
+  message, so no answer ever came. A `DOS_FILEHANDLE` has its `fh_Pos` and `fh_End` -1.
+- **Also looked at:** AmiFTP opens its window at 192 x 117 on AmigaOS 3.2 too. Opened and drew at once: WookieChat, AmiGemini, GoFetch,
+  Charon, AmFinger, AmiTradeCenter, AmigaMap, AmiPOP, ArLan, Apartee. Grapevine wants `socket.library` (another network), Iris `bgui.library`.
+- **Checks:** gcalls `file packets`, gboopsi's packet.

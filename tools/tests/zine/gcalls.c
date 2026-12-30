@@ -490,6 +490,20 @@ static void check_process(void)
     *(u32 *)((u8 *)msg + 10) = (u32)pk;
     C(Dos, -246, _r[D1] = (u32)pk, _r[D2] = port, _r[D3] = port);
     ok("packets", C(Sys, -372, _r[A0] = port) == (u32)msg && pk[3] == 0 && pk[4] == 209, pk[3], pk[4]);
+    /* packets to an open file (25.3): what a program that reads ahead puts on its fh_Type itself, fh_Arg1 naming the handle */
+    u32 fh = open("T:gcalls.k", 1006), *h = (u32 *)(fh << 2), nil = open("NIL:", 1006);
+    static char rd[8];
+    pk[1] = port, pk[2] = 'W', pk[5] = h[9], pk[6] = (u32)"packet", pk[7] = 6;
+    C(Sys, -366, _r[A0] = h[2], _r[A1] = (u32)msg);     /* PutMsg */
+    u32 back = C(Sys, -372, _r[A0] = port) == (u32)msg, wr = pk[3];
+    s32 at = (s32)C(Dos, -240, _r[D1] = h[2], _r[D2] = 1008, _r[D3] = h[9], _r[D4] = 2, _r[D5] = (u32)-1);    /* DoPkt: ACTION_SEEK */
+    pk[1] = port, pk[2] = 'R', pk[6] = (u32)rd, pk[7] = 8;
+    C(Sys, -366, _r[A0] = h[2], _r[A1] = (u32)msg);
+    back += C(Sys, -372, _r[A0] = port) == (u32)msg;
+    ok("file packets", back == 2 && wr == 6 && at == 6 && pk[3] == 4 && rd[0] == 'c' && rd[3] == 't' && !rd[4] && pk[1] == h[2] && !((u32 *)(nil << 2))[2],
+       wr << 16 | (u32)at, pk[3]);
+    close(nil), close(fh);
+    C(Dos, -72, _r[D1] = (u32)"T:gcalls.k");
     C(Sys, -672, _r[A0] = port);
 }
 

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* The guest runtime's dos (DESIGN D57, docs/d57-zine-guest.md 12.4): real Zenix files through Zenix descriptors (a
- * FileHandle's fh_Args is the descriptor), Amiga names through the prefix's assigns, locks that hold a Zenix path (never
+ * FileHandle's fh_Buf is the descriptor), Amiga names through the prefix's assigns, locks that hold a Zenix path (never
  * a descriptor: NFD is 16), processes made by CreateNewProc. Written from the AmigaDOS Manual and the RKRM's dos
  * autodocs (behaviour), the NDK's names and numbers. */
 #include "guest.h"
@@ -24,6 +24,7 @@
 #define MODE_READWRITE 1004
 #define SHARED_LOCK -2
 #define EXCLUSIVE_LOCK -1
+#define FH_FD ZO_FileHandle_fh_Buf      /* where a handle's descriptor is (a console window's number too) */
 #define FH_OWN 1                        /* fh_Arg2: the runtime opened the descriptor (Close closes it) */
 #define FH_CON 2                        /* fh_Arg2: a console window (19.4): fh_Args its number in zcon.library */
 
@@ -257,8 +258,9 @@ void gx_dos_init(void)
     read_assigns();
     gx_port_init(gx_hport, 0, 0);
     gx_port_init(gx_cport, 0, 0);
+    gx_port_init(gx_fport, 0, 0);
     gx_port_init(gx_vport, 0, 0);
-    gx_hport[ZO_MsgPort_mp_Flags] = gx_cport[ZO_MsgPort_mp_Flags] = gx_vport[ZO_MsgPort_mp_Flags] = 2;     /* PA_IGNORE */
+    gx_hport[ZO_MsgPort_mp_Flags] = gx_cport[ZO_MsgPort_mp_Flags] = gx_vport[ZO_MsgPort_mp_Flags] = gx_fport[ZO_MsgPort_mp_Flags] = 2;     /* PA_IGNORE */
     G.in_fh = gx_fh_new(0, 0);
     G.out_fh = gx_fh_new(1, 0);
 }
@@ -476,10 +478,12 @@ u32 gx_fh_new(int fd, int own)
     u8 *fh = (u8 *)gx_alloc(ZO_FileHandle_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR);
     if (!fh)
         return 0;
-    P32(fh, ZO_FileHandle_fh_Args) = (u32)fd;
+    P32(fh, FH_FD) = P32(fh, ZO_FileHandle_fh_Args) = (u32)fd;
     P32(fh, ZO_FileHandle_fh_Arg2) = own ? FH_OWN : 0;
     if (!own && sys_isatty(fd))
         P32(fh, ZO_FileHandle_fh_Type) = (u32)gx_hport;     /* packets to the terminal (23.7) */
+    if (own)                            /* a file's go to gx_fport, which knows the handle by its fh_Arg1 (25.3) */
+        P32(fh, ZO_FileHandle_fh_Type) = (u32)gx_fport, P32(fh, ZO_FileHandle_fh_Args) = (u32)fh;
     P32(fh, ZO_FileHandle_fh_Pos) = 0xFFFFFFFFu;
     P32(fh, ZO_FileHandle_fh_End) = 0xFFFFFFFFu;
     return (u32)fh >> 2;
@@ -487,7 +491,7 @@ u32 gx_fh_new(int fd, int own)
 /* Files open at once (23.30): a process has NFD descriptors, an Amiga program as many files as it likes. NPLAIN of the
  * files opened by name hold a descriptor; past that the one used longest ago is parked: its descriptor closed, its
  * place kept, both back when it is used next. Private fields: fh_Link the next such handle, fh_Funcs the place of a
- * parked one, fh_Func2 when it was used, fh_Func3 its path (0: never parked), fh_Args PARKED */
+ * parked one, fh_Func2 when it was used, fh_Func3 its path (0: never parked), fh_Buf PARKED */
 #define NPLAIN 8
 #define PARKED -2
 static u32 named, nplain, used;         /* (the first handle, an address) */
@@ -496,16 +500,16 @@ static void park(void)
     u32 best = 0;
     struct ustat st;
     for (u32 h = named; h; h = P32(h, ZO_FileHandle_fh_Link)) {
-        int fd = (int)P32(h, ZO_FileHandle_fh_Args);
+        int fd = (int)P32(h, FH_FD);
         if (fd >= 0 && P32(h, ZO_FileHandle_fh_Func3) && (!best || P32(h, ZO_FileHandle_fh_Func2) < P32(best, ZO_FileHandle_fh_Func2)) &&
             sys_fstat(fd, &st) == 0 && (st.mode & S_IFMT) == S_IFREG)
             best = h;
     }
-    int fd = best ? (int)P32(best, ZO_FileHandle_fh_Args) : -1, at = fd >= 0 ? sys_lseek(fd, 0, 1) : -1;
+    int fd = best ? (int)P32(best, FH_FD) : -1, at = fd >= 0 ? sys_lseek(fd, 0, 1) : -1;
     if (at < 0)
         return;
     P32(best, ZO_FileHandle_fh_Funcs) = (u32)at;
-    P32(best, ZO_FileHandle_fh_Args) = (u32)PARKED;
+    P32(best, FH_FD) = (u32)PARKED;
     sys_close(fd);
     nplain--;
 }
@@ -521,16 +525,16 @@ static int fd_of(u32 fh)
     u8 *f = (u8 *)(fh << 2);
     if (P32(f, ZO_FileHandle_fh_Func2))
         P32(f, ZO_FileHandle_fh_Func2) = ++used;
-    if ((int)P32(f, ZO_FileHandle_fh_Args) == PARKED) {
+    if ((int)P32(f, FH_FD) == PARKED) {
         int fd = open_rw((const char *)P32(f, ZO_FileHandle_fh_Func3));
         if (fd < 0)
             return -1;
         sys_lseek(fd, (s32)P32(f, ZO_FileHandle_fh_Funcs), 0);
-        P32(f, ZO_FileHandle_fh_Args) = (u32)fd;
+        P32(f, FH_FD) = (u32)fd;
         if (++nplain > NPLAIN)
             park();
     }
-    return (int)P32(f, ZO_FileHandle_fh_Args);
+    return (int)P32(f, FH_FD);
 }
 /* path p is renamed to q, or deleted (q 0): its open handles follow, a deleted one's descriptor stays open */
 static void fh_moved(const char *p, const char *q)
@@ -557,7 +561,7 @@ static int ttycon = -1, ttyraw;
 static int con_of(u32 fh)
 {
     int w = win_of(fh);
-    return w >= 0 || !ttyraw || !fh || !P32(fh << 2, ZO_FileHandle_fh_Type) ? w : ttycon;
+    return w >= 0 || !ttyraw || !fh || P32(fh << 2, ZO_FileHandle_fh_Type) != (u32)gx_hport ? w : ttycon;
 }
 static u32 con_fh(int id)
 {
@@ -578,7 +582,7 @@ u32 gx_con_h(u32 id)                    /* a packet's handle: the console port's
         id = (u32)lastcon;
     if (!gx_zc || id > 255)
         return 0;
-    P32(h, ZO_FileHandle_fh_Args) = id, P32(h, ZO_FileHandle_fh_Arg2) = FH_CON;
+    P32(h, FH_FD) = P32(h, ZO_FileHandle_fh_Args) = id, P32(h, ZO_FileHandle_fh_Arg2) = FH_CON;
     return (u32)h >> 2;
 }
 u32 gx_con_open(const char *spec)
@@ -626,6 +630,8 @@ static u32 fh_named(int fd, const char *p)
         ioerr(ERROR_NO_FREE_STORE);
         return 0;
     }
+    if (!strcmp(p, "/dev/null"))
+        P32(fh << 2, ZO_FileHandle_fh_Type) = 0;        /* (NIL: has no handler, and programs look) */
     char *k = (char *)c_AllocVec(n, MEMF_PUBLIC);
     if (k)
         memcpy(k, p, n);
@@ -700,10 +706,10 @@ u32 g_Close(u32 fh)
         gx_reads_end((u32)win_of(fh));
         gx_zc->close(win_of(fh));
     } else if (P32(f, ZO_FileHandle_fh_Arg2) & FH_OWN)
-        sys_close((int)P32(f, ZO_FileHandle_fh_Args));      /* (a parked one's: no descriptor, nothing) */
+        sys_close((int)P32(f, FH_FD));      /* (a parked one's: no descriptor, nothing) */
     for (u32 *l = &named; *l; l = &P32(*l, ZO_FileHandle_fh_Link))
         if (*l == (u32)f) {
-            nplain -= (int)P32(f, ZO_FileHandle_fh_Args) >= 0;
+            nplain -= (int)P32(f, FH_FD) >= 0;
             *l = P32(f, ZO_FileHandle_fh_Link);
             break;
         }
@@ -742,7 +748,7 @@ u32 c_Write(u32 fh, const char *buf, s32 n)
     if (n < 0)
         return (u32)-1;
     int id = win_of(fh);
-    if (id < 0 && ttycon >= 0 && fh && P32(fh << 2, ZO_FileHandle_fh_Type))
+    if (id < 0 && ttycon >= 0 && fh && P32(fh << 2, ZO_FileHandle_fh_Type) == (u32)gx_hport)
         id = ttycon;                    /* (cooked again too: a program turns the cursor on last) */
     if (id >= 0)
         return (u32)gx_zc->write(id, buf, n);
@@ -1542,7 +1548,7 @@ u32 g_GetProgramDir(void)
 u32 g_SetProgramDir(u32 lk) { u32 o = g_GetProgramDir(); pd = lk; return o; }       /* (-594) */
 /* AllocDosObject(type d1, tags d2) (-228): the NDK's types (dos/dos.h) DOS_FILEHANDLE 0 (44 bytes), DOS_EXALLCONTROL 1
  * (16), DOS_FIB 2 (260), DOS_STDPKT 3 (a StandardPacket, 68: its Message's mn_Node.ln_Name pointing at its DosPacket, and
- * the packet's dp_Link back at the Message, as the autodoc sets them up), DOS_CLI 4 (64), DOS_RDARGS 5 (32), cleared;
+ * the packet's dp_Link back at the Message; the packet's address is the answer, as the autodoc says), DOS_CLI 4 (64), DOS_RDARGS 5 (32), cleared;
  * FreeDosObject(type d1, ptr d2) (-234) */
 u32 g_AllocDosObject(u32 type, u32 *tags)
 {
@@ -1551,11 +1557,13 @@ u32 g_AllocDosObject(u32 type, u32 *tags)
     if (type >= sizeof size / 2 || !size[type])
         return 0;
     u32 m = c_AllocVec(size[type], MEMF_PUBLIC | MEMF_CLEAR);
+    if (m && !type)
+        P32(m, ZO_FileHandle_fh_Pos) = P32(m, ZO_FileHandle_fh_End) = 0xFFFFFFFFu;
     if (m && type == 3)
-        P32(m, 10) = m + 20, P32(m, 20) = m;      /* the Message (20 bytes), then the DosPacket */
+        P32(m, 10) = m + 20, P32(m, 20) = m, m += 20;     /* the Message (20 bytes), then the DosPacket, which is the answer (25.3) */
     return m;
 }
-void g_FreeDosObject(u32 type, u32 p) { (void)type; if (p) c_FreeVec(p); }
+void g_FreeDosObject(u32 type, u32 p) { if (p) c_FreeVec(type == 3 ? p - 20 : p); }
 /* CompareDates(date1 d1, date2 d2) (-738): <0 when date1 is later, 0 the same, >0 when date2 is later */
 s32 g_CompareDates(const s32 *a, const s32 *b)
 {
