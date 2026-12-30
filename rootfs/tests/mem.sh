@@ -24,6 +24,9 @@ warm=$(fastfree)        # (and one reading: with memory protection its pipeline'
 before=$(fastfree)
 churn 100
 after=$(fastfree)
+if [ "$after" -lt "$before" ]; then     # a service that started meanwhile (35 KB, seen once) or a leak? A leak goes on
+    before=$after; churn 100; after=$(fastfree)
+fi
 if [ "$after" -ge "$before" ]; then echo "mem: shell churn kept memory flat ($before KB -> $after KB) ok"
 else echo "mem: shell churn lost $(( before - after )) KB ($before KB -> $after KB) FAILED"; fi
 

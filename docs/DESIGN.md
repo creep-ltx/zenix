@@ -155,6 +155,7 @@ commit messages and the branch names.
 | D135 | The mouse's scroll wheel: read by the kernel, a step a key code to the window under the pointer | below |
 | D136 | A benchmark, `bench` | [d136-bench.md](d136-bench.md) |
 | D137 | A graphics card's screens and windows (8, 16 and 32 bits a pixel) for Amiga programs in Zenith | [d137-zine-rtg.md](d137-zine-rtg.md) |
+| D138 | A plan for running disk images (ADF), not built | [d138-adf.md](d138-adf.md) |
 
 ## Goal
 A Unix-like system (processes, `/` filesystem, pipes, signals, a shell) for the Amiga that is fast and uses
@@ -793,3 +794,8 @@ a comparison with a stock A1200 or a saved run. A package of its own (it was in 
 ZINE's cybergraphics.library has modes of 8, 16 and 32 bits a pixel in Zenith on a deep screen. A BitMap with one chunky plane,
 marked in its `pad` word; graphics.library hands drawing on it to the library, so a program that never opens it pays one compare a call.
 `DPY_PIXELS` shows it from where it lies, by three new formats. docs/d137-zine-rtg.md.
+
+## D138. Running disk images (a plan, 2026-12-30)
+
+ADFs of games and demos, in ZINE and beside it: the ways, a trial of 158 disks and a proposed order.
+**Nothing is built before the partner's yes.** See [d138-adf.md](d138-adf.md).

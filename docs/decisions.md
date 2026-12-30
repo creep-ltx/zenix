@@ -709,3 +709,8 @@ the prefix, uninstall undoes it, and the missing-file window asks for a missing 
 Zenith's Amiga Programs, for one program (its assigns, how it starts) and for all of them (docs/d57-zine-guest.md, its own section).
 "Maybe a shared libs, fonts dir?" (the same day): the prefix's `SYS/Libs` and `SYS/Fonts` are that already; the settings window shows them, with
 a button that adds a file and one that opens the folder.
+
+## 2026-12-30: a plan for disk images (partner)
+
+"Yes, I want a plan for running ADF games, or basically an ADF that includes some demos also", and "an ADF is an ADF, and if it contains a game or
+a demo, it shouldn't really matter" (dictated). Approved: the plan and a trial (docs/d138-adf.md). Building any of it waits for another yes.

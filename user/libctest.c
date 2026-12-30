@@ -640,8 +640,18 @@ static void t_helpers(void)
     close(n);
 }
 
+/* the test disk's own users are there? Read from the file itself, not through what is tested */
+static int test_users(void)
+{
+    char b[1024]; int fd = open("/etc/passwd", O_RDONLY), n = fd < 0 ? 0 : read(fd, b, sizeof b - 1);
+    if (fd >= 0) close(fd);
+    b[n > 0 ? n : 0] = 0;
+    return strstr(b, "\nuser:") && strstr(b, "\nguest:");
+}
+
 static void t_users(void)
 {
+    if (!test_users()) { printf("-- the user and group checks want the test disk's users: left out\n"); return; }
     struct passwd *pw = getpwnam("root");
     check("getpwnam root", pw && pw->pw_uid == 0 && pw->pw_gid == 0 && !strcmp(pw->pw_dir, "/") &&
           !strcmp(pw->pw_shell, "/bin/sh"), "");

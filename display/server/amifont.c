@@ -352,6 +352,8 @@ static const char *load(const u8 *d, unsigned n, struct af_font *f, void *(*allo
         int adv = f->prop ? space + kern : (int)xs;
         if (!w && ptr[2] && !space && !kern)
             adv = 0;                                    /* an empty slot of a fixed-width font: not a blank as wide */
+        if (!w && adv < 0)
+            adv = 0;                                    /* no picture and a step back (Garamond's | in 23): an empty slot too */
         if (adv < 0 || adv > 255)
             return "a glyph's width is negative or past 255";
         u32 c = lo + e;

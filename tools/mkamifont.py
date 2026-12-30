@@ -305,6 +305,10 @@ def cases(d):
     # the default glyph just past its row, inside the hunk (DCTelnet's IBM 11): AmigaOS reads on in the next row
     b = bytearray(data); struct.pack_into(">HH", b, ploc + 4 * (zt.hi - zt.lo + 1), mod * 8, 8)
     font("default-past-row", hunkfile(bytes(b), relocs), expect_ok(zt))
+    # a character without a picture that steps back (Garamond 23's | and backslash): an empty slot, the font is read
+    b = bytearray(data); struct.pack_into(">h", b, pkern + 2 * 14, -2)
+    struct.pack_into(">h", b, struct.unpack_from(">I", data, TF + 44)[0] + 2 * 14, 1)
+    font("empty-steps-back", hunkfile(bytes(b), relocs), expect_ok(zt))
     b = bytearray(data); struct.pack_into(">h", b, pkern + 2 * 5, 1000)
     font("kern-huge", hunkfile(bytes(b), relocs), "bad")
     b = bytearray(data_c); b[TF + 54] = 9

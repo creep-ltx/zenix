@@ -167,7 +167,8 @@ int main(int argc, char **argv)
     /* big blocks (a region each while there are some to spare, then in the chunks): malloc must say NULL when the
      * memory or the regions run out, and free must give them back so that the next one works */
     static void *big[4096]; int nb = 0;
-    while (nb < 4096 && (big[nb] = malloc(65536))) nb++;
+    /* from the 2048th on the blocks double every 256, so a machine with 2 GB runs out too */
+    while (nb < 4096 && (big[nb] = malloc(65536u << (nb < 2048 ? 0 : (nb - 2048) / 256)))) nb++;
     dprintf(1, "badptr: %d big blocks before NULL\n", nb);
     check("malloc says NULL when the memory or the regions run out", nb > 0 && nb < 4096);
     for (int i = 0; i < nb; i++) free(big[i]);
