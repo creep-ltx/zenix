@@ -557,7 +557,8 @@ ENVIRONMENT
                    first shown, which libraries it loaded, every
                    desktop event and IDCMP message (quiet: not those
                    two), and the memory regions it held, on its error
-                   output (the tests' aid)
+                   output (the tests' aid); also what the program
+                   writes to exec's debug output (RawPutChar)
     ZINE_GPROBE    a call guest mode lacks is said and answers 0
                    instead of stopping the guest (a list of what a
                    program needs; it may go wrong after the first)

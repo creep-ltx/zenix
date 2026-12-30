@@ -161,7 +161,7 @@ send zine -g /tests/zine/gcalls take; echo take-rc=$?-$((40+38))\r
 wait -78 60
 send zine -g /tests/zine/gcalls patch; echo patch-rc=$?-$((40+37))\r
 wait -77 60
-send zine -g /tests/zine/gcalls view; echo view-rc=$?-$((40+36))\r
+send ZINE_GDEBUG=1 zine -g /tests/zine/gcalls view; echo view-rc=$?-$((40+36))\r
 wait -76 60
 send zine -g /tests/zine/gcalls new; echo new-rc=$?-$((40+35))\r
 wait -75 60
@@ -1075,6 +1075,8 @@ hello_checks() {    # $1 the part
     check "$1: a call guest mode lacks, patched by the program; the old one ends it with that call's name (status 3)" $?
     has 'zine: gcalls needs the whole machine (its own display: LoadView at [0-9a-f]*): zine -t gcalls' && has '^view-rc=3-76'
     check "$1: LoadView of a View of the program's own is told to use zine -t (status 3)" $?
+    has 'debug: view said' && ! has 'new said'
+    check "$1: exec's debug output (RawPutChar) is shown with ZINE_GDEBUG only" $?
     has '^gcalls: no ViewPortExtra ok' && has 'zine: gcalls needs the whole machine (its own display: GfxNew at 1): zine -t gcalls' && has '^new-rc=3-75'
     check "$1: GfxNew for a View of the program's own is told to use zine -t (status 3)" $?
 }

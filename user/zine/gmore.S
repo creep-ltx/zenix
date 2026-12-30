@@ -67,7 +67,7 @@ gm_getcc:
     MORE 0, 492, g_RemNode, 1, %a1      /* RemResource */
     ENTRY 0, 504, gm_nop                /* RawIOInit */
     ENTRY 0, 510, gm_true               /* RawMayGetChar: none */
-    ENTRY 0, 516, gm_nop                /* RawPutChar: no serial port of the guest's */
+    MORE 0, 516, g_RawPutChar, 1, %d0   /* the debug output (25.6) */
     ENTRY 0, 528, gm_getcc
     MORE 0, 540, g_Procure, 2, %a0, %a1
     MORE 0, 546, g_Vacate, 2, %a0, %a1

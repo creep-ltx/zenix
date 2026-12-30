@@ -4923,3 +4923,9 @@ size and the most colours it has. The answers were measured on AmigaOS 3.1 with 
   (`DIPF_IS_WB`), so no HAM and no extra-halfbrite; those with fewer planes than `MinDepth` are left out; then `ASLSM_FilterFunc`.
 - **Not done:** `ASLSM_CustomSMList` and the window with a mode's properties (`InitialInfoOpened`).
 - **Checks:** `gasl` ("with every gadget", "another mode chosen").
+
+### 25.6 What a program says to the debug port (2026-12-30)
+
+`RawPutChar` was dropped. Libraries and ports from other systems say there why they give up (biniax, an SDL game: no graphics card mode).
+With `ZINE_GDEBUG` each line is said on the error output, as "debug: ..."; without it the call does nothing, as before.
+**Checks:** `gcalls view` ("the debug output").

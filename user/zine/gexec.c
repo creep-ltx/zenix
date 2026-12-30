@@ -215,6 +215,23 @@ u32 gx_chip_region(u32 size, u32 *base, u32 *rsize)
 
 /* AvailMem(attributes d1): the arenas' free bytes and what Zenix's free memory would give (MEMF_LARGEST: the
  * largest of both) */
+/* RawPutChar(char d0) (-516): exec's debug output goes to the serial port; here with ZINE_GDEBUG to the error output, a line at a
+ * time: a program that stops often says why there (25.6) */
+void g_RawPutChar(u32 c)
+{
+    static char b[100];
+    static u8 n;
+    static signed char on = -1;
+    if (on < 0)
+        on = getenv("ZINE_GDEBUG") != 0;
+    c &= 0xFF;
+    if (!on || !c || c == 13)
+        return;
+    if (c != 10)
+        b[n++] = (char)c;
+    if (n && (c == 10 || n == sizeof b - 1))
+        b[n] = 0, n = 0, gx_say("debug: %s", b);
+}
 /* AllocAbs(size d0, location a1) (-204): memory at a fixed address; a guest owns no address of its choosing, so 0 (the
  * autodoc's answer when the memory is taken) */
 u32 g_AllocAbs(u32 size, u32 at) { (void)size, (void)at; return 0; }

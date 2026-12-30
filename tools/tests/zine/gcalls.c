@@ -27,6 +27,12 @@ static void pr(const char *f, u32 a, u32 b, u32 c)
     u32 v[3] = { a, b, c };
     C(Dos, -954, _r[D1] = (u32)f, _r[D2] = (u32)v);    /* VPrintf */
 }
+/* to exec's debug output (RawPutChar) */
+static void raw(const char *s)
+{
+    while (*s)
+        C(Sys, -516, _r[D0] = (u32)(unsigned char)*s++);
+}
 static void ok(const char *what, int good, u32 a, u32 b)
 {
     pr(good ? "gcalls: %s ok\n" : "gcalls: %s BAD %ld %ld\n", (u32)what, a, b);
@@ -1482,11 +1488,13 @@ int gmain(void)
     }
     if (as && as[0] == 'v') {           /* "view": LoadView of a View of its own ends it too (23.25, 23.27) */
         static u32 view[8];
+        raw("view said\r\n");           /* shown: run with ZINE_GDEBUG (25.6) */
         C(Gfx, -222, _r[A1] = (u32)view);
         pr("gcalls: end\n", 0, 0, 0);
         return 0;
     }
     if (as && as[0] == 'n') {           /* "new": GfxNew: a ViewPortExtra is refused, a ViewExtra ends it (23.29) */
+        raw("new said\n");              /* not shown: no ZINE_GDEBUG */
         ok("no ViewPortExtra", !C(Gfx, -660, _r[D0] = 2), 0, 0);
         C(Gfx, -660, _r[D0] = 1);
         pr("gcalls: end\n", 0, 0, 0);
