@@ -43,7 +43,14 @@ static int same(const u8 *a, const char *b, u32 n) { for (u32 i = 0; i < n; i++)
 
 /* ---- iffparse: entry and exit handlers, collections ---- */
 static u32 entries, exits, rtc;
-static u32 h_entry(u8 *hook, u8 *obj, s32 *cmd) { (void)hook; entries += *cmd == 5 && obj == (u8 *)&entries; return 0; }
+static u32 h_entry(u8 *hook, u8 *obj, s32 *cmd)
+{
+    u32 a4;                             /* ParseIFF's caller's: a program's small data (docs/d57-zine-guest.md 28) */
+    __asm__ volatile("move.l %%a4,%0" : "=d"(a4));
+    (void)hook;
+    entries += *cmd == 5 && obj == (u8 *)&entries && a4 == 0x5A5A0004;
+    return 0;
+}
 static u32 h_exit(u8 *hook, u8 *obj, s32 *cmd)
 {
     (void)hook, (void)obj;
@@ -91,7 +98,7 @@ static void check_iff(void)
           _r[A1] = (u32)hk_exit, _r[A2] = 0);                                         /* ExitHandler */
         C(Iff, -138, _r[A0] = (u32)iff, _r[D0] = MKID('T', 'E', 'S', 'T'), _r[D1] = MKID('N', 'A', 'M', 'E'));   /* Collection */
         C(Iff, -150, _r[A0] = (u32)iff, _r[D0] = MKID('T', 'E', 'S', 'T'), _r[D1] = MKID('F', 'O', 'R', 'M')); /* StopOnExit */
-        s32 r = (s32)C(Iff, -42, _r[A0] = (u32)iff, _r[D0] = 0);                      /* ParseIFF, SCAN */
+        s32 r = (s32)C(Iff, -42, _r[A0] = (u32)iff, _r[D0] = 0, _r[12] = 0x5A5A0004);  /* ParseIFF, SCAN */
         u32 e1 = exits;
         if (pass == 1)
             r = (s32)C(Iff, -42, _r[A0] = (u32)iff, _r[D0] = 0);                      /* on to the FORM's end */

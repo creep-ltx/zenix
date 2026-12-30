@@ -5154,3 +5154,5 @@ added there and seen by the program.
   pen's planes chosen by the mask (Armada: black behind grey gadgets). On a window's 16- or 32-bit canvas such a blit gives the colours of the pens now. A BitMap of the program's own keeps the plain values. Checked by `gcgx`.
 - **A program with a project's icon** (Elements): its icon is of the type project and its default tool is the program itself, so the Workbench starts it with that icon as its first file, and it
   reads its tool types from there alone (without them: "Cannot find Elements data file"). `zine -w PROGRAM` without files does the same for such an icon. Checked by part a (`gproj`).
+- **iffparse's hooks and A4** (Magazyn: "Not an ILBM"): a stream hook of its own that reads through its C library, called without setting its small data's register up. It works on AmigaOS since iffparse
+  has the caller's A4 there when it calls; ours had its own. The library is built without A4 now. Checked by `gmui38`.
