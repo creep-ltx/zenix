@@ -51,6 +51,8 @@ static const u32 *next_tag(const u32 **tp)
 #define SM_DisplayWidth 4
 #define SM_DisplayHeight 8
 #define SM_DisplayDepth 12
+#define SM_OverscanType 14
+#define SM_AutoScroll 16
 #define SM_BitMapWidth 18
 #define SM_BitMapHeight 22
 #define SM_LeftEdge 26
@@ -86,7 +88,10 @@ struct req {
     u16 fsize;
     u8 fpen, bpen, style, mode;         /* (18) the font requester's choices: pens, FSF_* styles, JAM1/JAM2/COMPLEMENT */
     char pubname[140];                  /* (21.2) ASLxx_PubScreenName */
-    u32 smid, smdepth;                  /* (21.2) ASLSM_InitialDisplayID, ASLSM_InitialDisplayDepth */
+    u32 smid, smw, smh, smdepth;        /* (21.2, 25.5) ASLSM_InitialDisplayID, Width, Height and Depth; 0 none */
+    u32 smdo, smprop, smmask, smfilter; /* the ASLSM_Do tags' bits, PropertyFlags, PropertyMask, FilterFunc */
+    u32 smmin[3], smmax[3];             /* the width, height and depth allowed */
+    u16 smos, smas;                     /* the overscan type (1 text .. 4 maximum), AutoScroll */
 };
 
 /* ---- small helpers ---- */
@@ -152,10 +157,18 @@ static void cat(char *d, const char *s, u32 n) { u32 l = zl_strlen(d); scopy(d +
 #define GTST_MaxChars (0x80080000u + 46)
 #define GTTX_Text (0x80080000u + 11)
 #define GTTX_Border (0x80080000u + 57)
-enum { BUTTON = 1, CHECKBOX = 2, LISTVIEW = 4, CYCLE = 7, PALETTE = 8, STRING = 12, TEXTK = 13 };
+enum { BUTTON = 1, CHECKBOX = 2, INTEGER = 3, LISTVIEW = 4, CYCLE = 7, PALETTE = 8, SLIDER = 11, STRING = 12, TEXTK = 13 };
 #define GTCB_Checked (0x80080000u + 4)
 #define GTCY_Labels (0x80080000u + 14)
 #define GTCY_Active (0x80080000u + 15)
+#define GTSL_Min (0x80080000u + 38)
+#define GTSL_Max (0x80080000u + 39)
+#define GTSL_Level (0x80080000u + 40)
+#define GTSL_MaxLevelLen (0x80080000u + 41)
+#define GTSL_LevelFormat (0x80080000u + 42)
+#define GTSL_DispFunc (0x80080000u + 44)
+#define GTIN_Number (0x80080000u + 47)
+#define GTIN_MaxChars (0x80080000u + 48)
 #define GTPA_Depth (0x80080000u + 16)
 #define GTPA_Color (0x80080000u + 17)
 
@@ -222,7 +235,8 @@ static u8 *win_open(struct req *q, struct box *b, int iw, int ih, u8 *glist, con
     if (x < 0) x = 0;
     if (y < 12) y = 12;
     u32 t[] = { WA(1), (u32)x, WA(2), (u32)y, WA(3), (u32)w, WA(4), (u32)h, WA(0x0B), (u32)title,
-                WA(7), IDCMP_GADGETUP | IDCMP_CLOSEWINDOW | IDCMP_VANILLAKEY,   /* (smart refresh: no REFRESHWINDOW) */
+                WA(7), IDCMP_GADGETUP | IDCMP_CLOSEWINDOW | IDCMP_VANILLAKEY |      /* (smart refresh: no REFRESHWINDOW) */
+                       (q->type == ASL_ScreenModeRequest ? 0x30u : 0),  /* (GADGETDOWN, MOUSEMOVE: the slider's) */
                 WA(0x1F), 1, WA(0x20), 1, WA(0x21), 1, WA(0x26), 1, WA(9), (u32)glist,
                 b->pub ? WA(0x16) : WA(0x0D), (u32)b->scr, 0 };
     return (u8 *)C(Int, -606, _r[A(0)] = 0, _r[A(1)] = (u32)t);
@@ -733,11 +747,23 @@ static int font_req(struct req *q)
     return answer && q->fsize;
 }
 
-/* ---- the screen mode requester (21.2): the display database's modes (graphics' NextDisplayInfo, their names and
- * sizes from GetDisplayInfoData), the one chosen answered with its nominal size and the most colours it has ---- */
-enum { S_LIST = 1, S_OK, S_CANCEL };
+/* ---- the screen mode requester (21.2, 25.5): the display database's modes (graphics' NextDisplayInfo, their names and
+ * sizes from GetDisplayInfoData) that have the properties asked for, and the gadgets the program asked for ---- */
+enum { S_LIST = 1, S_OK, S_CANCEL, S_OSCAN, S_WIDTH, S_HEIGHT, S_DEPTH, S_AUTO };
+#define SMDO(n) (1u << ((n) - 109))     /* a bit of smdo: ASLSM_DoWidth (109), Height, Depth, OverscanType, AutoScroll */
 #define NMODES 16
-static int mode_req(struct req *q, u32 *id, u32 *mw, u32 *mh, u32 *md)
+static u32 clamp(u32 v, u32 lo, u32 hi) { return v > hi ? hi : v < lo ? lo : v; }
+/* ASLSM_FilterFunc: the hook in a0, the mode in a1, the requester in a2 */
+static u32 filter(u32 hook, u32 mode, struct req *q)
+{
+    register u32 d0 __asm__("d0");
+    register u32 a0 __asm__("a0") = hook, a1 __asm__("a1") = mode, a2 __asm__("a2") = (u32)q, a3 __asm__("a3") = P32(hook, 8);
+    __asm__ volatile("jsr (%4)" : "=d"(d0), "+a"(a0), "+a"(a1) : "a"(a2), "a"(a3) : "d1", "cc", "memory");
+    return d0;
+}
+static s32 __attribute__((noinline)) colours(u8 *g, s32 depth) { (void)g; return 1 << (depth & 31); }  /* GTSL_DispFunc's (its level a WORD, a long on the stack) */
+static u32 gnum(u8 *g) { u8 *si = (u8 *)P32(g, GG_SpecialInfo); return si ? P32(si, 28) : 0; }    /* si_LongInt */
+static int mode_req(struct req *q)
 {
     struct box b;
     box_screen(q, &b);
@@ -749,14 +775,16 @@ static int mode_req(struct req *q, u32 *id, u32 *mw, u32 *mh, u32 *md)
     u32 ids[NMODES], dim[NMODES][3];
     int n = 0, sel = 0;
     u32 own = b.scr ? C(Gfx, -792, _r[A(0)] = (u32)(b.scr + 44)) : 0xFFFFFFFFu;   /* GetVPModeID: the screen's */
-    if (q->smid == 0xFFFFFFFFu)
-        q->smid = own;                  /* (no ASLSM_InitialDisplayID: the requester's screen's mode first) */
+    u32 first = q->smid == 0xFFFFFFFFu ? own : q->smid;     /* (no ASLSM_InitialDisplayID: the requester's screen's mode) */
     struct elist l = { { 0 }, 0, 0, 0 };
     for (u32 m = 0xFFFFFFFFu; n < NMODES && (m = C(Gfx, -732, _r[D(0)] = m)) != 0xFFFFFFFFu;) {
-        u8 nb[56], db[88];
-        for (int k = 0; k < 56; k++) nb[k] = 0;
+        u8 nb[56], db[88], pb[56];
+        for (int k = 0; k < 56; k++) nb[k] = pb[k] = 0;
         if (!C(Gfx, -756, _r[A(0)] = 0, _r[A(1)] = (u32)nb, _r[D(0)] = 56, _r[D(1)] = 0x80003000u, _r[D(2)] = m) ||
+            !C(Gfx, -756, _r[A(0)] = 0, _r[A(1)] = (u32)pb, _r[D(0)] = 56, _r[D(1)] = 0x80000000u, _r[D(2)] = m) ||
             !C(Gfx, -756, _r[A(0)] = 0, _r[A(1)] = (u32)db, _r[D(0)] = 88, _r[D(1)] = 0x80001000u, _r[D(2)] = m))
+            continue;
+        if (((P32(pb, 18) ^ q->smprop) & q->smmask) || P16(db, 16) < q->smmin[2] || (q->smfilter && !filter(q->smfilter, m, q)))
             continue;
         ids[n] = m;
         dim[n][0] = (u32)(P16(db, 30) - P16(db, 26) + 1), dim[n][1] = (u32)(P16(db, 32) - P16(db, 28) + 1);
@@ -767,14 +795,14 @@ static int mode_req(struct req *q, u32 *id, u32 *mw, u32 *mh, u32 *md)
         num(t, dim[n][0]), cat(line, t, sizeof line), cat(line, " x ", sizeof line);
         num(t, dim[n][1]), cat(line, t, sizeof line);
         el_add(&l, line, 0);
-        if (m == q->smid)
+        if (m == first)
             sel = n;
         n++;
     }
-    if (!n) {                           /* (no display database: the screen's own mode) */
+    if (!n) {                           /* (nothing fits: the screen's own mode) */
         char line[48] = "This screen: ";
         char t[12];
-        ids[0] = 0x8000u, dim[0][0] = b.scr ? P16(b.scr, SC_Width) : 640, dim[0][1] = b.scr ? P16(b.scr, SC_Height) : 256;
+        ids[0] = own != 0xFFFFFFFFu ? own : 0x8000u, dim[0][0] = b.scr ? P16(b.scr, SC_Width) : 640, dim[0][1] = b.scr ? P16(b.scr, SC_Height) : 256;
         dim[0][2] = b.scr ? P8(b.scr, SC_BitMap + 5) : 3;
         num(t, dim[0][0]), cat(line, t, sizeof line), cat(line, " x ", sizeof line);
         num(t, dim[0][1]), cat(line, t, sizeof line);
@@ -791,16 +819,48 @@ static int mode_req(struct req *q, u32 *id, u32 *mw, u32 *mh, u32 *md)
         P32(nd, 0) = (u32)(h + 4), P32(nd, 4) = (u32)tail, P32(nd, 10) = (u32)e->show;
         P32(tail, 0) = (u32)nd, P32(h, 8) = (u32)nd;
     }
-    int rows = 8, iw = fit(q, &b, 288, 288, &rows, 5, 36), x = 4 + b.bl, y = 4 + b.bt, lh = rows * 9 + 4, by = y + lh + 6, bw = (iw - 4) / 2;
-    u8 *g = (u8 *)C(Gt, -114, _r[A(0)] = (u32)&glist);
+    /* what the program asked for stays until another mode is chosen, whose own size comes then (AmigaOS 3.1, measured);
+     * without a wish the mode's own size, and the screen's own depth or the most the mode has */
+    u32 sd = b.scr ? P8(b.scr, SC_BitMap + 5) : 0, does = q->smdo;
+    u32 mw = q->smw ? q->smw : dim[sel][0], mh = q->smh ? q->smh : dim[sel][1];
+    u32 depth = q->smdepth ? q->smdepth : does & SMDO(111) ? 2 : ids[sel] == own && sd ? sd : dim[sel][2];
+    u32 dmax = clamp(dim[sel][2], 1, q->smmax[2]), sz = does & (SMDO(109) | SMDO(110));
+    int more = ((does & SMDO(112)) != 0) + (sz != 0) + ((does & SMDO(111)) != 0) + ((does & SMDO(113)) != 0);
+    int rows = more ? 6 : 8, iw = fit(q, &b, 288, 288, &rows, more ? 4 : 5, 36 + 17 * more), x = 4 + b.bl, y = 4 + b.bt, lh = rows * 9 + 4;
+    int by = y + lh + 5, bw = (iw - 4) / 2;
+    static const char *const os[] = { "Text Size", "Graphics Size", "Extreme Size", "Maximum Size", 0 };
+    u8 *g = (u8 *)C(Gt, -114, _r[A(0)] = (u32)&glist), *gw = 0, *gh = 0, *gd = 0;
     u32 t1[] = { GTLV_Labels, (u32)l.head, GTLV_ShowSelected, 0, GTLV_Selected, (u32)sel, 0 };
     u8 *lv = g = gad_new(g, LISTVIEW, x, y, iw, lh, 0, S_LIST, 0, vi, t1);
+    if (does & SMDO(112)) {
+        u32 ot[] = { GTCY_Labels, (u32)os, GTCY_Active, q->smos - 1, 0 };
+        g = gad_new(g, CYCLE, x + 92, by, 164, 14, "Overscan", S_OSCAN, 0x01, vi, ot);     /* PLACETEXT_LEFT */
+        by += 17;
+    }
+    if (sz) {
+        u32 wt[] = { GTIN_Number, mw, GTIN_MaxChars, 5, 0 }, ht[] = { GTIN_Number, mh, GTIN_MaxChars, 5, 0 };
+        if (does & SMDO(109)) gw = g = gad_new(g, INTEGER, x + 92, by, 56, 14, "Width", S_WIDTH, 0x01, vi, wt);
+        if (does & SMDO(110)) gh = g = gad_new(g, INTEGER, x + (gw ? 220 : 92), by, 56, 14, "Height", S_HEIGHT, 0x01, vi, ht);
+        by += 17;
+    }
+    if (does & SMDO(111)) {
+        u32 dt[] = { GTSL_Min, clamp(q->smmin[2], 1, dmax), GTSL_Max, dmax, GTSL_Level, clamp(depth, q->smmin[2], dmax),
+                     GTSL_MaxLevelLen, 8, GTSL_LevelFormat, (u32)"%8ld", GTSL_DispFunc, (u32)colours, 0x80030016u, 1 /* GA_RelVerify */, 0 };
+        gd = g = gad_new(g, SLIDER, x + 164, by + 1, iw - 176, 12, "Colors         ", S_DEPTH, 0x01, vi, dt);
+        by += 17;
+    }
+    if (does & SMDO(113)) {
+        u32 at[] = { GTCB_Checked, q->smas, 0 };
+        g = gad_new(g, CHECKBOX, x + 92, by + 1, 26, 11, "AutoScroll", S_AUTO, 0x01, vi, at);
+        by += 17;
+    }
     g = gad_new(g, BUTTON, x, by, bw, 14, q->ok ? q->ok : "OK", S_OK, 0x10, vi, 0);
     g = gad_new(g, BUTTON, x + bw + 4, by, iw - bw - 4, 14, q->cancel ? q->cancel : "Cancel", S_CANCEL, 0x10, vi, 0);
     u8 *w = g ? win_open(q, &b, iw + 8, by + 14 + 4 - b.bt, glist, q->title ? q->title : "Select a screen mode") : 0;
     int answer = w ? -1 : 0;
     if (w)
         C(Gt, -84, _r[A(0)] = (u32)w, _r[A(1)] = 0);
+    u32 oscan = q->smos, autos = q->smas;
     while (answer < 0) {
         C(zl_sys, -384, _r[A(0)] = P32(w, WD_UserPort));
         for (u8 *m; answer < 0 && (m = (u8 *)C(Gt, -72, _r[A(0)] = P32(w, WD_UserPort))) != 0;) {
@@ -811,21 +871,47 @@ static int mode_req(struct req *q, u32 *id, u32 *mw, u32 *mh, u32 *md)
                 answer = 0;
             else if (cl == IDCMP_VANILLAKEY && code == 13)
                 answer = 1;
-            else if (cl == IDCMP_GADGETUP && P16(ga, GG_GadgetID) == S_LIST) {
-                if ((int)code < n)
-                    sel = (int)code;
-            } else if (cl == IDCMP_GADGETUP)
-                answer = P16(ga, GG_GadgetID) == S_OK;
+            else if (cl == IDCMP_GADGETUP) {
+                int id = P16(ga, GG_GadgetID);
+                if (id == S_DEPTH)
+                    depth = code;
+                else if (id == S_AUTO)
+                    autos = code != 0;
+                else if (id == S_OK || id == S_CANCEL)
+                    answer = id == S_OK;
+                else if (id == S_OSCAN || (id == S_LIST && (int)code < n)) {
+                    if (id == S_OSCAN)
+                        oscan = code + 1;
+                    else
+                        sel = (int)code;
+                    mw = dim[sel][0], mh = dim[sel][1];
+                    if (gw) gset(gw, w, GTIN_Number, mw);
+                    if (gh) gset(gh, w, GTIN_Number, mh);
+                    dmax = clamp(dim[sel][2], 1, q->smmax[2]);
+                    if (gd) gset(gd, w, GTSL_Max, dmax), gset(gd, w, GTSL_Level, clamp(depth, q->smmin[2], dmax));
+                    else if (!q->smdepth) depth = ids[sel] == own && sd ? sd : dmax;
+                }
+            }
         }
+    }
+    if (answer) {                       /* (a number typed without Return counts too) */
+        u8 *p = q->pub;
+        if (gw) mw = gnum(gw);
+        if (gh) mh = gnum(gh);
+        q->smid = ids[sel], q->smos = (u16)oscan, q->smas = (u16)autos;
+        P32(p, SM_DisplayID) = ids[sel];
+        P32(p, SM_DisplayWidth) = P32(p, SM_BitMapWidth) = clamp(mw, q->smmin[0], q->smmax[0]);
+        P32(p, SM_DisplayHeight) = P32(p, SM_BitMapHeight) = clamp(mh, q->smmin[1], q->smmax[1]);
+        P16(p, SM_DisplayDepth) = (u16)clamp(depth, clamp(q->smmin[2], 1, dmax), dmax);
+        P16(p, SM_OverscanType) = (u16)oscan, P16(p, SM_AutoScroll) = (u16)autos;
+        if (q->smw) q->smw = P32(p, SM_DisplayWidth);       /* (the same requester opened again starts with them) */
+        if (q->smh) q->smh = P32(p, SM_DisplayHeight);
+        if (q->smdepth || gd) q->smdepth = P16(p, SM_DisplayDepth);
     }
     if (w)
         gset(lv, w, GTLV_Labels, ~0u);
     win_close(q, &b, w, glist, vi);
     el_free(&l);
-    *id = ids[sel], *mw = dim[sel][0], *mh = dim[sel][1];
-    u32 sd = b.scr ? P8(b.scr, SC_BitMap + 5) : 0;
-    *md = q->smdepth && q->smdepth <= dim[sel][2] ? q->smdepth : ids[sel] == own && sd ? sd : dim[sel][2];
-    q->smid = ids[sel];
     return answer;
 }
 
@@ -879,7 +965,21 @@ static void tags(struct req *q, const u32 *tl)
         case 40: q->scr = (u8 *)v; break;
         case 41: scopy(q->pubname, (const char *)v, sizeof q->pubname); break;     /* ASLxx_PubScreenName (21.2) */
         case 100: if (q->type == ASL_ScreenModeRequest) q->smid = v; break;        /* ASLSM_InitialDisplayID */
-        case 103: if (q->type == ASL_ScreenModeRequest) q->smdepth = v; break;     /* ASLSM_InitialDisplayDepth */
+        case 101: if (q->type == ASL_ScreenModeRequest) q->smw = v; break;
+        case 102: if (q->type == ASL_ScreenModeRequest) q->smh = v; break;
+        case 103: if (q->type == ASL_ScreenModeRequest) q->smdepth = (u16)v; break;     /* ASLSM_InitialDisplayDepth */
+        case 104: if (v >= 1 && v <= 4) q->smos = (u16)v; break;       /* ASLSM_InitialOverscanType */
+        case 105: q->smas = v != 0; break;      /* ASLSM_InitialAutoScroll */
+        case 109: case 110: case 111: case 112: case 113:       /* ASLSM_DoWidth .. DoAutoScroll */
+            q->smdo = v ? q->smdo | SMDO(t[0] - ASL_TB) : q->smdo & ~SMDO(t[0] - ASL_TB);
+            break;
+        case 114: q->smprop = v; break;         /* ASLSM_PropertyFlags, PropertyMask */
+        case 115: q->smmask = v; break;
+        case 116: case 118: case 120:           /* ASLSM_MinWidth, MaxWidth, MinHeight, ... MaxDepth */
+            q->smmin[(t[0] - ASL_TB - 116) / 2] = v; break;
+        case 117: case 119: case 121:
+            q->smmax[(t[0] - ASL_TB - 116) / 2] = v; break;
+        case 122: q->smfilter = v; break;       /* ASLSM_FilterFunc */
         case 44:
             if (q->type == ASL_FileRequest) q->f1 = v ? q->f1 | FRF_DOSAVEMODE : q->f1 & ~FRF_DOSAVEMODE;
             break;
@@ -938,6 +1038,13 @@ u32 c_AllocAslRequest(u32 type, const u32 *tl)
     q->type = type;
     q->x = q->y = -1;
     q->smid = 0xFFFFFFFFu;
+    q->smprop = q->smmask = 0x100;      /* DIPF_IS_WB; the limits: the autodoc's */
+    q->smmin[0] = q->smmin[1] = 16, q->smmin[2] = 1, q->smmax[0] = 16368, q->smmax[1] = 16384, q->smmax[2] = 24;
+    q->smos = q->smas = 1;
+    if (type == ASL_ScreenModeRequest) {        /* what the public part says before the user chose (measured) */
+        P32(q->pub, SM_DisplayWidth) = 640, P32(q->pub, SM_DisplayHeight) = 200;
+        P16(q->pub, SM_DisplayDepth) = 2, P16(q->pub, SM_OverscanType) = P16(q->pub, SM_AutoScroll) = 1;
+    }
     if (type == ASL_FontRequest) {
         scopy(q->fname, "topaz", sizeof q->fname);
         q->fsize = 8;
@@ -978,13 +1085,7 @@ u32 c_AslRequest(struct req *q, const u32 *tl)
     } else if (q->type == ASL_FontRequest) {
         r = font_req(q);
     } else {
-        u32 id, w, h, d;
-        r = mode_req(q, &id, &w, &h, &d);
-        if (r) {
-            P32(q->pub, SM_DisplayID) = id, P32(q->pub, SM_DisplayWidth) = w, P32(q->pub, SM_DisplayHeight) = h;
-            P16(q->pub, SM_DisplayDepth) = (u16)d;
-            P32(q->pub, SM_BitMapWidth) = w, P32(q->pub, SM_BitMapHeight) = h;
-        }
+        r = mode_req(q);
     }
     out(q);
     SetIoErr(0);

@@ -583,6 +583,15 @@ gasl_run() {
     zf 'gasl: mode-req' /tmp/gs.log 1 86
     zf 'window [0-9]* shown' /tmp/gs.log 5 87
     key 44 c4
+    zf 'gasl: mode-req2' /tmp/gs.log 1 187
+    zf 'window [0-9]* shown' /tmp/gs.log 6 188
+    echo 'shot aslmode'
+    key 44 c4
+    zf 'gasl: mode-req3' /tmp/gs.log 1 189
+    zf 'window [0-9]* shown' /tmp/gs.log 7 190
+    at 200 60
+    echo 'shot aslmode3'
+    key 44 c4
     # the zoom gadget left of the depth gadget (gasl at 20,30, 400 x 110; its zoom box 200 x 40): there and back
     zf 'gasl: zoom-gadget' /tmp/gs.log 1 94
     at 385 35; zf 'gasl: zoomed' /tmp/gs.log 1 95
@@ -1190,6 +1199,8 @@ d_checks() {    # $1 the part
     has '^gasl: font ztest.font 11$' && has '^gasl: diskfont ok ztest.font 11$'
     check "$1: the ASL font requester, its font opened by diskfont.library (FONTS: in the prefix) and drawn" $?
     has '^gasl: mode [0-9a-f]* 640 256 [34]$'; check "$1: the ASL screen mode requester (the desktop's mode)" $?
+    has '^gasl: mode2 [12]9000 100 50 [48] 3 0$'; check "$1: ... with every gadget: the program's own size, its depth at most the mode's (25.5)" $?
+    has '^gasl: mode3 [12]1000 320 2[05][06] [48] 3 0$'; check "$1: ... another mode chosen: that mode's size, the depth kept" $?
     has '^gasl: verify 1$' && has '^gasl: menunull FFFF$'
     check "$1: MENUVERIFY before the menus show, MENUNULL when they close without a pick" $?
     [ "$(grep -a -B2 '^nt-56' "$L" | grep -ac '^1$')" = 2 ] && [ -f "$OUT/d/d-notice.png" ]

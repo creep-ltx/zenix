@@ -3038,7 +3038,7 @@ ASL's three requesters open on the caller's window's screen (`ASLxx_Window`), `A
 (41, new: `LockPubScreen` by name, unlocked after) or the default public screen (`SetDefaultPubScreen` may name a
 custom one), in that order, as the autodoc says. The screen mode requester lists the display database (20.5's modes:
 `NextDisplayInfo`, `GetDisplayInfoData`'s names) instead of the desktop's one line, and answers the mode chosen with
-its size and the most colours it has (`ASLSM_InitialDisplayID` selects one). `EasyRequest` and `AutoRequest` with no
+its size and the most colours it has (`ASLSM_InitialDisplayID` selects one; its other gadgets and what it answers since: 25.5). `EasyRequest` and `AutoRequest` with no
 window open on the default public screen likewise (with a window: its screen, as 20.5).
 
 ### 21.3 `SetPointer`, `ClearPointer`, `SetWindowPointerA`: the pointer's picture (one interface change)
@@ -4908,3 +4908,18 @@ own asynchronous readers do. It started, asked and waited for ever. Two things w
   room above it lies anywhere, as before. The same for `AddTask`.
 - **A `HUNK_END` with no hunk before it** is passed over: the file was refused as damaged. `moire`, from 1985, has them.
 - **Checks:** `ghello` ("its stack lies above the first's"; its file ends with one `HUNK_END` too many).
+
+### 25.5 The screen mode requester's gadgets (2026-12-30)
+
+WindowBlender asks for a screen's mode, size and colours at once; ZINE's requester had only the list of modes and answered with the mode's own
+size and the most colours it has. The answers were measured on AmigaOS 3.1 with one program that opens it in ten ways:
+
+- **`ASLSM_DoWidth`, `DoHeight`, `DoDepth`, `DoOverscanType`, `DoAutoScroll`** give their gadgets, below a shorter list.
+- **What the program asks for (`InitialDisplayWidth`, `Height`, `Depth`) is what it gets back**, also without a gadget to change it, until the user
+  chooses another mode or overscan type: then the mode's own size. The depth stays, at most the mode's and `MaxDepth`, at least `MinDepth`.
+  Where the program names no size or depth AmigaOS answers 640 x 200 in 4 colours; ZINE answers the mode's own size and the
+  screen's depth, or the most the mode has.
+- **Which modes:** those with the properties of `ASLSM_PropertyFlags` and `PropertyMask`; without them only the ones a Workbench can have
+  (`DIPF_IS_WB`), so no HAM and no extra-halfbrite; those with fewer planes than `MinDepth` are left out; then `ASLSM_FilterFunc`.
+- **Not done:** `ASLSM_CustomSMList` and the window with a mode's properties (`InitialInfoOpened`).
+- **Checks:** `gasl` ("with every gadget", "another mode chosen").

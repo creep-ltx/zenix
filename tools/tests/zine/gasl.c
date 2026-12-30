@@ -372,6 +372,21 @@ int gmain(void)
     else
         pr("gasl: mode BAD\n", 0, 0, 0, 0);
     C(Asl, -54, _r[A0] = (u32)sm);
+    /* every gadget asked for, first with sizes of its own (kept; the depth at most the mode's), then with another mode chosen
+     * by the test (that mode's size: 25.5, as measured on AmigaOS 3.1) */
+    u32 id = *(u16 *)((u8 *)Gfx + 206) & 4 ? 0x29000 : 0x19000;
+    u32 mt[] = { 0x80080000u + 100, id, 0x80080000u + 101, 100, 0x80080000u + 102, 50, 0x80080000u + 103, 9, 0x80080000u + 104, 3,
+                 0x80080000u + 105, 0, 0x80080000u + 109, 1, 0x80080000u + 110, 1, 0x80080000u + 111, 1, 0x80080000u + 112, 1,
+                 0x80080000u + 113, 1, 0 };
+    for (int k = 2; k < 4; k++) {
+        sm = (u8 *)C(Asl, -48, _r[D0] = 2, _r[A0] = 0);
+        pr("gasl: mode-req%ld\n", (u32)k, 0, 0, 0);
+        u32 r = sm ? C(Asl, -60, _r[A0] = (u32)sm, _r[A1] = (u32)mt) : 0;
+        pr("gasl: mode%ld %lx", (u32)k, r ? *(u32 *)sm : 0, 0, 0);
+        pr(" %ld %ld %ld ", *(u32 *)(sm + 4), *(u32 *)(sm + 8), *(u16 *)(sm + 12), 0);
+        pr("%ld %ld\n", *(u16 *)(sm + 14), *(u16 *)(sm + 16), 0, 0);
+        C(Asl, -54, _r[A0] = (u32)sm);
+    }
     /* its menus opened and closed without a pick: MENUVERIFY, then MENUPICK with MENUNULL */
     /* the zoom gadget in the title bar (WA_Zoom, 18): clicked by the test, to the zoom box and back */
     pr("gasl: zoom-gadget\n", 0, 0, 0, 0);

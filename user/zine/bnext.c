@@ -96,7 +96,7 @@ u32 c_GetDisplayInfoData(const u32 *h, u8 *buf, u32 size, u32 tag, u32 id)
         len = 56;
         *(u32 *)(d + 18) = (u32)(lace | (id & 0x0800 ? 8 : 0) | (id & 0x0080 ? 0x1000 : 0) | (id & 0x0400 ? 2 : 0) |
                                  (pal ? 0x20 : 0) | 0x40 | 0x200 | 0x800 | (Z.aga ? 0x00010000u | 0x2000 : 0) |
-                                 (Z.ecs ? 0x10 : 0) | 0x00100000u);
+                                 (Z.ecs ? 0x10 : 0) | 0x00100000u | (id & 0x0880 ? 0 : 0x100));
         *(u16 *)(d + 22) = (u16)(shi ? 11 : hi ? 22 : 44);     /* dis_Resolution: ticks per pixel x, y */
         *(u16 *)(d + 24) = (u16)(lace ? 22 : 44);
         *(u16 *)(d + 26) = (u16)(shi ? 35 : hi ? 70 : 140);    /* dis_PixelSpeed, ns */
