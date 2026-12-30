@@ -3883,6 +3883,7 @@ static u32 bstr(const char *s)
 void zb_libs_init(void)
 {
     struct zine_blk *b = Z.blk;
+    u32 dev[6];                         /* the devices, for exec's list */
     area = Z.lib[0];                    /* zb_prepare left the area's start there */
     za_init(&assigns);                  /* LIBS: as ZINE starts it (16.8) */
     /* the libraries other than exec: in the ZINE block (fast RAM) */
@@ -3912,7 +3913,7 @@ void zb_libs_init(void)
         l->possize = 34;
         l->version = 40;
         l->idstring = (char *)idstr;
-        timer_base = base;
+        timer_base = dev[0] = base;
     }
     {   /* audio.device (blibload.c, 16.8): Open, Close, Expunge, the reserved one, BeginIO, AbortIO */
         static const u16 alvo[] = { 6, 12, 18, 24, 30, 36 };
@@ -3927,7 +3928,7 @@ void zb_libs_init(void)
         l->possize = 34;
         l->version = 40;
         l->idstring = (char *)idstr;
-        zb_audio_init(base);
+        zb_audio_init(dev[1] = base);
     }
     {   /* console.device (blibload.c, 16.14): Open, Close, Expunge, the reserved one, BeginIO, AbortIO, then
          * console_lib.fd's CDInputHandler (-42) and RawKeyConvert (-48) */
@@ -3944,7 +3945,7 @@ void zb_libs_init(void)
         l->possize = 34;
         l->version = 40;
         l->idstring = (char *)idstr;
-        zb_con_init(base);
+        zb_con_init(dev[2] = base);
     }
     {   /* input.device (blibload.c, 16.14): Open, Close, Expunge, the reserved one, BeginIO, AbortIO (nothing is ever
          * in progress), then input_lib.fd's PeekQualifier (-42: no qualifier keys held) */
@@ -3960,23 +3961,23 @@ void zb_libs_init(void)
         l->possize = 34;
         l->version = 40;
         l->idstring = (char *)idstr;
-        zb_inp_init(base);
+        zb_inp_init(dev[3] = base);
     }
     for (int i = 0; i < 2; i++) {       /* keyboard.device and gameport.device (binput.c, 16.17): Open, Close, Expunge,
                                          * the reserved one, BeginIO, AbortIO */
         static const u16 klvo[] = { 6, 12, 18, 24, 30, 36 };
         static void (*const kfn[])(void) = { zs_rts, zs_rts, zs_rts, zs_rts, zs_ZiBeginIO, zs_ZiAbortIO };
         static const char *const kname[2] = { "keyboard.device", "gameport.device" };
-        u32 base = take(6 * 6 + 34) + 6 * 6;
+        u32 base = take(6 * 6 + 128) + 6 * 6;  /* (Blitz Basic writes at 61 and 112) */
         zb_jumptable(base, 6, klvo, kfn, 6);
         struct zlib *l = (struct zlib *)base;
         l->node.type = 3;               /* NT_DEVICE */
         l->node.name = (char *)kname[i];
         l->negsize = 36;
-        l->possize = 34;
+        l->possize = 128;
         l->version = 40;
         l->idstring = (char *)idstr;
-        *(i ? &zb_gp_base : &zb_kbd_base) = base;
+        *(i ? &zb_gp_base : &zb_kbd_base) = dev[4 + i] = base;
     }
     zi_init();
     extern u32 zb_tracing;
@@ -4042,6 +4043,12 @@ void zb_libs_init(void)
     EB(ZO_ExecBase_ex_EClockFrequency, u32) = Z.a.eclock_hz;
     for (int i = 0; i < 4; i++)
         c_AddTail((struct zlist *)(ZEXEC + ZO_ExecBase_LibList), (struct znode *)Z.lib[i]);
+    /* the devices and the CIAs' resources in theirs: Blitz Basic 2's keyboard commands walk the DeviceList for
+     * keyboard.device with no end check (Blob, Laberinto) */
+    for (int i = 0; i < 6; i++)
+        c_AddTail((struct zlist *)(ZEXEC + ZO_ExecBase_DeviceList), (struct znode *)dev[i]);
+    for (int c = 0; c < 2; c++)
+        c_AddTail((struct zlist *)(ZEXEC + ZO_ExecBase_ResourceList), (struct znode *)cia_base[c]);
     /* the server chains: PORTS, COPER, VERTB, EXTER, NMI */
     static const u8 ch[] = { 3, 4, 5, 13, 15 };
     for (u32 i = 0; i < sizeof ch; i++) {

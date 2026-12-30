@@ -5147,3 +5147,5 @@ added there and seen by the program.
 - **A read over the end of the program's memory** (ColorPicker copies 2,328 bytes from a table of 36): the page behind is shown as empty since 23.47, but a long that begins in the program's own page
   and ends in the next one ended it: a 68040 and a 68060 report such a fault with the address the operand begins at. The page after that one is granted now (`mmu_grant`, `G_STUB`). Checked by `gcalls`.
 - **BEAMCON0** (`$DFF1DC`, PAL or NTSC; ComTracker sets it at its start) is among the registers whose writes are dropped in the window mode.
+- **exec's DeviceList in the whole-machine mode** was empty, and so was the ResourceList. Blitz Basic 2's keyboard commands walk the DeviceList for `keyboard.device` with no end check (23.26, the window
+  mode's), so a game with them hung on a black screen (Blob). The six devices and the CIAs' resources are listed now, `keyboard.device`'s base with room for what that runtime writes there. Checked by `zcalls`.

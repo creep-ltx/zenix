@@ -462,6 +462,15 @@ main:
     bne     fail
     btst    #4,%d3
     beq     fail
+    move.l  4.w,%a6             /* exec's DeviceList holds keyboard.device, its base with room for Blitz Basic's writes */
+    lea     350(%a6),%a0
+    lea     kbdname(%pc),%a1
+    jsr     -276(%a6)           /* FindName */
+    tst.l   %d0
+    beq     fail
+    move.l  %d0,%a0
+    cmp.w   #128,18(%a0)        /* lib_PosSize */
+    bne     fail
     SAY     m_int
     /* ---- utility.library ---- */
     STEP    15
@@ -666,6 +675,7 @@ glyphA:   .byte 0x38, 0x6c, 0xc6, 0xfe, 0xc6, 0xc6, 0xc6
 m_exec:   .asciz "zcalls: exec's IO requests, public ports and debug serial port answered\n"
 m_dos:    .asciz "zcalls: IsInteractive, FWrite, GetProgramName, ReadArgs answered\n"
 m_gfx:    .asciz "zcalls: topaz 8 drew an A; GetBitMapAttr, SetChipRev, BestModeIDA answered\n"
+kbdname:  .asciz "keyboard.device"
 m_int:    .asciz "zcalls: the public screen and screen buffers answered\n"
 m_util:   .asciz "zcalls: utility.library's tags, division, multiply, Stricmp and dates answered\n"
 m_math:   .asciz "zcalls: the six math libraries computed\n"
