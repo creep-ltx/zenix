@@ -213,6 +213,11 @@ those meant to be. Not tried: a USB device.
 The two that fail are main's: `mounttest` expects 16 ordinary ports where there are 28 now, `zine-guest-test a` found
 that new windows were not told they are active (fixed on focusfix).
 
+- **Emu68 z33 refuses the kernel too** (2026-12-30): from z33 supervisor accesses are translated as a real 68040 does it,
+  where z21 let every one through. The kernel stopped at its start on the partner's A1200 (vector 2 in `rnd_init`, the
+  Pi's RNG200 at 0xF2104000): no window covered the Pi's hardware. `DTT1` covers every address under Emu68 now (D41
+  section 4). A release before this one needs z21, or `MMU=OFF` (from the code, not tried).
+
 ## 8. Approval
 
 - 2026-12-24: the feature approved ("Yes", to "Do you approve this as a new Zenix feature, and when should it be done?").

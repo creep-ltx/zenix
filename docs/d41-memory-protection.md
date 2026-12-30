@@ -108,6 +108,9 @@ boards are unknown, as D37), and a 68040/68060 with a board that is not RAM abov
     The supervisor root pointer `SRP` is the same root as `URP`: a supervisor access outside the windows (none is
     meant to happen) walks the tree, finds no valid page and stops the kernel with a panic, as a fault in the kernel
     does today.
+  - Under Emu68 (D130) `DTT1` covers every address, inhibited, instead of the fast block (2026-12-30): the kernel reads
+    the Pi's hardware (0xF2000000 and up), which no window covered. Emu68 up to z21 never refused a supervisor access,
+    so it did not show; z33 does as a real 68040, and the kernel stopped at its start. A user access is refused as before.
   - 030: `TT0` = 0x00FF8143 (all addresses, function codes 4-7, `RWM` 1 so read-modify-write cycles match too, not
     cache-inhibited: the 030's data cache stays off, D37 section 7), `TT1` 0.
 - **System mode and protected mode.** A system process (section 7) runs with the TTRs matching every access, user

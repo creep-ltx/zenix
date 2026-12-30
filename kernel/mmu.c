@@ -2640,7 +2640,7 @@ KINIT void mmu_setup(const struct bootinfo *bi)
     on.fam = off.fam = fam;
     if (hw->flags & HW_DT) {            /* Emu68 (D130), a 68040: its MMU, if it has one, is opened when `on` is loaded and
                                          * locked with `off` (a failed probe, ZINE, a reset). One without an MMU fails the
-                                         * probe. The windows below do nothing there: Emu68 never holds the kernel back */
+                                         * probe. (Up to z21 Emu68 never held the kernel back; since z33 the windows count) */
         on.e68 = E68_OPEN;
         off.e68 = E68_LOCK;
     }
@@ -2693,6 +2693,9 @@ not_asked:
                 kprintf("mmu: memory protection off: a board above 16 MB at %p\n", u << 24);
                 return;
             }
+        if (on.e68)                     /* Emu68 z33 and later refuse the kernel too, as a 68040 does: the Pi's hardware (0xF2000000
+                                         * and up: RNG200, the card driver's) and every board are the kernel's own as well */
+            dtt1 = 0x00FFC000u | CM_INH;
         win[0][0] = 0x0000C040u;        /* DTT0: the first 16 MB, inhibited, every access */
         win[0][1] = dtt1;
         win[0][2] = 0x00FFC000u;        /* ITT0: every address, cachable, every access */
