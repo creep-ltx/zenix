@@ -609,6 +609,20 @@ main:
     jsr     LVO_SPFix(%a6)
     cmp.l   #5,%d0
     bne     fail
+    move.l  %d4,%d1             /* a0, a1 and d1 stay as they were across the sums (mCAD) */
+    move.l  %d5,%d0
+    lea     ffpname(%pc),%a0
+    lea     4(%a0),%a1
+    jsr     LVO_SPAdd(%a6)
+    jsr     LVO_SPCmp(%a6)
+    cmp.l   %d4,%d1
+    bne     fail
+    lea     ffpname(%pc),%a3
+    cmp.l   %a3,%a0
+    bne     fail
+    addq.l  #4,%a3
+    cmp.l   %a3,%a1
+    bne     fail
     STEP    23                  /* mathtrans: sqrt(16) = 4 */
     moveq   #16,%d0
     jsr     LVO_SPFlt(%a6)

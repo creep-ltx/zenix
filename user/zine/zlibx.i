@@ -46,12 +46,30 @@ zs_UDivMod32:
     move.l  (%sp)+,%d2
     rts
 /* the math libraries (bmath.c): CFM sets the condition codes from zm_cc (N, Z of the answer), CFT from d0's sign
- * (the compares and tests: GT, EQ, LT as the autodocs say) */
+ * (the compares and tests: GT, EQ, LT as the autodocs say). All keep a0/a1, and d1 where it is not half of a double:
+ * programs count on it (mCAD keeps pointers in a0/a1 across SPSub and SPMul). movem leaves the condition codes alone. */
+.set MDBL, 0
+.macro MSAVE
+    .if MDBL
+    movem.l %a0-%a1,-(%sp)
+    .else
+    movem.l %d1/%a0-%a1,-(%sp)
+    .endif
+.endm
+.macro MREST
+    .if MDBL
+    movem.l (%sp)+,%a0-%a1
+    .else
+    movem.l (%sp)+,%d1/%a0-%a1
+    .endif
+.endm
 .macro CFM name, fn, n, r1=%d0, r2=%d0, r3=%d0, r4=%d0
     CF  \name\()_c, \fn, \n, \r1, \r2, \r3, \r4
     .globl  \name
 \name:
+    MSAVE
     bsr.s   \name\()_c
+    MREST
     move.w  zm_cc+2,%ccr
     rts
 .endm
@@ -59,7 +77,9 @@ zs_UDivMod32:
     CF  \name\()_c, \fn, \n, \r1, \r2, \r3, \r4
     .globl  \name
 \name:
+    MSAVE
     bsr.s   \name\()_c
+    MREST
     tst.l   %d0
     rts
 .endm
@@ -69,7 +89,9 @@ zs_UDivMod32:
     CF  \name\()_c, \fn, \n, \r1, \r2
     .globl  \name
 \name:
+    MSAVE
     bsr.s   \name\()_c
+    MREST
     neg.l   %d0
     beq.s   1f
     eori.b  #0x19,%ccr          /* N back to what it was before, X and C (set by neg) off; Z and V are 0 */
@@ -136,6 +158,7 @@ zs_UDivMod32:
     CFM zs_SAcos, c_SAcos, 1, %d0
     CFM zs_SLog10, c_SLog10, 1, %d0
     /* mathieeedoubbas, mathieeedoubtrans: a double in d0 (high) and d1 (low), the second in d2/d3 */
+    .set MDBL, 1
     CFT zs_DFix, c_DFix, 2, %d0, %d1
     CFM zs_DFlt, c_DFlt, 1, %d0
     CFT zs_DCmp, c_DCmp, 4, %d0, %d1, %d2, %d3
@@ -165,3 +188,4 @@ zs_UDivMod32:
     CFM zs_DAsin, c_DAsin, 2, %d0, %d1
     CFM zs_DAcos, c_DAcos, 2, %d0, %d1
     CFM zs_DLog10, c_DLog10, 2, %d0, %d1
+    .set MDBL, 0

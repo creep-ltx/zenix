@@ -5187,5 +5187,7 @@ the window showed the upper left part, every line twice: the program's first req
 - **The Workbench's screen is called "Workbench Screen"** in `sc_DefaultTitle` (seen on 3.2 and 3.9): Blitz Basic's FindScreen looks for it by that name (Petro ended by a
   fault). `sc_Title` stays "Zenix desktop". Checked by `gcalls` ("the Workbench's name"), with the whole machine by `zwb`.
 - **`OpenIntuition`** (-30) does nothing, as on AmigaOS, where Intuition is open already (MemMon).
+- **The math libraries keep A0, A1 and (where it is not half of a double) D1.** ZINE's destroyed them, as the rules allow; mCAD keeps its view in A1 across `SPSub` and `SPMul` and works on 3.2,
+  but here its grid never ended and wrote over the memory. All six libraries, the whole-machine mode too. Checked by `zcalls` (mathffp).
 
 ANSIEd's demo works on AmigaOS and not here: it calls dos 28 bytes under its base, a BCPL entry in the middle of a vector, to start a console handler of its own. It says "finddevice failed" in a requester.
