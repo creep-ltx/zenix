@@ -1013,6 +1013,33 @@ static void __attribute__((noinline)) check_old_look(void)
     C(Dos, -198, _r[D1] = 5);
     ok("old look", pn[0] == 2 && pn[1] == 3 && pn[2] == 3 && pn[5] == 3 && pn[6] == 2 && pn[7] == 0 && rpx(wr, 3, 3) == 3 && rpx(wr, 7, 5) == 0 &&
        rpx(wr, 18, 5) == 0 && rpx(wr, 177, 5) == 0 && rpx(wr, 190, 6) == 0, rpx(wr, 3, 3) << 8 | rpx(wr, 7, 5) << 4 | rpx(wr, 18, 5), pn[2] << 4 | pn[5]);
+    /* a borderless window: no border, but a title bar one line over its font when it has a title or a gadget for one, and that
+     * gadget two lines higher; a string gadget's text in pens 1 and 0 whatever the screen's (25.2, all measured on 3.1) */
+    u32 bt[] = { 0x80000064, 20, 0x80000065, 90, 0x80000066, 200, 0x80000067, 60, 0x80000070, s, 0x8000006B, 0x1800, 0, 0, 0 };
+    u32 v = C(Int, -606, _r[A0] = 0, _r[A1] = (u32)bt), plain = v ? *(u32 *)(v + 54) : 1;
+    if (v)
+        C(Int, -72, _r[A0] = v);
+    bt[11] = 0x1808, bt[12] = 0x8000006E, bt[13] = (u32)"T";            /* a close gadget, a title */
+    v = C(Int, -606, _r[A0] = 0, _r[A1] = (u32)bt);
+    static u8 buf[8] = "HH";
+    static u32 si[9], g[11];
+    si[0] = (u32)buf, *(u16 *)((u8 *)si + 10) = 8;
+    u16 *gp = (u16 *)g;
+    gp[2] = 8, gp[3] = 30, gp[4] = 60, gp[5] = 10, gp[8] = 4, *(u32 *)((u8 *)g + 34) = (u32)si;
+    if (v) {
+        C(Int, -42, _r[A0] = v, _r[A1] = (u32)g, _r[D0] = 0xFFFF);
+        C(Int, -432, _r[A0] = (u32)g, _r[A1] = v, _r[A2] = 0, _r[D0] = 1);
+        C(Dos, -198, _r[D1] = 5);
+        u32 r = *(u32 *)(v + 50), f = 0;
+        for (int x = 0; x < 16; x++)
+            f |= 1u << rpx(r, 8 + x, 33);
+        ok("borderless", !plain && *(u32 *)(v + 54) == 0x00090000, plain, *(u32 *)(v + 54));
+        ok("borderless bar", rpx(r, 150, 0) == 0 && rpx(r, 150, 1) == 3 && rpx(r, 150, 7) == 3 && rpx(r, 150, 8) == 0 && rpx(r, 199, 4) == 0 &&
+           rpx(r, 30, 8) == 3 && rpx(r, 5, 0) == 3 && rpx(r, 5, 10) == 3 && rpx(r, 5, 11) == 0,
+           rpx(r, 150, 1) << 8 | rpx(r, 150, 8) << 4 | rpx(r, 30, 8), rpx(r, 5, 0) << 4 | rpx(r, 5, 10));
+        ok("string pens", f == 3, f, 0);
+        C(Int, -72, _r[A0] = v);
+    }
     C(Int, -696, _r[A0] = s, _r[A1] = dri), C(Int, -72, _r[A0] = w), C(Int, -66, _r[A0] = s);
 }
 /* a window's size changed by its program (23.61, measured on 3.1): one without a size gadget may be any size, one with it is

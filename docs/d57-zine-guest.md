@@ -749,7 +749,7 @@ are given.
   `WK_DIALOG` could not already show).
 - **The frame** (step (a)): the classic look drawn from the DrawInfo pens: the title bar with the close gadget at the
   left and the depth gadget at the right, the left, right and bottom borders, the size gadget at the bottom right when
-  `WFLG_SIZEGADGET`; active and inactive (EV_FOCUS); `WFLG_BORDERLESS` has none. Hit-testing: a left click released
+  `WFLG_SIZEGADGET`; active and inactive (EV_FOCUS); `WFLG_BORDERLESS` has none (but may have a title bar: 25.2). Hit-testing: a left click released
   over the close gadget gives `IDCMP_CLOSEWINDOW`; the depth gadget sends the window to the back or front through
   zdesk (later); dragging by the title bar is step (b) (it needs a request zdesk does not have yet).
 - **Pens** (changed by 22.12: the guest has the Workbench's order, the server maps): canvas pixels are the desktop's pen numbers, unmapped (a map at the drawing breaks `COMPLEMENT` and
@@ -4866,3 +4866,19 @@ DCTelnet, a telnet program for BBSes with a screen of its own, was the first goa
 - **On the emulator's fast mode** a call to the test board sometimes ended in "Connection timeout" while the PC was busy: lwIP gives
   up after 21 seconds of the Amiga's, which pass there in less than one of the PC's. Not seen at any other time.
 - **Checks:** `tools/amifont-host-test.sh` ("default-past-row"); `gexe` started as an icon (signal 31 is free); `gcalls over` ("activatewindow", "active again", "locked under").
+
+### 25.2 The title bar of a borderless window, a string gadget's pens (2026-12-30)
+
+MiniIRC, an IRC client on a black screen of its own, had its contents nine lines too high and no title, and what was typed was not
+seen. Both were measured on AmigaOS 3.1 with one program that prints every pixel of the frames, run there and here; the two agree in
+every pixel but the letters' own shapes.
+
+- **A `WFLG_BORDERLESS` window with a title (an empty one too), a close or depth gadget or a drag bar has a title bar.** Its
+  `BorderTop` is the font's height + 1, the other borders stay 0 (the right one 18 with a size gadget). Without any of them it is 0.
+  The bar is filled from line 1 to one line above its end and leaves the first and last column free; the title is at 4, 1. The
+  gadgets are as high as in a window with borders, so they hang two lines over the bar, and answer there.
+- **An ordinary frame** had a few corner pixels in the wrong pen: the top right one, the inner edge's at the top right, and the lower
+  edge of the close and depth gadgets.
+- **A string gadget's text is in pen 1 on pen 0**, whatever the screen's and the window's pens are. ZINE took the DrawInfo's text pen, which
+  is `BlockPen` or `DetailPen` on a screen in the old look: black on black there. GadTools' keep the DrawInfo's.
+- **Checks:** gcalls `borderless`, `borderless bar`, `string pens`.

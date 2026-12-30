@@ -181,8 +181,9 @@ void gx_str_draw(struct gw *g, u8 *gad)
     /* (23.19) Intuition's own: the text at the gadget's top whatever its height, whole characters and one line cleared;
      * GadTools' in the middle of a cleared box */
     int gt = P16(gad, GG_Type) & 0x100, ty = gt ? y + (h - 8) / 2 : y;
-    fillr(rp, BGPEN, x, y, x + (gt ? w : chars * 8) - 1, y + (gt ? h : 8) - 1);
-    P8(rp, RP_FgPen) = (u8)TEXTP, P8(rp, RP_BgPen) = (u8)BGPEN, P8(rp, RP_DrawMode) = 1;
+    int fg = gt ? TEXTP : 1, bg = gt ? BGPEN : 0;       /* Intuition's: pens 1 and 0, whatever the screen's are (25.2, measured) */
+    fillr(rp, bg, x, y, x + (gt ? w : chars * 8) - 1, y + (gt ? h : 8) - 1);
+    P8(rp, RP_FgPen) = (u8)fg, P8(rp, RP_BgPen) = (u8)bg, P8(rp, RP_DrawMode) = 1;
     if (n > disp) {
         int k = n - disp < chars ? n - disp : chars;
         c_Move(rp, (u32)x, (u32)(ty + 6));
