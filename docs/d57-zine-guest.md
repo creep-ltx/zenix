@@ -5222,3 +5222,8 @@ ANSIEd's demo works on AmigaOS and not here: it calls dos 28 bytes under its bas
 VTrainer (Blitz Basic) keeps `AllocMem`'s answer in a 16-bit variable and copies 72 bytes with `CopyMem` to what is left of it: below 32 KB or in the last 32 KB of
 all. On an Amiga nothing is there or nobody misses it; here the program ended. `CopyMem` and `CopyMemQuick` in guest mode leave out a copy to such an address when no memory of
 the program's is there, said once with `ZINE_GDEBUG`. It costs one compare a call. Checked by `gcalls cut copy`. *Seen*: VTrainer 4.2 shows the picture AmigaOS 3.1 shows.
+
+### 29.7 InitBitMap leaves the plane pointers alone (2026-12-31)
+Telekommando calls `InitBitMap` with the BitMap in A1; A0 is on its stack. AmigaOS writes the 8 bytes before the plane pointers and no more (the autodoc: the planes are not
+initialized), which lands on arguments nobody needs again. Guest mode cleared all 40 bytes, and so the program's own pointers. It writes the 8 bytes now, as `zine -t` always did.
+Checked by `gcalls bitmap's planes kept`.

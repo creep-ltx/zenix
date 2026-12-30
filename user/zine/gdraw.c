@@ -121,12 +121,15 @@ void g_InitRastPort(u8 *rp)
     P32(rp, RP_linpatcnt) = 0x0F000001, P16(rp, RP_LinePtrn) = 0xFFFF;  /* a solid line, from its first dot */
     c_SetFont(rp, (u8 *)P32(G.gfx, ZO_GfxBase_DefaultFont));
 }
+/* the 8 bytes before the plane pointers only, as AmigaOS does (the autodoc: "The Planes[8] are not initialized"): a program
+ * may own a cut-short BitMap, or call with A0 on its stack (Telekommando, 29.7) */
 void g_InitBitMap(u8 *bm, u8 depth, u16 w, u16 h)
 {
-    zmemset(bm, 0, ZO_BitMap_SIZEOF);
     P16(bm, ZO_BitMap_BytesPerRow) = (u16)((w + 15) / 16 * 2);
     P16(bm, ZO_BitMap_Rows) = (u16)h;
+    P8(bm, ZO_BitMap_Flags) = 0;
     P8(bm, ZO_BitMap_Depth) = (u8)depth;
+    P16(bm, ZO_BitMap_pad) = 0;
 }
 u32 g_GetAPen(u8 *rp) { return rp ? P8(rp, RP_FgPen) : 0; }
 u32 g_GetBPen(u8 *rp) { return rp ? P8(rp, RP_BgPen) : 0; }

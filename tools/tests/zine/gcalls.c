@@ -1670,6 +1670,14 @@ static void check_cutcopy(void)
     C(Sys, -624, _r[A0] = (u32)b, _r[A1] = 0xffff8010, _r[D0] = 72);
     C(Sys, -630, _r[A0] = (u32)b, _r[A1] = 0xfffffee0, _r[D0] = 72);
     ok("cut copy", b[0] == 1 && b[71] == 2, 0, 0);
+    /* InitBitMap writes the 8 bytes before the plane pointers and nothing after them (d57 29.7) */
+    for (int i = 0; i < 40; i++)
+        b[i] = 0x5a;
+    C(Gfx, -390, _r[A0] = (u32)b, _r[D0] = 6, _r[D1] = 320, _r[D2] = 150);
+    u32 kept = 0;
+    for (int i = 8; i < 40; i++)
+        kept += b[i] == 0x5a;
+    ok("bitmap's planes kept", *(u16 *)b == 40 && *(u16 *)(b + 2) == 150 && !b[4] && b[5] == 6 && kept == 32, kept, b[5]);
 }
 /* two screens of the program's own: each keeps its own colours, and one opened low does not hide the other (d29 16.32) */
 static void check_screens(void)
