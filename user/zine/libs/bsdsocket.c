@@ -597,6 +597,30 @@ s32 c_accept(s32 n, u8 *addr, u32 *alen, u8 *base)
         sa_out(addr, alen, &a, l);
     return k;
 }
+/* with ZINE_GDEBUG: "connect 192.168.1.2:80: error 61", or length and family when it is no such address */
+static void say_conn(const struct sa *a, u32 l, s32 err)
+{
+    char t[64], *p = t;
+    const char *w = "connect ";
+    u16 v[8] = { a->b[4], a->b[5], a->b[6], a->b[7], (u16)(a->b[2] << 8 | a->b[3]), (u16)err, a->b[1], (u16)l };
+    static const char *const after[8] = { ".", ".", ".", ":", ": error ", ", family ", ", length ", "" };
+    while (*w)
+        *p++ = *w++;
+    for (int i = 0; i < 8; i++) {
+        char d[6];
+        int k = 0;
+        u32 x = v[i];
+        do
+            d[k++] = (char)('0' + x % 10);
+        while (x /= 10);
+        while (k)
+            *p++ = d[--k];
+        for (w = after[i]; *w;)
+            *p++ = *w++;
+    }
+    *p = 0;
+    rt->log(t);
+}
 s32 c_connect(s32 n, const u8 *name, u32 len, u8 *base)
 {
     GET(s, b, n);
@@ -616,8 +640,11 @@ s32 c_connect(s32 n, const u8 *name, u32 len, u8 *base)
             v = -s->err, s->err = 0;
         }
     }
-    if (v < 0)
+    if (v < 0) {
+        if (v != -B_EINPROGRESS)
+            say_conn(&a, l, -v);
         return fail(b, -v);
+    }
     s->up = s->in = 1;
     return 0;
 }

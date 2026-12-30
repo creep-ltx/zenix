@@ -183,8 +183,10 @@ DESCRIPTION
     does not find is named with its size and where to put it, e.g.
     "ZINE: demo needs xen.font size 8: copy it into
     /usr/share/fonts/amiga". A size the font lacks: the nearest is
-    given and said (AmigaOS would scale it). A damaged font file is
-    refused with its reason.
+    given and said (AmigaOS would scale it). A scalable font
+    (CGTimes, CGTriumvirate, LetterGothic, or an outline font of yours)
+    is not drawn: topaz stands in for it, and that is said. A damaged
+    font file is refused with its reason.
 
     The program's folder is read-only: Lock, Examine and ExNext list
     it as it was at the start (files written during the session are

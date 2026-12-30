@@ -5125,3 +5125,12 @@ added there and seen by the program.
   window keeps its size (it filled a 640 x 256 screen exactly, and an error had no room).
 - A new assign's name is typed in a field under the list; Add... then opens the folder chooser, for the program's own at the program's folder.
 - Files' "Open folder" makes the prefix first (`zp_make`): the shared folders are there before any Amiga program has run.
+
+## 28. What the batches of 2026-12-30 found
+- **NodeAmiga programs** (AminetBrowser): the script is joined on after a `HUNK_BREAK` behind the last hunk. LoadSeg stops there; so does ZINE's loader now (d29 6), in both modes.
+- **Scalable fonts**: CGTimes, CGTriumvirate and LetterGothic belong to every AmigaOS from 2.04, so programs ask for them without a second thought (AmiSheet ended without a window). ZINE has no
+  outline engine: such a name, or a `.font` file with the ID 0x0F03 and no bitmap sizes, is answered with topaz's nearest size and a line that says so. With `FPF_DESIGNED` it is
+  refused as before. Checked by `gsmore` (part s).
+- **"the desktop refused the window's picture"** was said for a program busy for over 3 seconds after its window grew: the new size was not read yet. It is said only when the refusal
+  lasts after ZINE has read the desktop's news.
+- **A failed connect** is logged with its address and error when `ZINE_GDEBUG` is set.

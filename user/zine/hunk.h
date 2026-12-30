@@ -16,8 +16,9 @@
  * root's table size, its hunks, HUNK_BREAK. Bytes after the table that are not a node (data a program reads through
  * its overlay file handle) are left alone. A node's relocations may name the hunks before its first (its ancestors,
  * found in the hunk table).
- * Refused, each with its own message: an overlay table inside a node (nested overlays), a HUNK_BREAK without an
- * overlay table, external references (HUNK_EXT), HUNK_RELRELOC32, the 16- and 8-bit relocations, resident library
+ * A HUNK_BREAK after the root's last hunk without an overlay table ends the program; what follows is data it reads
+ * itself (NodeAmiga's programs carry their script there).
+ * Refused, each with its own message: an overlay table inside a node (nested overlays), external references (HUNK_EXT), HUNK_RELRELOC32, the 16- and 8-bit relocations, resident library
  * names, anything else. */
 #include "zcore.h"
 

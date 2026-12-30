@@ -397,6 +397,7 @@ int gx_wreq(struct gw *g, int type, u32 a1, u32 a2, u32 a3)
         return gx_zs ? gx_zs->req(g->id, type, a1, a2, a3) : -ENOENT;
     return dpy_call(type, (u32)g->id, a1, a2, a3);
 }
+static u32 looks;                       /* times the desktop's events were read */
 static void show(struct gw *g, int x0, int y0, int x1, int y1)
 {
     if (!g->id || x1 <= x0 || y1 <= y0)
@@ -429,15 +430,15 @@ static void show(struct gw *g, int x0, int y0, int x1, int y1)
                                (u16)h, { 0 } };
         memcpy(c.map, pmap, sizeof pmap);
         int r = dpy_call(DPY_CANVAS, (u32)g->id, (u32)&c, 0, 0);
-        static u32 since;               /* (-EINVAL while the window is made smaller and its canvas not yet: only when it lasts) */
+        static u32 since, seen;         /* (-EINVAL while the window's new size is not read yet: only when it lasts after that) */
         static u8 said;
         if (r < 0) {
             u32 now = sys_ticks();
             static u32 last;
             if (!since || now - last > 100)     /* (not one long ago and one now) */
-                since = now | 1;
+                since = now | 1, seen = looks;
             last = now;
-            if (!said && (r != -EINVAL || now - since > 300) && (said = 1))
+            if (!said && (r != -EINVAL || (now - since > 300 && looks - seen > 1)) && (said = 1))
                 gx_say("the desktop refused the window's picture (%s)", zwhy(r == -EINVAL ? "invalid argument" :
                        r == -EFAULT ? "bad address" : r == -E2BIG ? "too big" : "an error"));
             return;
@@ -2274,6 +2275,7 @@ void gx_pump_now(void)
         return;
     in = 1;
     struct dpyev e;
+    looks++;
     while (dpy_next(&e, 0) == 1)
         event(&e);
     if (dpy_lost())                     /* events dropped: every window shown again */

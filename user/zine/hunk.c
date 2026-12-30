@@ -363,8 +363,8 @@ after:
         if (inf)
             inf->ovl = w->pos, inf->ovl_words = v + 1;
         w->pos += (v + 1) * 4;
-    } else if (t == HUNK_BREAK)
-        return fail(w, " uses overlays in a form ZINE does not know (HUNK_BREAK without an overlay table)", ~0u);
+    } else if (t == HUNK_BREAK)         /* the program ends there, as for LoadSeg: what follows is its own (a script joined on) */
+        w->pos += 4;
     else if (t == HUNK_CODE || t == HUNK_DATA || t == HUNK_BSS)
         return fail(w, " is damaged (more hunks than its header lists)", ~0u);
     if (inf)

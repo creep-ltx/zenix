@@ -101,6 +101,12 @@ u32 gmain(void)
     P32(ta, 0) = (u32)"zfixed.font", P16(ta, 4) = 9;
     u8 *font = Dfont ? (u8 *)C(Dfont, -30, _r[A0] = (u32)ta) : 0;        /* OpenDiskFont */
     pr("gsmore: font %ld\n", font ? P16(font, 20) : 0, 0, 0, 0);
+    static u8 cg[8];                    /* a scalable font of every AmigaOS: topaz stands in for it */
+    P32(cg, 0) = (u32)"CGTimes.font", P16(cg, 4) = 24;
+    u8 *cf = Dfont ? (u8 *)C(Dfont, -30, _r[A0] = (u32)cg) : 0;
+    pr("gsmore: scalable font %ld\n", cf ? P16(cf, 20) : 0, 0, 0, 0);
+    if (cf)
+        C(Gfx, -78, _r[A1] = (u32)cf);
     static u32 cols[1 + 3 * 32 + 1];
     cols[0] = 32 << 16;
     for (int k = 0; k < 32; k++)

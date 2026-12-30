@@ -418,7 +418,9 @@ one C source, compiled into both, so a file the loader would refuse is refused w
   `HUNK_RELOC32SHORT` (16.1).
 - **Overlays** (`HUNK_OVERLAY`, `HUNK_BREAK`): loaded since 2026-11-04 as 16.6 says: the root at the start, the other
   parts by the program's own overlay supervisor through dos's `LoadSeg`, from the file in the volume.
-- Refused, each with its own message: nested overlays and a `HUNK_BREAK` without an overlay table (16.6),
+- A `HUNK_BREAK` after the last hunk without an overlay table ends the program, as for LoadSeg: NodeAmiga's programs carry their script after it
+  (AminetBrowser, 2026-12-30).
+- Refused, each with its own message: nested overlays (16.6),
   `HUNK_RELRELOC32` (`0x3FD`), external references, anything else ("not an AmigaOS program
   (unknown hunk 0x3F9 at byte 1234)").
 - **Loading** (from the volume): each hunk from the program's memory list with its memory type and `MEMF_CLEAR` (BSS and

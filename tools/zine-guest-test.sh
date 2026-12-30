@@ -1034,7 +1034,7 @@ j_checks() {    # $1 the part
     read -r f t < <(grep -a 'gdbuf: frames' "$L" | sed -n 2p | sed 's/.*frames \([0-9]*\) ticks \([0-9]*\).*/\1 \2/')
     [ -n "$f" ] && [ "$f" = 750 ] && [ "$t" -gt 0 ] && [ $((f * 50 / t)) -ge 48 ]
     check "$1: gdbuf tof (ChangeScreenBuffer, WaitTOF): 750 frames in ${t-?} ticks (WaitTOF in step with the frames)" $?
-    has '^gsmore: font 9$' && has '^gsmore: bar 11$' && has '^gsmore: border 12$' && has '^gsmore: window font 1 1$'
+    has '^gsmore: font 9$' && has '^gsmore: scalable font 8$' && has '^gsmore: bar 11$' && has '^gsmore: border 12$' && has '^gsmore: window font 1 1$'
     check "$1: SA_Font (zfixed 9 from diskfont): BarHeight 11, a window's BorderTop 12 (WBorTop + 9 + 1)" $?
     has '^gsmore: pens 31 30 -1 31$'; check "$1: ObtainPen(-1) gives free pens from the top (31, 30), an exclusive one taken refused, ReleasePen" $?
     has 'zine: gsmore: screen 0 256 x 200 depth 5 (its own screen, lores)'; check "$1: a 256-pixel screen is displayd's own (centred)" $?

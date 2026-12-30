@@ -211,7 +211,10 @@ static void test_hunk(void)
     unsigned end = good - 12;                    /* the BSS block: HUNK_BSS, size, HUNK_END */
     REF("overlay table cut", (FL = good, L(HUNK_OVERLAY), L(0)), "prog is damaged (its overlay table ends early)");
     REF("break before the last hunk", (FL = end, L(HUNK_BREAK)), "ends before its last hunk");
-    REF("break without a table", (FL = good, L(HUNK_BREAK)), "HUNK_BREAK without an overlay table");
+    memcpy(F, keep, good), FL = good;   /* a script joined on after a HUNK_BREAK: the program ends there */
+    L(HUNK_BREAK), L(0x68656C6C), L(HUNK_CODE);
+    CHECK(zh_check(F, FL, "prog", &inf, msg, sizeof msg) == 0 && inf.end == good + 4 && !inf.ovl_words,
+          "a HUNK_BREAK without an overlay table: got \"%s\", end %u", msg, (unsigned)inf.end);
     REF("ext", (FL = end, L(HUNK_EXT), L(0)), "prog has external references");
     REF("relreloc", (FL = end, L(HUNK_RELRELOC32), L(0)), "relative relocations");
     REF("unknown", (FL = end, L(0x3F9)), "prog is not an AmigaOS program (unknown hunk 0x3F9 at byte ");

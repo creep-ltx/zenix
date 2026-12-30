@@ -107,6 +107,31 @@ static void say_font(const char *what, const char *name, u32 size, const char *r
     zb_say(rest);
 }
 
+/* the scalable fonts every AmigaOS from 2.04 has: programs count on them */
+static int cg_name(const char *n)
+{
+    static const char *const cg[] = { "cgtimes.font", "cgtriumvirate.font", "lettergothic.font" };
+    for (u32 i = 0; i < 3; i++) {
+        u32 k = 0;
+        while (cg[i][k] && lower(n[k]) == cg[i][k])
+            k++;
+        if (!cg[i][k] && !n[k])
+            return 1;
+    }
+    return 0;
+}
+/* a scalable font (FCH_ID 0x0F03 without sizes, or one of the above not there) in a size it has no bitmap of: ZINE has
+ * no outline engine, so topaz's nearest stands in for it */
+static u32 stand_in(u8 *tab, const char *bn, u32 want)
+{
+    *(const char **)tab = "topaz.font";
+    tab[ZO_TextAttr_ta_Flags] = 0;
+    u32 tf = c_OpenFont(tab);
+    if (tf)
+        say_font(": ", bn, want, " is a scalable font, which ZINE does not draw: topaz given instead\n");
+    return tf;
+}
+
 /* OpenDiskFont(textAttr a0) (-30): a font in memory of that name and size (OpenFont's), else NAME.font from FONTS:
  * (a name with a path from there, else from FONTS: by its last part); the size asked, or the nearest the contents
  * file lists unless FPF_DESIGNED is asked (AmigaOS would scale a bitmap; ZINE gives the nearest, and says so) */
@@ -135,6 +160,8 @@ u32 c_OpenDiskFont(const u8 *ta)
         join(path, "FONTS:", 6, bn);
         dl = 6;
         if (zb_file_bytes(path, &d, &sz)) {
+            if (!designed && cg_name(bn) && (tf = stand_in(tab, bn, want)))
+                return tf;
             say_font(" needs ", bn, want, ": copy it into /usr/share/fonts/amiga (the .font file and its folder, "
                      "as in FONTS:)\n");
             return 0;
@@ -152,7 +179,10 @@ u32 c_OpenDiskFont(const u8 *ta)
             zb_say(" given instead\n");
         }
     }
+    int outline = sz >= 4 && d[0] == 0x0F && d[1] == 3 && !sizes[0];
     zb_file_done(d);
+    if (why && outline && !designed && (tf = stand_in(tab, bn, want)))
+        return tf;
     if (why) {
         int nosize = 1;
         for (const char *a = why, *b = "no such size"; nosize && (*a || *b); a++, b++)
