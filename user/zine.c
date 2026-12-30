@@ -1115,6 +1115,8 @@ int main(int argc, char **argv)
                     b->addr >> 16, b->addr & 0xFFFF);
         else if (vecname(b->vec))
             dprintf(1, "ZINE: %s crashed: %s at %08x (access %08x)\n", name, vecname(b->vec), b->pc, b->addr);
+        else if (b->vec >= 32 && b->vec < 48)
+            dprintf(1, "ZINE: %s crashed: trap #%u at %08x\n", name, b->vec - 32, b->pc);
         else
             dprintf(1, "ZINE: %s crashed: exception %u at %08x\n", name, b->vec, b->pc);
         break;

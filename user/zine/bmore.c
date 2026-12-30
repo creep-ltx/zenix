@@ -232,7 +232,7 @@ u32 c_OpenFont(const u8 *ta)
         (*(u16 *)(topaz + TF_(tf_Accessors)))++;
         return (u32)topaz;
     }
-    if (said < 4) {
+    if (said < 4 && !zb_font_quiet) {
         said++;
         zb_say_text("ZINE: no font \"", (u32)n, "\" in memory (topaz 8 and the fonts diskfont.library opened)\n");
     }

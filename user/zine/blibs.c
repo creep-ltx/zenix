@@ -2210,6 +2210,7 @@ void c_SetRGB32(u32 vp, u32 n, u32 r, u32 g, u32 b) { (void)vp; rgb32(n, r, g, b
  * ViewPort with a RasInfo and a ColorMap; demos then put up their own Copper list. The offsets are the NDK 3.2's
  * intuition/screens.h, graphics/view.h and rastport.h (sizes 346, 40, 100) ---- */
 #define SC_Width 12
+#define SC_Flags 20
 #define SC_Height 14
 #define SC_ViewPort 44
 #define SC_RastPort 84
@@ -3184,6 +3185,7 @@ void c_DeleteMsgPort(u8 *mp) { if (mp) zx_FreeMem((u32)mp, MP_SIZEOF); }
  * WScreen 46, RPort 50; NewWindow: LeftEdge 0, TopEdge 2, Width 4, Height 6, IDCMPFlags 10, Flags 14, Screen 30; WA_
  * tags 0x80000063 + n (WA_Left 1, WA_Top 2, WA_Flags 8, WA_ReportMouse 0x23, WA_RMBTrap 0x27) ---- */
 #define WIN_SIZEOF 136
+static u32 zb_wb_listed(void);
 u32 c_OpenWindowTagList(const u8 *nw, const u32 *tags)
 {
     u32 w = 0, h = 0, scr = 0, idcmp = 0, fl = 0, x = 0, y = 0;
@@ -3223,6 +3225,8 @@ u32 c_OpenWindowTagList(const u8 *nw, const u32 *tags)
     u8 *win = (u8 *)zx_AllocMem(WIN_SIZEOF + MP_SIZEOF, 1 << 16);
     if (!win)
         return 0;
+    if (!scr)
+        scr = zb_wb_listed();
     if (scr) {
         if (!w) w = *(const u16 *)((const u8 *)scr + SC_Width);
         if (!h) h = *(const u16 *)((const u8 *)scr + SC_Height);
@@ -3274,6 +3278,7 @@ void c_SetPointer(u32 win) { (void)win; }
  * hires screen of the display's width and height (640 x 256 PAL, 200 NTSC), 2 planes. Any other name: 0, said once.
  * UnlockPubScreen (-516) does nothing (the stand-in stays until the session ends). */
 static u8 *pubscr;
+static u8 wb_listed, wb_locked;         /* it is in the list of screens (16.31); the program has locked it */
 u32 c_LockPubScreen(const char *name)
 {
     if (name && !(name[0] == 'W' && streq(name, "Workbench"))) {
@@ -3292,9 +3297,34 @@ u32 c_LockPubScreen(const char *name)
                                          * Elude's demos went on to GetDisplayInfoData) */
         }
     }
+    wb_locked = 1;
     return (u32)pubscr;
 }
 void c_UnlockPubScreen(const char *name, u32 scr) { (void)name, (void)scr; }
+/* Blitz Basic's WbToScreen (d29 16.31) walks the screens from IntuitionBase FirstScreen for the Workbench's (sc_Flags
+ * & 15 == 1) and ends the program when there is none. A Blitz program (its first instruction is jsr) with that
+ * search in its code gets the stand-in in the list, behind; CloseWorkBench takes it out and frees it. Nobody else
+ * pays its chip RAM. */
+static u32 zb_wb_listed(void) { return wb_listed ? (u32)pubscr : 0; }
+void zb_wb_for(u32 seg)
+{
+    if (*(const u16 *)((seg << 2) + 4) != 0x4EB9)
+        return;
+    for (int n = 0; seg && n < 256; seg = *(const u32 *)(seg << 2), n++) {
+        const u16 *q = (const u16 *)((seg << 2) + 4);
+        u32 size = ((const u32 *)(seg << 2))[-1];
+        for (const u16 *e = q + (size > 16 ? size / 2 - 8 : 0); q < e; q++)
+            if (*q == 0xC07C && q[1] == 15 && q[2] == 0x0C40 && q[3] == 1) {    /* and.w #15,d0; cmpi.w #1,d0 */
+                u8 *sc = (u8 *)c_LockPubScreen(0);
+                if (sc) {
+                    *(u16 *)(sc + SC_Flags) = (*(u16 *)(sc + SC_Flags) & ~15u) | 1;
+                    scr_place(sc, 0);
+                    wb_listed = 1, wb_locked = 0;
+                }
+                return;
+            }
+    }
+}
 /* GetScreenData(buffer a0, size d0, type d1, screen a1) (-426): a copy of the screen's structure, at most the size asked:
  * the Workbench stand-in's (WBENCHSCREEN 1, PUBLICSCREEN 2) or the program's own (CUSTOMSCREEN 15) */
 u32 c_GetScreenData(u8 *buf, u16 size, u16 type, const u8 *scr)
@@ -3410,7 +3440,15 @@ u32 c_ViewPortAddress(const u8 *win)
 }
 
 /* ---- intuition: what take-over start-up code calls ---- */
-u32 c_CloseWorkBench(void) { return 1; }    /* yes on purpose (5.5): demos take no for "cannot close it" */
+u32 c_CloseWorkBench(void)
+{
+    if (wb_listed && !wb_locked && !zi_win_on((u32)pubscr)) {     /* (as intuition: not when locked or with a window on it) */
+        wb_listed = 0;
+        c_CloseScreen(pubscr);
+        pubscr = 0;
+    }
+    return 1;                           /* yes on purpose (5.5): demos take no for "cannot close it" */
+}
 u32 c_OpenWorkBench(void) { return 0; }
 
 /* ---- the tables ---- */

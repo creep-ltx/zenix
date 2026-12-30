@@ -2687,6 +2687,19 @@ listens. A full ring loses its oldest key.
 In the same round intuition's ScreenPosition (V39) got an entry with the whole machine: it does what MoveScreen does there,
 nothing (the disk nst0002 calls it, and shows its screen).
 
+### 16.31 Blitz Basic: the Workbench's screen, and the run-time errors' texts (2026-12-30)
+
+Blitz Basic's WbToScreen (*read*: the same routine in Skirmish and Anoid) walks the screens from IntuitionBase FirstScreen for the
+one whose type is WBENCHSCREEN, and ends the program when there is none; many Blitz games open that way, a window on that screen
+before they go into Blitz mode. ZINE's stand-in for the Workbench (16.12) stayed out of the list, so all of them ended at once. A
+program whose first instruction is jsr (as every Blitz program's) is searched once for that routine's test (and.w #15,d0; cmpi.w
+#1,d0); when it is there, the stand-in is in the list, behind, before the program starts, and a window without a screen opens on it.
+CloseWorkBench takes it out and frees its 40 KB of chip RAM, unless it is locked or has a window. Every other program sees the list
+as before (Elude's demos, 16.17). A program that is packed is not searched. The test is zwb.
+
+A run-time error in a Blitz program is trap #0 with the address of its text in d0. ZINE says the text, in both modes: "NAME stopped
+with its own error: TEXT". (Many programs were built with the texts taken out: nothing is said then.)
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

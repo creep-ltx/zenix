@@ -25,7 +25,7 @@ ok() { echo "PASS $1"; }
 no() { echo "FAIL $1"; pass=0; }
 log=$(tr -d '\r' < $L)
 n=$(echo "$log" | grep -ac '^zine: back after [0-9]* s (0)')
-[ "$n" = 61 ] && ok "every session came back (the kernel's 'back' line 61 times)" || no "the kernel's 'back' line $n times, not 61 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, the UTF-8 name, znext, zlibs, zwrite, zcase, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zdetach, zsound, gcalls draw)"
+[ "$n" = 62 ] && ok "every session came back (the kernel's 'back' line 62 times)" || no "the kernel's 'back' line $n times, not 62 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zwb, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, the UTF-8 name, znext, zlibs, zwrite, zcase, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zdetach, zsound, gcalls draw)"
 echo "$log" | grep -aq '^count=20 ok=20' && ok "the console's shell ran zine twenty times and went on" || no "the console's loop: $(echo "$log" | grep -a '^count=')"
 # the best of three readings each: the process before may still be taken apart (some 9 KB)
 best() { echo "${3:-$log}" | grep -a "^$1 RAM free" | sed -n "$2p" | tr -dc '0-9\n' | sort -n | tail -1; }
@@ -41,6 +41,7 @@ echo "$log" | grep -aq '^zlong-rc=7' && ok "a program whose name is longer than 
 echo "$log" | grep -aq '^hello from an AmigaOS program' && echo "$log" | grep -aq '^zhello-rc=0' && ok "zhello: dos.library's Output() and Write(), the text shown after" || no "zhello: $(echo "$log" | grep -a 'zhello' | tail -2)"
 echo "$log" | grep -aq 'ztake ended (return code 0) after [2-4] s' && echo "$log" | grep -aq '^ztake-rc=0' && ok "ztake: its own Copper list for 150 frames, the display given back" || no "ztake: $(echo "$log" | grep -a 'ztake' | tail -2)"
 echo "$log" | grep -aq 'zcrash crashed: illegal instruction at' && echo "$log" | grep -aq '^zcrash-rc=1' && ok "zcrash: an illegal instruction is reported, Zenix is back" || no "zcrash: $(echo "$log" | grep -a 'zcrash' | tail -2)"
+echo "$log" | grep -aq 'zwb stopped with its own error: zwb finds it and closes it' && echo "$log" | grep -aq '^zwb-rc=1' && ok "zwb: a Blitz program finds the Workbench's screen, CloseWorkBench takes it away, and its run-time error is said" || no "zwb: $(echo "$log" | grep -a 'zwb' | tail -3)"
 echo "$log" | grep -aq 'zbadcall called exec.library AddSemaphore (offset -600, from' && ok "zbadcall: a call ZINE lacks is named, the program stopped" || no "zbadcall: $(echo "$log" | grep -a 'zbadcall' | tail -2)"
 echo "$log" | grep -aq '^zalloc-rc=0' && ok "zalloc: 1 MB fast and 256 KB chip from AllocMem, written and read back, freed; a pool: two small blocks next to each other in one puddle (no bookkeeping between them, a write before the second harmless), a big one apart, freed, DeletePool (16.22); AvailMem as before" || no "zalloc: $(echo "$log" | grep -a 'zalloc' | tail -2)"
 # zalloc b runs after the last memory reading: one more command line there grew the shell's own heap by 6 KB (its history), not ZINE's memory (round 13)

@@ -8,11 +8,14 @@
  * include and .fd files; never from AmigaOS code. */
 #ifdef ZFONT_LIB                        /* the guest's diskfont.library (D57 15.5): the files through dos */
 #include "libs/dfhook.h"
+#define ZF_QUIET(n) ((void)0)           /* (the guest's OpenFont says nothing) */
 #else                                   /* take-over: the files in the in-memory volume */
 #include "blob.h"
 #include "zvol.h"
 #define zb_file_done(d) ((void)0)       /* (the volume's bytes: nothing to give back) */
 #define ZF_PROG (Z.blk->name)
+u8 zb_font_quiet;                       /* c_OpenFont (bmore.c) does not say that a font is not in memory */
+#define ZF_QUIET(n) (zb_font_quiet = (n))
 /* the next NAME.font candidate of FONTS: after *it (0 the first): 1 and its name and bytes, 0 at the end */
 static int zf_font_next(u32 *it, const char **name, u32 *nl, const u8 **d, u32 *sz)
 {
@@ -145,7 +148,9 @@ u32 c_OpenDiskFont(const u8 *ta)
     u8 tab[ZO_TextAttr_SIZEOF];         /* the memory fonts are named by the last part */
     zmemcpy(tab, ta, sizeof tab);
     *(const char **)tab = bn;
+    ZF_QUIET(1);                        /* (looked for on the disk next, which says it when it is not there either) */
     u32 tf = c_OpenFont(tab);
+    ZF_QUIET(0);
     if (tf && *(u16 *)(tf + ZO_TextFont_tf_YSize) == want)
         return tf;
     if (tf)

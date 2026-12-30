@@ -176,6 +176,14 @@ void zi_win_open(u8 *w)
     zt_en(s);
 }
 
+int zi_win_on(u32 scr)
+{
+    for (int i = 0; i < nwin; i++)
+        if (W32(wins[i], 46) == scr)
+            return 1;
+    return 0;
+}
+
 void zi_win_close(u8 *w)
 {
     u16 s = zt_dis();

@@ -135,6 +135,7 @@ u32 c_OpenFont(const u8 *ta);
 void c_CloseFont(u8 *tf);
 void zb_font_add(u8 *tf);               /* bmore.c: a TextFont onto graphics' list (OpenFont finds it) */
 u32 c_NextTagItem(u32 **pp);
+extern u8 zb_font_quiet;                /* bfont.c */
 u32 c_TypeOfMem(u32 a);                 /* blob.c: the memory attributes of a, 0 outside the program's memory */
 u32 zb_cia_irq(int c, u32 icr);
 void zb_screen_frame(void);
@@ -208,6 +209,8 @@ void zi_key(u8 sdr);                    /* the keyboard interrupt's byte */
 void zi_frame(void);
 void zi_win_open(u8 *w);
 void zi_win_close(u8 *w);
+int zi_win_on(u32 scr);                 /* binput.c: a window is open on the screen */
+void zb_wb_for(u32 seg);                /* blibs.c: a Workbench screen in the list for a program that looks for it (16.31) */
 void zi_activate(u8 *w);
 void zi_con_units(int d);
 void zb_con_input(const u8 *s, u32 n);  /* blibload.c: characters for console.device's reads */

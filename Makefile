@@ -2237,7 +2237,7 @@ $(BUILD)/zine-trace.elf: $(ZTBLOBOBJS) link/user.ld
 $(BUILD)/zine-trace.blob: $(BUILD)/zine-trace.elf tools/mkzexe.py tools/mkzblob.py
 	tools/mkzexe.py $< $@.zx
 	python3 tools/mkzblob.py $@.zx $@
-ZINETESTS := zexit zarg zhello ztake zcrash zbadcall zalloc zscreen zmmu zfpu zfpux zcon zcache zovl zpkt zlibs zwrite zcase zexec zpart zcrunch zsuper zcalls znext ztask zdetach zsound zinput zpoke
+ZINETESTS := zexit zarg zhello ztake zcrash zwb zbadcall zalloc zscreen zmmu zfpu zfpux zcon zcache zovl zpkt zlibs zwrite zcase zexec zpart zcrunch zsuper zcalls znext ztask zdetach zsound zinput zpoke
 # the null blob (step 2's tests): the pause and the resume with nothing in between (user/zine/nullblob.S)
 $(BUILD)/zb-nullblob.o: user/zine/nullblob.S | $(BUILD)
 	$(CC) $(ASFLAGS) $< -o $@
@@ -2250,6 +2250,10 @@ $(BUILD)/zinetests/%: tools/tests/zine/%.S tools/tests/zine/zt.i tools/mkhunktes
 	@mkdir -p $(BUILD)/zinetests
 	$(CC) $(ASFLAGS) -Itools/tests/zine $< -o $(BUILD)/zinetests/$*.o
 	python3 tools/mkhunktest.py $(BUILD)/zinetests/$*.o $@
+$(BUILD)/zinetests/zwb: tools/tests/zine/zwb.S tools/tests/zine/zt.i tools/mkhunktest.py | $(BUILD)	# (its jsr is relocated)
+	@mkdir -p $(BUILD)/zinetests
+	$(CC) $(ASFLAGS) -Itools/tests/zine $< -o $(BUILD)/zinetests/zwb.o
+	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/zwb.o $@
 # zovl, the overlaid one (d29 16.6): a root and two overlay nodes, laid out by tools/mkovltest.py
 $(BUILD)/zinetests/zovl: tools/tests/zine/zovl.S tools/tests/zine/zt.i tools/mkovltest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests

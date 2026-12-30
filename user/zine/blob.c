@@ -489,6 +489,7 @@ loaded:
     u32 cli = *(u32 *)(pr + ZO_Process_pr_CLI) << 2;
     *(u32 *)(cli + ZO_CommandLineInterface_cli_Module) = seg;
     *(u32 *)(cli + ZO_CommandLineInterface_cli_DefaultStack) = stack / 4;
+    zb_wb_for(seg);
     zb_flush();                         /* the loaded code (CLAUDE.md) */
     zb_go((seg << 2) + 4, usp, arglen, args, ZEXEC, seg << 2);
 }
@@ -529,6 +530,17 @@ void zb_crash(u32 *rb)
             }
     if ((b->vec == 4 || b->vec == 10 || b->vec == 11 || b->vec == 61) && !(b->pc & 1) && b->pc >= 0x1000)
         b->addr = *(const u32 *)b->pc;  /* illegal, line A/F: no access address; the instruction's first four bytes */
+    if (b->vec == 32 && c_TypeOfMem(rb[0])) {   /* Blitz Basic's run-time error: its text at d0 (d29 16.31) */
+        char t[82];
+        const u8 *q = (const u8 *)rb[0];
+        int n = 0;
+        while (n < 80 && q[n] >= ' ' && q[n] < 127)
+            t[n] = (char)q[n], n++;
+        if (n > 2 && (n == 80 || !q[n])) {
+            t[n] = '\n', t[n + 1] = 0;
+            zb_say("ZINE: "), zb_say(b->name), zb_say(" stopped with its own error: "), zb_say(t);
+        }
+    }
     zr_how = ZH_CRASH;
     extern u32 zb_tracing;
     if (zb_tracing) {                   /* the trace build: d0-d7/a0-a6, the SR, the user stack and 8 longs on it */

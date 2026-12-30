@@ -1416,6 +1416,16 @@ void gx_signal(int sig, u32 d1, u32 *f)
                r[10], r[11], r[12], r[13], r[14]);
         gx_say("the stack at %x: %x %x %x %x %x %x %x %x", r[15], sp[0], sp[1], sp[2], sp[3], sp[4], sp[5], sp[6], sp[7]);
     }
+    if (vec == 32 && !gx_nowhere(r[0])) {       /* Blitz Basic's run-time error: its text at d0 (d29 16.31) */
+        const u8 *q = (const u8 *)r[0];
+        int n = 0;
+        while (n < 80 && q[n] >= ' ' && q[n] < 127)
+            n++;
+        if (n > 2 && (n == 80 || !q[n])) {
+            gx_say("stopped with its own error: %.*s", n, (const char *)q);
+            sys_exit(20);
+        }
+    }
     if (vec >= 32 && gx_gone[0] && !gx_had_win && !had_scr)     /* (StormC's way out without its library) */
         sys_exit(139);                  /* a fault: zine says what was missing */
     gx_need(vec == 11 ? "a line-F instruction (an FPU or MMU instruction this CPU lacks)" :
