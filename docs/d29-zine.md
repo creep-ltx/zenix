@@ -1604,7 +1604,7 @@ the NDK 3.2's include and `.fd` files for names and numbers; nothing from AmigaO
   and a screen's RastPort with the default font, `GfxBase->DefaultFont`, and the V39 `SetChipRev` (the bits the
   chips have), `GetBitMapAttr`, `BestModeIDA` (the native mode for the size, depth and DIPF flags asked); intuition
   `LockPubScreen` (NULL or "Workbench": a 640-wide hires stand-in of 2 planes, made once, never shown),
-  `UnlockPubScreen`, `AllocScreenBuffer`, `FreeScreenBuffer`, `ChangeScreenBuffer` (the buffer's BitMap shown; the
+  `UnlockPubScreen`, `GetScreenData` (the stand-in's or the program's own screen's structure; 2026-12-30), `AllocScreenBuffer`, `FreeScreenBuffer`, `ChangeScreenBuffer` (the buffer's BitMap shown; the
   DBufInfo's two messages replied at once). **utility.library** (version 40): the tag calls (`FindTagItem`,
   `GetTagData`, `NextTagItem`, `PackBoolTags`, `TagInArray`, `AllocateTagItems`, `CloneTagItems`, `FreeTagItems`),
   `CallHookPkt`, `SMult32`, `UMult32`, `SDivMod32`, `UDivMod32`, `SMult64`, `UMult64`, `Stricmp`, `Strnicmp`,

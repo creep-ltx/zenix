@@ -4,7 +4,7 @@
  * serial port); dos IsInteractive, FWrite, GetProgramName, ReadArgs/FreeArgs on its own arguments (the test runs
  * "zcalls one two TO=dest NUM 42 QUIET") and on a CSource buffer (a required argument missing: 116), AllocDosObject;
  * graphics OpenFont (topaz.font; another name 0), SetFont, Move, SetAPen, Text into a BitMap of its own (the 'A'
- * glyph's rows read back), TextLength, SetChipRev, GetBitMapAttr, BestModeIDA; intuition LockPubScreen (640 wide),
+ * glyph's rows read back), TextLength, SetChipRev, GetBitMapAttr, BestModeIDA; intuition LockPubScreen (640 wide), GetScreenData,
  * AllocScreenBuffer, ChangeScreenBuffer, FreeScreenBuffer; utility.library's tags, UDivMod32, UMult64, Stricmp,
  * Amiga2Date/CheckDate; the six math libraries' arithmetic and a function of each transcendental one. A line per
  * group; exit 0 when everything held, else the step's number (and a line saying it). PC-relative code. */
@@ -43,6 +43,7 @@
 #define LVO_GetBitMapAttr -960
 #define LVO_BestModeIDA -1050
 #define LVO_LockPubScreen -510
+#define LVO_GetScreenData -426
 #define LVO_UnlockPubScreen -516
 #define LVO_AllocScreenBuffer -768
 #define LVO_FreeScreenBuffer -774
@@ -378,6 +379,22 @@ main:
     beq     fail
     move.l  %d5,%a0
     cmp.w   #640,12(%a0)        /* sc_Width */
+    bne     fail
+    lea     -16(%sp),%sp        /* GetScreenData(WBENCHSCREEN): its first 14 bytes, the width among them, no more */
+    move.w  #0x1234,14(%sp)
+    move.l  %sp,%a0
+    moveq   #14,%d0
+    moveq   #1,%d1
+    sub.l   %a1,%a1
+    jsr     LVO_GetScreenData(%a6)
+    move.w  12(%sp),%d1
+    move.w  14(%sp),%d2
+    lea     16(%sp),%sp
+    tst.l   %d0
+    beq     fail
+    cmp.w   #640,%d1
+    bne     fail
+    cmp.w   #0x1234,%d2
     bne     fail
     move.l  %d5,%a0
     sub.l   %a1,%a1

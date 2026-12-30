@@ -3211,6 +3211,17 @@ u32 c_LockPubScreen(const char *name)
     return (u32)pubscr;
 }
 void c_UnlockPubScreen(const char *name, u32 scr) { (void)name, (void)scr; }
+/* GetScreenData(buffer a0, size d0, type d1, screen a1) (-426): a copy of the screen's structure, at most the size asked:
+ * the Workbench stand-in's (WBENCHSCREEN 1, PUBLICSCREEN 2) or the program's own (CUSTOMSCREEN 15) */
+u32 c_GetScreenData(u8 *buf, u16 size, u16 type, const u8 *scr)
+{
+    if (type != 15)
+        scr = (const u8 *)c_LockPubScreen(0);
+    if (!buf || !scr)
+        return 0;
+    zmemcpy(buf, scr, size < SC_SIZEOF ? size : SC_SIZEOF);
+    return 1;
+}
 
 /* AllocScreenBuffer(sc a0, bm a1, flags d0) (-768, V39; intuition/screens.h: struct ScreenBuffer { sb_BitMap,
  * sb_DBufInfo }, SB_SCREEN_BITMAP 1, SB_COPY_BITMAP 2): the screen's own BitMap, the program's, or a new one like the
@@ -3346,7 +3357,7 @@ F(RawIOInit); F(RawMayGetChar); F(RawPutChar); F(CreateIORequest); F(DeleteIOReq
 F(FindPort); F(IsInteractive); F(FRead); F(FWrite); F(GetProgramName); F(GetArgStr); F(ReadArgs); F(FreeArgs);
 F(AllocDosObject); F(FreeDosObject); F(OpenFont); F(CloseFont); F(SetFont); F(AskFont); F(TextLength); F(Text);
 F(Move); F(SetAPen); F(SetBPen); F(SetDrMd); F(RectFill); F(SetRast); F(SetChipRev); F(GetBitMapAttr);
-F(BestModeIDA); F(LockPubScreen); F(UnlockPubScreen); F(AllocScreenBuffer); F(FreeScreenBuffer);
+F(BestModeIDA); F(LockPubScreen); F(UnlockPubScreen); F(GetScreenData); F(AllocScreenBuffer); F(FreeScreenBuffer);
 F(ChangeScreenBuffer);
 /* d29 16.13 */
 F(Allocate); F(Deallocate); F(FindSemaphore); F(GetVPModeID); F(ModeNotAvailable); F(BltClear); F(GetSprite);
@@ -3419,12 +3430,13 @@ static void (*const dos_fn[])(void) = { zs_Read, zs_Write, zs_Input, zs_Output, 
     zs_AssignLock, zs_AssignPath, zs_AssignPath, zs_AssignAdd, zs_RemAssignList, zs_SystemTagList,
     zs_GetProgramDir };
 static const u16 int_lvo[] = { 78, 210, 612, 198, 66, 252, 246, 606, 204, 72, 150, 270, 60, 300,
-    510, 516, 768, 774, 780,
+    510, 516, 426, 768, 774, 780,
     474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294, 282 };
 static void (*const int_fn[])(void) = { zs_CloseWorkBench, zs_OpenWorkBench, zs_OpenScreenTagList, zs_OpenScreen,
     zs_CloseScreen, zs_ScreenToFront, zs_ScreenToBack, zs_OpenWindowTagList, zs_OpenWindow, zs_CloseWindow,
     zs_ModifyIDCMP, zs_SetPointer, zs_SetPointer, zs_ViewPortAddress,
-    zs_LockPubScreen, zs_UnlockPubScreen, zs_AllocScreenBuffer, zs_FreeScreenBuffer, zs_ChangeScreenBuffer,
+    zs_LockPubScreen, zs_UnlockPubScreen, zs_GetScreenData, zs_AllocScreenBuffer, zs_FreeScreenBuffer,
+    zs_ChangeScreenBuffer,
     zs_QueryOverscan, zs_WBenchTo, zs_WBenchTo, zs_ActivateWindow, zs_DisplayAlert, zs_AllocRemember,
     zs_FreeRemember, zs_DrawBorder, zs_EasyRequestArgs, zs_RethinkDisplay, zs_RethinkDisplay, zs_MakeScreen,
     zs_MoveScreen, zs_ViewAddress, zs_ShowTitle };

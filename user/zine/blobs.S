@@ -916,6 +916,7 @@ zs_ReleaseSemaphore:
     /* intuition */
     CF  zs_LockPubScreen, c_LockPubScreen, 1, %a0
     CF  zs_UnlockPubScreen, c_UnlockPubScreen, 2, %a0, %a1
+    CF  zs_GetScreenData, c_GetScreenData, 4, %a0, %d0, %d1, %a1
     CF  zs_AllocScreenBuffer, c_AllocScreenBuffer, 3, %a0, %a1, %d0
     CF  zs_FreeScreenBuffer, c_FreeScreenBuffer, 2, %a0, %a1
     CF  zs_ChangeScreenBuffer, c_ChangeScreenBuffer, 2, %a0, %a1
