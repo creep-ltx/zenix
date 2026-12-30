@@ -537,6 +537,9 @@ static void bs_log(const char *s) { if (getenv("ZINE_GDEBUG")) gx_say("syslog: %
 static const struct { u32 abi; u32 (*now)(void); void (*sleeper)(u8 *, u32); void (*wake)(u8 *, u32); int (*alive)(u8 *);
                       const char *(*host)(char *); void (*log)(const char *); }
     bs_rt = { BS_ABI, gx_now, bs_sleep, gx_wake, gx_alive, zhostname, bs_log };
+static void zs_say(const char *s) { gx_say("%s", s); }
+int gx_desk(u16 *wh, u16 *pal);
+void gx_uncover(u8 *ly);
 static void bs_give(u8 *lib)
 {
     gx_bs = (const struct bs_ops *)gx_libcall((u32)lib - 360, (u32)lib, 0, (u32)&bs_rt, 0, 0);
@@ -544,6 +547,25 @@ static void bs_give(u8 *lib)
         gx_bs = 0;
     if (!gx_bs)
         gx_say("bsdsocket.library is not this runtime's: no network");
+}
+/* cybergraphics.library's drawing on BitMaps of a graphics card's kind (D137), where the display can show them */
+const struct cx_ops *gx_cx;
+static void cx_whole(void) { if (gx_covered) gx_uncover(0); }
+static void cx_give(u8 *lib)
+{
+    static struct cx_rt cx_rt;
+    struct dpycaps c;
+    u16 wh[2], pal[16];
+    memset(&c, 0, sizeof c);
+    c.size = sizeof c;
+    if (gx_desk(wh, pal) < 1 || dpy_call(DPY_CAPS, (u32)&c, 0, 0, 0) < 0 || !(c.flags & DPYCAP_PIXFMT))
+        return;                         /* (no display, the chips' own, or an older one: as before, no modes) */
+    cx_rt = (struct cx_rt){ CX_ABI, G.gfx, G.intui, zs_say, gx_drew_bm, cx_whole, gx_win_bm };
+    gx_cx = (const struct cx_ops *)gx_libcall((u32)lib - 30, (u32)lib, 0, (u32)&cx_rt, 0, 0);
+    if (gx_cx && gx_cx->abi != CX_ABI)
+        gx_cx = 0;
+    if (gx_cx)
+        gx_desk_card();
 }
 /* ours_only: 1 the runtime's own only, 2 a device of the program's or the prefix's (25.1) */
 static u32 lib_file(const char *name, int ours_only, u32 ver)
@@ -618,6 +640,8 @@ static u32 lib_file(const char *name, int ours_only, u32 ver)
     memcpy(cp, bn, n);
     if (own && name_is(bn, "bsdsocket.library"))
         bs_give(lib);
+    if (own && !gx_cx && name_is(bn, "cybergraphics.library"))
+        cx_give(lib);
     if (getenv("ZINE_GDEBUG"))
         gx_say("%s %u.%u loaded from %s", bn, P16(lib, ZO_Library_lib_Version), P16(lib, ZO_Library_lib_Revision), p);
     return (u32)lib;
@@ -848,7 +872,6 @@ static int zs_dpy(int t, u32 a0, u32 a1, u32 a2, u32 a3)
         had_scr = 1, gx_gone_tell();
     return dpy_call(t, a0, a1, a2, a3);
 }
-static void zs_say(const char *s) { gx_say("%s", s); }
 static void zs_free(u32 p, u32 n) { zx_FreeMem(p, n); }
 static struct zs_rt zs_rt;
 void gx_way_read(struct zs_rt *r);      /* gscreen.c (22.8) */
@@ -863,7 +886,7 @@ static void zs_need(void)
         lib = gx_libcall(lib - 6, lib, 0, 0, 0, 0);             /* its Open */
     zs_rt = (struct zs_rt){ ZS_ABI, G.gfx, G.intui, zs_dpy, gx_event, gx_chip_region, zs_free, zs_say, gx_desk, gx_wb,
                             gx_now, getenv("ZINE_GDEBUG") != 0, 0, 0xFFFF, 0, 0, 0, gx_way_keep, G.name,
-                            gx_canvas_at, gx_cover };
+                            gx_canvas_at, gx_cover, &gx_cx };
     gx_way_read(&zs_rt);
     const struct zs_ops *o = lib ? (const struct zs_ops *)gx_libcall(lib - 30, lib, 0, (u32)&zs_rt, 0, 0) : 0;
     if (!o || o->abi != ZS_ABI) {

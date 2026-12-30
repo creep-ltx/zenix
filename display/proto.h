@@ -442,6 +442,12 @@ struct dpypixels {
 #define PIXF_ARGB32     2   /* (D113) four bytes a pixel, premultiplied 0xAARRGGBB (a browser's canvas as it is): data
                              * 4-aligned, bpr a multiple of 4 and at least 4 * w, scale 1, pal 0; stretched (nearest
                              * pixel) to dw x dh, an opaque row written, a row with alpha blended */
+/* DESIGN D137 (docs/d137-zine-rtg.md 4): an Amiga program's graphics-card screen as it is in its memory. The 40-byte form,
+ * stretched (nearest pixel) and clipped as PIXF_ARGB32, scale 1, never blended; only a deep screen (elsewhere -EINVAL) */
+#define PIXF_RGB32      3   /* four bytes a pixel, 0x00RRGGBB, the top byte ignored; data and bpr as PIXF_ARGB32's */
+#define PIXF_RGB16      4   /* two bytes, RRRRRGGG GGGBBBBB (big-endian): data and bpr even, bpr at least 2 * w, pal 0 */
+#define PIXF_LUT8       5   /* a byte, through pal (256 longs, as PIXF_PAL8's): bpr at least w */
+#define DPYCAP_PIXFMT   256 /* (struct dpycaps' flags) DPY_PIXELS takes these three */
 #define DPYCAP_PIXELS32 128 /* (struct dpycaps' flags, D113) DPY_PIXELS takes the 40-byte form and PIXF_ARGB32 */
 #define DPYPIX_MAX      1048576
 #define DPYCAP_PIXELS   16  /* (struct dpycaps' flags) the server takes DPY_PIXELS */

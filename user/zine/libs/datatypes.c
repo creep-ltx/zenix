@@ -198,7 +198,7 @@ static u32 layout(struct pic *p)
     }
     p->cm = (u8 *)P32(scr, 44 + 4);     /* its ViewPort's ColorMap */
     u8 *sbm = (u8 *)P32(scr, 84 + 4);   /* its RastPort's BitMap */
-    u32 sd = sbm ? P8(sbm, 5) : 8, w = be16(p->bmhd), h = be16(p->bmhd + 2), depth = p->bmhd[8];
+    u32 sd = sbm && P8(sbm, 5) < 8 ? P8(sbm, 5) : 8, w = be16(p->bmhd), h = be16(p->bmhd + 2), depth = p->bmhd[8];
     for (u32 i = 0; i < p->ncol; i++)
         p->pens[i] = p->cm ? (u8)C(Gfx, -840, _r[A(0)] = (u32)p->cm, _r[D(1)] = p->cregs[3 * i],
                                    _r[D(2)] = p->cregs[3 * i + 1], _r[D(3)] = p->cregs[3 * i + 2], _r[A(1)] = 0) : (u8)i;

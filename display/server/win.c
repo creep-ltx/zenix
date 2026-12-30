@@ -1923,17 +1923,20 @@ void win_pixels(int s, const u8 *src, u32 bpr, int w, int h, int dx, int dy, int
  * an O_NINE without corners draws an image: the visible parts and the kept copy, inside the clip the client gives (its
  * plotter's clip; none: the whole inside). The kept 8-bit picture (pk) is forgotten where this draws over it */
 static int pix_clip(struct win *wn, int cx, int cy, int cw, int ch);    /* (below) */
-struct pix32arg { const u32 *src; u32 stride; int w, h, dx, dy, dw, dh; };
+struct pix32arg { const void *src; u32 bpr; const u32 *pal; int fmt, w, h, dx, dy, dw, dh; };
 static void d_pixels32(struct bm *b, const struct rect *c, int unused, int inback, const void *p)
 {
     (void)unused;
     const struct pix32arg *a = p;
     int ox = inback ? 0 : dr_in.x0, oy = inback ? 0 : dr_in.y0;
     struct rect dst = { (s16)(a->dx + ox), (s16)(a->dy + oy), (s16)(a->dx + ox + a->dw), (s16)(a->dy + oy + a->dh) };
-    bm_argb(b, c, a->src, a->stride, a->w, a->h, &dst);
+    if (a->fmt == PIXF_ARGB32)
+        bm_argb(b, c, a->src, a->bpr / 4, a->w, a->h, &dst);
+    else
+        bm_rgb(b, c, a->src, a->bpr, a->fmt, a->pal, a->w, a->h, &dst);     /* (D137) */
 }
-void win_pixels32(int s, const u32 *src, u32 stride, int w, int h, int dx, int dy, int dw, int dh, int cx, int cy,
-                  int cw, int ch)
+void win_pixels32(int s, const void *src, u32 bpr, int fmt, const u32 *pal, int w, int h, int dx, int dy, int dw, int dh,
+                  int cx, int cy, int cw, int ch)
 {
     struct win *wn = &wins[s];
     dr_slot = s;
@@ -1941,7 +1944,7 @@ void win_pixels32(int s, const u32 *src, u32 stride, int w, int h, int dx, int d
     struct rect keep = wn->clip;
     if (cw && !pix_clip(wn, cx, cy, cw, ch))
         return;
-    struct pix32arg pa = { src, stride, w, h, dx, dy, dw, dh };
+    struct pix32arg pa = { src, bpr, pal, fmt, w, h, dx, dy, dw, dh };
     struct rect r = { (s16)dx, (s16)dy, (s16)(dx + dw), (s16)(dy + dh) };
     each(&r, d_pixels32, 0, &pa);
     wn->clip = keep;

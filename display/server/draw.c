@@ -819,6 +819,18 @@ void bm_argb(struct bm *d, const struct rect *dr, const u32 *src, u32 stride, in
     struct dpmap s = { (dpx *)(u32)src, stride };
     dp_nine2(&s, w, h, 0, 0, 0, 0, DPM(d), FBR(*dst), FBR(c), 255, 0);
 }
+/* D137: the same for a card screen's picture (dp_rgb), nothing blended */
+void bm_rgb(struct bm *d, const struct rect *dr, const void *src, u32 bpr, int fmt, const u32 *pal, int w, int h,
+            const struct rect *dst)
+{
+    struct rect c;
+    if (!d->p || !DEEP_BM(d) || !r_and(&c, dr, dst) || !clip_bm(d, &c))
+        return;
+    if (d == &scr)
+        dirty_add(&c);
+    npix += (u32)(c.x1 - c.x0) * (u32)(c.y1 - c.y0);
+    dp_rgb(src, bpr, fmt, pal, w, h, DPM(d), FBR(*dst), FBR(c));
+}
 /* the overlay band (win.c's ovls, back to front) blended over the rectangle r of m (the screen's pixels of r, copied):
  * each window's shadow, then its frame's see-through corners, where no higher window covers them */
 static void ovl_draw(const struct dpmap *m, const struct rect *r)

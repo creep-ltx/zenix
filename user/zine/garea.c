@@ -343,7 +343,7 @@ static s32 blit(const u8 *sbm, s32 sx, s32 sy, const u8 *dbm, s32 dx, s32 dy, s3
     if (!sbm || !dbm || w <= 0 || h <= 0)
         return 0;
     u32 sbpr = P16(sbm, ZO_BitMap_BytesPerRow), dbpr = P16(dbm, ZO_BitMap_BytesPerRow);
-    s32 sw = (s32)sbpr * 8, shh = P16(sbm, ZO_BitMap_Rows), dw = (s32)dbpr * 8, dh = P16(dbm, ZO_BitMap_Rows);
+    s32 sw = (s32)zbm_width(sbm), shh = P16(sbm, ZO_BitMap_Rows), dw = (s32)zbm_width(dbm), dh = P16(dbm, ZO_BitMap_Rows);
     if (cx0 < 0) cx0 = 0;
     if (cy0 < 0) cy0 = 0;
     if (cx1 > dw - 1) cx1 = dw - 1;
@@ -359,6 +359,10 @@ static s32 blit(const u8 *sbm, s32 sx, s32 sy, const u8 *dbm, s32 dx, s32 dy, s3
     if (dy + h - 1 > cy1) h = cy1 - dy + 1;
     if (w <= 0 || h <= 0)
         return 0;
+    if (zbm_cx(sbm) || zbm_cx(dbm)) {
+        gx_cx->blit(sbm, sx, sy, (u8 *)dbm, dx, dy, w, h, mt, mask);
+        return 8;
+    }
     struct bb_mt bm = bb_minterm(mt);
     u32 depth = P8(dbm, ZO_BitMap_Depth), sdepth = P8(sbm, ZO_BitMap_Depth);
     s32 n = 0;
@@ -450,6 +454,10 @@ void g_BltTemplate(const u8 *src, s16 xs, s16 mod, u8 *rp, s16 xd, s16 yd, s16 w
     int n = gl_begin(rp);
     for (int i = 0; i < n; i++) {
         gl_rect(i);
+        if (zbm_cx(bm)) {
+            gx_cx->bits(bm, xd + zd_clip.dx, yd + zd_clip.dy, w, h, src, mod, xs, fg, bg, md, mask, (const struct cx_clip *)&zd_clip);
+            continue;
+        }
         u32 bpr = P16(bm, ZO_BitMap_BytesPerRow);       /* (of this rectangle: 23.51) */
         s32 bw = (s32)bpr * 8, bh = P16(bm, ZO_BitMap_Rows);
         s32 cx0 = zd_clip.x0 > 0 ? zd_clip.x0 : 0, cy0 = zd_clip.y0 > 0 ? zd_clip.y0 : 0;

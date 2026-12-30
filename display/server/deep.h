@@ -93,6 +93,11 @@ void dp_chunky8(const unsigned char *src, unsigned bpr, int ox, int oy, int scal
 void dp_chunky8c(const unsigned char *src, unsigned bpr, int ox, int oy, int scale, const dpx *pal,
                  const struct dpmap *d, const struct fbr *r, unsigned char *cb, unsigned cbpr);
 
+/* D137: a picture of w x h pixels in fmt's form (PIXF_RGB32, PIXF_RGB16, PIXF_LUT8 with pal), rows bpr bytes apart,
+ * stretched (nearest pixel, as dp_nine2) to the rectangle dst of d, drawn only inside c (which lies in dst and d) */
+void dp_rgb(const void *src, unsigned bpr, int fmt, const dpx *pal, int w, int h, const struct dpmap *d,
+            const struct fbr *dst, const struct fbr *c);
+
 /* ---- the card ---- */
 #define DP_PTRMAX 48                    /* the pointer's picture: at most 48 x 48, premultiplied ARGB (32 x 32 a theme's,
                                          * 48 x 48 with a drag's picture under it, D70 stage 9) */

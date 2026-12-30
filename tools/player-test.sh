@@ -216,8 +216,8 @@ pc=$(grep -a 'ztgallery: pixcheck [0-9]' "$LA" | tail -1)
 r=1; echo "$pc" | grep -q 'pixcheck 9 steps, [1-9][0-9]* pixels, 0 wrong' && r=0
 check "DPY_PIXELS drew only what changed, right on the card every time (${pc#ztgallery: })" $r
 p32=$(grep -a 'ztgallery: pix32check [0-9]' "$LA" | tail -1)
-r=1; echo "$p32" | grep -q 'pix32check 3 steps, [1-9][0-9]* pixels, 0 wrong, 6 of 6 refused' && r=0
-check "DPY_PIXELS' PIXF_ARGB32 (D113): a picture stretched, clipped and blended right on the card, bad requests refused (${p32#ztgallery: })" $r
+r=1; echo "$p32" | grep -q 'pix32check 6 steps, [1-9][0-9]* pixels, 0 wrong, 9 of 9 refused' && r=0
+check "DPY_PIXELS' PIXF_ARGB32 (D113) and the card formats (D137): a picture stretched, clipped and blended right on the card, bad requests refused (${p32#ztgallery: })" $r
 ppl=$(grep -a 'ztgallery: pixplanar [0-9]' "$LA" | tail -1)
 r=1; echo "$ppl" | grep -q 'pixplanar 3 steps, [1-9][0-9]* pixels, 0 wrong' && r=0
 check "DPY_PIXELS on the chipset's screen (D113: the pens, the CPU's planes, the blitter): 8-bit doubled, 32-bit stretched and clipped, every pixel right (${ppl#ztgallery: })" $r

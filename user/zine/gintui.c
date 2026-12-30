@@ -170,6 +170,35 @@ static u32 wb_screen(void)
     }
     return (u32)pubscr;
 }
+/* (D137) the program has cybergraphics.library, on a desktop that can show its BitMaps: the public screen is a graphics
+ * card's, 32 bits a pixel, and so is every window opened on it from now on. Its 16 pens stay */
+void gx_desk_card(void)
+{
+    u16 pal[16];
+    if (!wb_screen())
+        return;
+    memset(pal, 0, sizeof pal);
+    dpy_palette(pal, 1 << gx_depth);
+    unsigned *c = gx_cx->pal(CX_DESK);
+    for (int i = 0; i < 256; i++) {
+        u32 v = i < 1 << gx_depth ? pal[pmap[i]] : (u32)(i / 17) * 0x111;
+        c[i] = (v >> 8 & 15) * 0x110000 | (v >> 4 & 15) * 0x1100 | (v & 15) * 0x11;
+    }
+    gx_cx->palnew(CX_DESK);
+    u8 *bm = pubscr + SC_BitMap;
+    P16(bm, ZO_BitMap_BytesPerRow) = (u16)(dpy_w * 4), P8(bm, ZO_BitMap_Depth) = 24, P16(bm, 6) = CX_PAD(CX_ARGB32, CX_DESK);
+    P16(dri, 12) = 24;
+}
+/* the window whose BitMap bm is, and its place on the screen; else 0 */
+u8 *gx_win_bm(u8 *bm, int *x, int *y)
+{
+    for (int i = 0; i < NWIN; i++)
+        if (wins[i].w && wins[i].bm == bm) {
+            *x = S16(wins[i].w, WD_LeftEdge), *y = S16(wins[i].w, WD_TopEdge);
+            return wins[i].w;
+        }
+    return 0;
+}
 void g_UnlockPubScreen(const char *name, u32 s)
 {
     if (!s && name && strcmp(name, "Workbench") && gx_zs)   /* (by its name when no screen is given) */
@@ -377,6 +406,17 @@ static void show(struct gw *g, int x0, int y0, int x1, int y1)
         gx_wreq(g, DPY_CANVAS, (u32)&c, 0, 0);
         return;
     }
+    if (g->cx) {                        /* (D137: as it is in memory, the changed part) */
+        struct dpypixels q;
+        memset(&q, 0, sizeof q);
+        q.size = sizeof q, q.format = PIXF_RGB32, q.scale = 1, q.data = (u32)g->planes, q.bpr = g->bpr;
+        q.w = q.dw = g->cw, q.h = q.dh = g->ch;
+        q.cx = (short)x0, q.cy = (short)y0, q.cw = (u16)(x1 - x0), q.ch = (u16)(y1 - y0);
+        static u8 said;
+        if (dpy_call(DPY_PIXELS, (u32)g->id, (u32)&q, 0, 0) < 0 && !said++)
+            gx_say("the desktop refused the window's picture");
+        goto pic;
+    }
     int wx0 = x0 & ~15, wx1 = (x1 + 15) & ~15;
     u32 rowb = (u32)(wx1 - wx0) / 8 * (u32)gx_depth;
     int band = (int)(16384 / (rowb ? rowb : 1));
@@ -396,6 +436,7 @@ static void show(struct gw *g, int x0, int y0, int x1, int y1)
             return;
         }
     }
+pic:
     if (g->pic) {                       /* its true-colour picture over that part (23.11) */
         int ax = x0 > g->picx ? x0 : g->picx, ay = y0 > g->picy ? y0 : g->picy,
             bx = x1 < g->picx + g->picw ? x1 : g->picx + g->picw, by = y1 < g->picy + g->pich ? y1 : g->picy + g->pich;
@@ -460,7 +501,7 @@ static void blits_shown(void)
         for (int j = 0; j < NWIN; j++) {
             struct gw *g = &wins[j];
             u32 n = (u32)g->bpr * g->ch, p = (u32)g->planes;
-            for (int k = 0; g->w && p && n && k < g->depth; k++, p += g->psize)
+            for (int k = 0; g->w && p && n && k < g->np; k++, p += g->psize)
                 if (a < p + n && b > p)
                     gx_dirty(g, 0, a > p ? (int)((a - p) / g->bpr) : 0, g->cw, b < p + n ? (int)((b - p - 1) / g->bpr) + 1 : g->ch);
         }
@@ -639,8 +680,9 @@ gadgets:
 static void on_canvas(struct gw *g)
 {
     P16(g->bm, ZO_BitMap_BytesPerRow) = g->bpr;
+    P16(g->bm, 6) = g->cx;
     for (int k = 0; k < 8; k++)
-        P32(g->bm, ZO_BitMap_Planes + 4 * k) = k < g->depth ? (u32)(g->planes + (u32)k * g->psize) : 0;
+        P32(g->bm, ZO_BitMap_Planes + 4 * k) = k < g->np ? (u32)(g->planes + (u32)k * g->psize) : 0;
 }
 /* zscreen.library: window id draws on the screen's planes, or (planes 0) on its own again (22.13) */
 void gx_canvas_at(int id, u32 planes, u32 psize, u32 bpr, int top)
@@ -678,7 +720,7 @@ void gx_under(const u8 *bm, int on)
             continue;
         }
         P16(g->bm, ZO_BitMap_BytesPerRow) = g->obpr;
-        for (int k = 0; k < g->depth && k < 8; k++)
+        for (int k = 0; k < g->np && k < 8; k++)
             P32(g->bm, ZO_BitMap_Planes + 4 * k) = (u32)(g->oplanes + (u32)k * g->opsize);
     }
 }
@@ -698,18 +740,27 @@ static int canvas(struct gw *g, int W, int H)
 {
     if (g->oplanes)
         gx_wreq(g, ZSR_DIRECT, 0, 0, 0);
-    int depth = g->depth, bgp = g->pens[7];
-    u32 bpr = (u32)(W + 15) / 16 * 2, ps = bpr * (u32)H, bytes = ps * (u32)depth;
+    int depth = g->np, bgp = g->pens[7], sh = g->cx ? g->cx & 3 : 0;
+    u32 bpr = g->cx ? (((u32)W << sh) + 3) & ~3u : (u32)(W + 15) / 16 * 2, ps = bpr * (u32)H, bytes = ps * (u32)depth;
     u8 *p = (u8 *)gx_alloc(bytes ? bytes : 2, MEMF_PUBLIC | MEMF_CLEAR);
     if (!p)
         return -ENOMEM;
-    if (bgp)
+    if (bpr > 0xFFFF) {
+        zx_FreeMem((u32)p, bytes ? bytes : 2);
+        return -ENOMEM;
+    }
+    if (g->cx && bytes) {               /* (the pen's colour, a program may have given pen 0 one) */
+        u8 t[ZO_BitMap_SIZEOF];
+        memset(t, 0, sizeof t);
+        P16(t, 0) = (u16)bpr, P16(t, 2) = (u16)H, P8(t, 5) = g->depth, P16(t, 6) = g->cx, P32(t, 8) = (u32)p;
+        gx_cx->fill(t, 0, 0, W - 1, H - 1, (u32)bgp, 0, 255);
+    } else if (bgp)
         for (int k = 0; k < depth; k++)
             if (bgp >> k & 1)
                 memset(p + (u32)k * ps, 0xFF, ps);
     if (g->planes) {                    /* the old inside kept (not its right and bottom borders: drawn again) */
         int ow = g->cw - P8(g->w, WD_BorderRight), oh = g->ch - P8(g->w, WD_BorderBottom);
-        u32 cb = (u32)(ow > 0 ? ow : 0) / 8;
+        u32 cb = g->cx ? (u32)(ow > 0 ? ow : 0) << sh : (u32)(ow > 0 ? ow : 0) / 8;
         if (cb > bpr)
             cb = bpr;
         int ch = H < oh ? H : oh;
@@ -721,7 +772,7 @@ static int canvas(struct gw *g, int W, int H)
     g->planes = p, g->bytes = bytes ? bytes : 2, g->cw = (u16)W, g->ch = (u16)H, g->bpr = (u16)bpr, g->psize = ps;
     u8 *bm = g->bm;
     P16(bm, ZO_BitMap_Rows) = (u16)H;
-    P8(bm, ZO_BitMap_Depth) = (u8)depth;
+    P8(bm, ZO_BitMap_Depth) = g->depth;
     on_canvas(g);
     u8 *w = g->w;
     P16(w, WD_Width) = (u16)W, P16(w, WD_Height) = (u16)H;
@@ -735,7 +786,7 @@ static int canvas(struct gw *g, int W, int H)
         S16(l, LY_MinX + 6) = (s16)(H - 1 - P8(w, WD_BorderBottom));
     }
     if (g->scr && g->id) {              /* the custom screen's library composites from the new canvas from now on */
-        struct zs_canvas zc = { (u32)p, ps, (u16)bpr, (u16)depth, (u16)W, (u16)H, 0, (u32)w };
+        struct zs_canvas zc = { (u32)p, ps, (u16)bpr, g->depth, (u16)W, (u16)H, 0, (u32)w };
         gx_wreq(g, ZSR_CANVAS, (u32)&zc, 0, 0);
     }
     return 0;
@@ -883,6 +934,9 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     g->dri = sdri;
     g->pens = s == pubscr ? gx_pens : (u16 *)P32(sdri, 4);
     g->depth = (u8)(s == pubscr ? gx_depth : P16(sdri, 12));
+    g->np = g->depth;
+    if (gx_cx && cx_mark(s + SC_BitMap))
+        g->cx = P16(s, SC_BitMap + 6), g->depth = P8(s, SC_BitMap + ZO_BitMap_Depth), g->np = 1;
     u8 *w = m;
     g->w = w, g->rp = m + WD_SIZEOF, g->bm = g->rp + RP_SIZEOF, g->layer = g->bm + ZO_BitMap_SIZEOF;
     if (fl & WFLG_GIMMEZEROZERO)
@@ -1679,7 +1733,33 @@ u32 g_LockIBase(u32 x) { (void)x; return 0; }
  * the BitMap in one allocation: 40 bytes, then the size, then the planes */
 u32 g_AllocBitMap(u32 w, u32 h, u32 depth, u32 fl, u8 *fr)
 {
-    (void)fr;
+    int f = -1;
+    if (gx_cx && (fl & 0x80)) {         /* (D137) BMF_SPECIALFMT, the format in the top byte: PIXFMT_LUT8, RGB16, ARGB32 */
+        f = fl >> 24 == 0 ? CX_LUT8 : fl >> 24 == 5 ? CX_RGB16 : fl >> 24 == 11 ? CX_ARGB32 : -1;
+        if (f < 0)
+            return 0;
+    } else if (gx_cx) {                 /* more than 8 planes there are not; else as the friend is, when asked (BMF_MINPLANES) */
+        int k = fr ? cx_mark(fr) : 0;
+        if (k && ((fl & 0x10) || (depth > 8 && P8(fr, ZO_BitMap_Depth) >= depth)))
+            f = k - 1;
+        else if (depth > 8 && depth <= 32)
+            f = depth <= 16 ? CX_RGB16 : CX_ARGB32;
+    }
+    if (f >= 0) {
+        u32 bpr = ((w << f) + 3) & ~3u, n = 48 + bpr * h, slot = CX_DESK;
+        const u8 *l = fr && cx_mark(fr) ? fr : P32(G.intui, IB_FirstScreen) ? (const u8 *)P32(G.intui, IB_FirstScreen) + SC_BitMap : 0;
+        if (!w || !h || w > 0xFFFF || h > 0xFFFF || bpr > 0xFFFF || bpr * h > 0x0FFFFFFF)
+            return 0;
+        if (l && cx_mark(l))            /* (its palette: the friend's, or the front screen's) */
+            slot = P16(l, 6) >> 4 & 15;
+        u8 *m = (u8 *)gx_alloc(n, (fl & 1) ? MEMF_PUBLIC | MEMF_CLEAR : MEMF_PUBLIC);
+        if (!m)
+            return 0;
+        memset(m, 0, 48);
+        P32(m, 0) = n, P32(m, 4) = 0x5A424D50u;
+        P16(m, 8) = (u16)bpr, P16(m, 10) = (u16)h, P8(m, 13) = CX_DEPTH(f), P16(m, 14) = CX_PAD(f, slot), P32(m, 16) = (u32)m + 48;
+        return (u32)m + 8;
+    }
     if (depth > 8 || !w || !h || w > 0xFFFF || h > 0xFFFF)     /* (what the BitMap's own numbers hold: 23.43) */
         return 0;
     u32 bpr = (w + 15) / 16 * 2, ps = bpr * h, n = 48 + ps * depth;
@@ -1710,6 +1790,9 @@ u32 g_GetBitMapAttr(const u8 *bm, u32 a)
 {
     if (!bm)
         return 0;
+    if (gx_cx && cx_mark(bm))           /* (neither BMF_STANDARD nor a chip's to show; the library's own flag) */
+        return a == 0 ? P16(bm, ZO_BitMap_Rows) : a == 4 ? P8(bm, ZO_BitMap_Depth) :
+               a == 8 ? (u32)P16(bm, ZO_BitMap_BytesPerRow) >> (cx_mark(bm) - 1) : a == 12 ? 0x82u : 0;
     u32 bpr = P16(bm, ZO_BitMap_BytesPerRow), d = P8(bm, ZO_BitMap_Depth), p = P32(bm, ZO_BitMap_Planes);
     int il = d > 1 && !(bpr % d) && P32(bm, ZO_BitMap_Planes + 4) - p == bpr / d;
     return a == 0 ? P16(bm, ZO_BitMap_Rows) : a == 4 ? d : a == 8 ? (il ? bpr / d : bpr) * 8 :

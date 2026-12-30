@@ -689,3 +689,9 @@ programs that scroll (the PDF viewer, Pixel, the calendars, the browser's list o
 stonebench, something like that. It doesn't have to be a graphical interface at the beginning, but we need to have a
 really good engine running underneath it. And I know we only have emulators to test on at the moment" (dictated). Decided
 by Claude: the existing `bench` grown, not a second program, and a package of its own (docs/d136-bench.md).
+
+## 2026-12-30: a graphics card's colours for Amiga programs (details)
+
+The approval is of 2026-12-14 ("the browser route: Amelinium through ZINE": "RTG/CyberGraphX-style drawing into a Zenith window").
+Decided by Claude: three formats (8, 16 and 32 bits), only for a program that opens cybergraphics.library and only on a deep
+screen, and the desktop itself a 32-bit card's screen to such a program (docs/d137-zine-rtg.md).

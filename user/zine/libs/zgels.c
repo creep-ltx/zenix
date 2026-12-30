@@ -176,10 +176,11 @@ static void under(u8 *rp, const struct vs *v, const u16 *buf, int x, int y, int 
         G(-606, r);                     /* BltBitMapRastPort */
     }
 }
+static u32 bm_width(const u8 *b) { u32 r[14] = { [A(0)] = (u32)b, [D(1)] = 8 }; return G(-960, r); }    /* GetBitMapAttr(BMA_WIDTH) */
 static int outside(const u8 *rp, const struct vs *v)
 {
     const u8 *l = (const u8 *)P32(rp, 0), *b = (const u8 *)P32(rp, 4);
-    int w = l ? (s16)P16(l, 20) - (s16)P16(l, 16) + 1 : P16(b, 0) * 8, h = l ? (s16)P16(l, 22) - (s16)P16(l, 18) + 1 : P16(b, 2);
+    int w = l ? (s16)P16(l, 20) - (s16)P16(l, 16) + 1 : (int)bm_width(b), h = l ? (s16)P16(l, 22) - (s16)P16(l, 18) + 1 : P16(b, 2);
     return v->x >= w || v->y >= h || v->x + v->w * 16 <= 0 || v->y + v->h <= 0;
 }
 /* a picked plane has the picture's next one; the others are set or cleared where the shadow is, with OVERLAY and without */

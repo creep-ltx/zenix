@@ -46,7 +46,9 @@
  *   pix32check           (D113) DPY_PIXELS' PIXF_ARGB32 (a canvas frame read from the program's memory): a 64 x 48
  *                        picture stretched to 150 x 101, again inside a clip, with rows half see-through, every card
  *                        pixel against the nearest-pixel model; and six bad requests refused
- *                        ("ztgallery: pix32check N steps, P pixels, W wrong, R of 6 refused")
+ *                        ("ztgallery: pix32check N steps, P pixels, W wrong, R of 9 refused")
+ *                        D137: then the three card formats (PIXF_RGB32 with rubbish in the top byte, PIXF_RGB16 at twice
+ *                        its size, PIXF_LUT8 clipped), and three bad requests more: "6 steps", "9 of 9 refused"
  *   pixplanar            (D113) DPY_PIXELS on the chipset's screen (the classic display server, no -fb): an 8-bit
  *                        picture of the screen's pen colours doubled, and a 32-bit one stretched and clipped, each
  *                        pen's colour read back through DPY_REMOTE's RM_PIXELS against the nearest-pixel model
@@ -808,7 +810,8 @@ static void pixcheck(void)
     settle();
     say("ztgallery: pixcheck %u steps, %u pixels, %u wrong\n", steps, px, bad);
 }
-/* D113: a 40-byte DPY_PIXELS request of PIXF_ARGB32 */
+/* D113: a 40-byte DPY_PIXELS request of PIXF_ARGB32 (D137: or a card format; PIXF_LUT8 through px_pal) */
+static const u32 *px_pal;
 static int px32(int id, const u32 *src, int bpr, int w, int h, int x, int y, int dw, int dh, int cx, int cy, int cw,
                 int ch, int size, int format)
 {
@@ -818,6 +821,7 @@ static int px32(int id, const u32 *src, int bpr, int w, int h, int x, int y, int
     q.format = (unsigned char)format;
     q.scale = 1;
     q.data = (u32)src;
+    q.pal = format == PIXF_LUT8 ? (u32)px_pal : 0;
     q.bpr = (unsigned short)bpr;
     q.w = (unsigned short)w, q.h = (unsigned short)h;
     q.dx = (short)x, q.dy = (short)y;
@@ -845,7 +849,7 @@ static void pix32check(void)
         say("ztgallery: pix32check: no 32-bit pretend card\n");
         return;
     }
-    u32 *src = malloc(PW * PH * 4), *before = malloc(DW * DH * 4);     /* (the heap's: the gallery's own image
+    u32 *src = malloc(PW * PH * 8 + 1024), *before = malloc(DW * DH * 4);     /* (the heap's: the gallery's own image
                                                                          * stays small for the programs it runs) */
     if (!src || !before) {
         free(src);
@@ -854,7 +858,7 @@ static void pix32check(void)
         return;
     }
     struct dpycaps cp;
-    int id = dpy_caps(&cp) < 0 || !(cp.flags & DPYCAP_PIXELS32) ? -1 :
+    int id = dpy_caps(&cp) < 0 || !(cp.flags & DPYCAP_PIXELS32) || !(cp.flags & DPYCAP_PIXFMT) ? -1 :
              dpy_window(WK_NORMAL, "pix32check", 240, 120, 260, 180, 0);
     if (id <= 0) {
         say("ztgallery: pix32check: no DPYCAP_PIXELS32 or no window (%d)\n", id);
@@ -865,9 +869,25 @@ static void pix32check(void)
     dpy_fill(id, 0, 0, 260, 180, 0);
     settle();
     u32 steps = 0, px = 0, bad = 0, refused = 0;
-    for (int step = 0; step < 3; step++) {
+    u32 *pic = src + PW * PH, *pal = pic + PW * PH;     /* (D137: the picture as sent, the palette; src: its colours) */
+    for (int i = 0; i < 256; i++)
+        pal[i] = pc_rnd();
+    px_pal = pal;
+    for (int step = 0; step < 6; step++) {
         for (int i = 0; i < PW * PH; i++)
             src[i] = 0xFF000000u | (pc_rnd() & 0xFFFFFF);
+        for (int i = 0; i < PW * PH && step > 2; i++) {
+            u32 v = pc_rnd();
+            if (step == 3)
+                pic[i] = v, src[i] = 0xFF000000u | v;
+            else if (step == 4) {
+                u32 r = v >> 11 & 31, g = v >> 5 & 63, b = v & 31;
+                ((unsigned short *)(void *)pic)[i] = (unsigned short)v;
+                src[i] = 0xFF000000u | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
+            } else
+                ((u8 *)pic)[i] = (u8)v, src[i] = 0xFF000000u | pal[v & 255];
+        }
+        int dw = step == 4 ? PW * 2 : DW, dh = step == 4 ? PH * 2 : DH;
         if (step == 2)                  /* every third row half see-through (premultiplied: each gun at most 0x80) */
             for (int y = 0; y < PH; y += 3)
                 for (int x = 0; x < PW; x++)
@@ -880,8 +900,10 @@ static void pix32check(void)
                 before[y * DW + x] = *(const u32 *)(const void *)((const u8 *)fbrec->base + (u32)Y * fbrec->bpr +
                                                                   (u32)X * 4) & 0xFFFFFF;
             }
-        int cx = step == 1 ? 40 : 0, cy = step == 1 ? 30 : 0, cw = step == 1 ? 60 : 0, ch = step == 1 ? 40 : 0;
-        int r = px32(id, src, PW * 4, PW, PH, X0, Y0, DW, DH, cx, cy, cw, ch, DPYPIXELS_D111, PIXF_ARGB32);
+        int part = step == 1 || step == 5, cx = part ? 40 : 0, cy = part ? 30 : 0, cw = part ? 61 : 0, ch = part ? 40 : 0;
+        int r = step < 3 ? px32(id, src, PW * 4, PW, PH, X0, Y0, dw, dh, cx, cy, cw, ch, DPYPIXELS_D111, PIXF_ARGB32) :
+                px32(id, pic, PW * (step == 3 ? 4 : step == 4 ? 2 : 1), PW, PH, X0, Y0, dw, dh, cx, cy, cw, ch,
+                     DPYPIXELS_D111, step == 3 ? PIXF_RGB32 : step == 4 ? PIXF_RGB16 : PIXF_LUT8);
         drawn();
         if (r) {
             say("ztgallery: pix32check step %d: refused (%d)\n", step, r);
@@ -895,8 +917,8 @@ static void pix32check(void)
                     continue;
                 u32 v = *(const u32 *)(const void *)((const u8 *)fbrec->base + (u32)Y * fbrec->bpr + (u32)X * 4) &
                         0xFFFFFF;
-                int in_clip = !cw || (X0 + x >= cx && X0 + x < cx + cw && Y0 + y >= cy && Y0 + y < cy + ch);
-                u32 want = in_clip ? g_over(src[(y * PH / DH) * PW + x * PW / DW], before[y * DW + x])
+                int in_clip = x < dw && y < dh && (!cw || (X0 + x >= cx && X0 + x < cx + cw && Y0 + y >= cy && Y0 + y < cy + ch));
+                u32 want = in_clip ? g_over(src[(y * PH / dh) * PW + x * PW / dw], before[y * DW + x])
                                    : before[y * DW + x];
                 px++;
                 if (v != want && !bad++)
@@ -905,10 +927,11 @@ static void pix32check(void)
             }
         steps++;
     }
-    /* refused: the 28-byte form, a picture not 4-aligned, rows shorter than the picture, memory not the program's, a
+    /* refused (D137: a palette that is not the program's, 16-bit pixels at an odd place, a format after the last): the 28-byte form, a picture not 4-aligned, rows shorter than the picture, memory not the program's, a
      * clip at a negative place, an 8-bit picture with a drawn size */
     static const u8 pal8[4];
-    int r[6] = {
+    px_pal = (const u32 *)16;
+    int r[9] = {
         px32(id, src, PW * 4, PW, PH, 0, 0, 0, 0, 0, 0, 0, 0, DPYPIXELS_FIRST, PIXF_ARGB32),
         px32(id, (const u32 *)(const void *)((const u8 *)src + 2), PW * 4, PW, PH - 1, 0, 0, 0, 0, 0, 0, 0, 0,
              DPYPIXELS_D111, PIXF_ARGB32),
@@ -916,8 +939,12 @@ static void pix32check(void)
         px32(id, (const u32 *)16, PW * 4, PW, PH, 0, 0, 0, 0, 0, 0, 0, 0, DPYPIXELS_D111, PIXF_ARGB32),
         px32(id, src, PW * 4, PW, PH, 0, 0, 0, 0, -1, 0, 10, 10, DPYPIXELS_D111, PIXF_ARGB32),
         px32(id, (const u32 *)(const void *)pal8, 4, 4, 1, 0, 0, 8, 2, 0, 0, 0, 0, DPYPIXELS_D111, PIXF_PAL8),
+        px32(id, src, PW, PW, PH, 0, 0, 0, 0, 0, 0, 0, 0, DPYPIXELS_D111, PIXF_LUT8),
+        px32(id, (const u32 *)(const void *)((const u8 *)src + 1), PW * 2, PW, PH, 0, 0, 0, 0, 0, 0, 0, 0,
+             DPYPIXELS_D111, PIXF_RGB16),
+        px32(id, src, PW * 4, PW, PH, 0, 0, 0, 0, 0, 0, 0, 0, DPYPIXELS_D111, PIXF_LUT8 + 1),
     };
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < 9; i++)
         if (r[i] == -EINVAL || r[i] == -EFAULT)
             refused++;
         else
@@ -926,7 +953,7 @@ static void pix32check(void)
     settle();
     free(src);
     free(before);
-    say("ztgallery: pix32check %u steps, %u pixels, %u wrong, %u of 6 refused\n", steps, px, bad, refused);
+    say("ztgallery: pix32check %u steps, %u pixels, %u wrong, %u of 9 refused\n", steps, px, bad, refused);
 }
 /* D113: the screen's pixels as 0x00RRGGBB through RM_PIXELS (root's): at most 16,384 a call */
 static int rm_read(int x, int y, int w, int h, u32 *o)

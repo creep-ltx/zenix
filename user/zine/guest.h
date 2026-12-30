@@ -297,6 +297,8 @@ struct gw {
     u8 *dri;                            /* its screen's DrawInfo, pens and depth (the public screen's: gx_dri(), */
     u16 *pens;                          /* gx_pens, gx_depth) */
     u8 depth;
+    u8 np;                              /* ... the planes it is made of: depth, or 1 */
+    u16 cx;                             /* (D137) a graphics card's canvas: its BitMap's mark, else 0 */
     struct dpyptr *ptr;                 /* its own pointer (SetPointer, WA_BusyPointer: 21.3), 0 the default */
     u16 top;                            /* (23.51) ... but for its first lines, under the title bar: in oplanes */
     u8 *oplanes;                        /* (22.13) its own canvas while planes, psize and bpr are the screen's, else 0 */
@@ -352,6 +354,8 @@ struct gw *gx_gw_of(u8 *w);
 u32 g_LockPubScreen(const char *name);   /* gintui.c */
 void g_UnlockPubScreen(const char *name, u32 s);
 u8 *gx_wb(void);
+void gx_desk_card(void);                 /* (D137) cybergraphics.library is here: the desktop's windows are a graphics card's */
+u8 *gx_win_bm(u8 *bm, int *x, int *y);
 struct gw *gx_gw_of_layer(u8 *ly);      /* the window whose layer ly is (its own or a GZZ inside) */
 int gx_layer_ok(u8 *ly);                /* a layer the runtime made: a window's 1, the program's own 2 (22.18), else 0 */
 /* glayer.c: one drawing call once per rectangle of the RastPort's clip region (14.3) */
@@ -497,6 +501,7 @@ int gx_lib_add(const char *name, u8 *base);    /* guest.c: a library known by na
 
 /* gexec.c */
 int gx_mem_init(void);
+void gx_task_args(u8 *t, u32 args, u32 len);
 u8 *gx_task_new(u32 size, const char *name, s32 pri, u32 stack, u32 pc, u32 finalpc, u8 type);
 void gx_task_start_main(u8 *t);
 void gx_idle(void);                     /* nothing ready: pump events and wait */

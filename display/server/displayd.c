@@ -3249,16 +3249,17 @@ static int req(struct umsg *m)
                 return -EFAULT;
             memcpy(&q, (const void *)a[1], DPYPIXELS_D111);
         }
-        int argb = q.format == PIXF_ARGB32, dw, dh;
-        if (argb) {                     /* D113 (docs/d111-canvas-frames.md 2): a canvas frame */
+        int argb = q.format == PIXF_ARGB32, cardf = q.format >= PIXF_RGB32 && q.format <= PIXF_LUT8, dw, dh;
+        u32 pb = q.format == PIXF_LUT8 ? 1 : q.format == PIXF_RGB16 ? 2 : 4;    /* (bytes a pixel) */
+        if (argb || cardf) {             /* D113 (docs/d111-canvas-frames.md 2): a canvas frame; D137: a card's screen */
             dw = q.dw ? q.dw : q.w, dh = q.dh ? q.dh : q.h;
-            if (q.size < DPYPIXELS_D111 || q.scale != 1 || q.pal || !q.w || !q.h || (q.data & 3) || (q.bpr & 3) ||
-                q.bpr < 4u * q.w || dw > 4096 || dh > 4096 || (!q.dw) != (!q.dh) || q.dx < -4096 || q.dx > 4095 ||
-                q.dy < -4096 || q.dy > 4095 || (q.cw && (!q.ch || q.cx < 0 || q.cy < 0)) || (!q.cw && (q.ch || q.cx || q.cy)))
+            if (q.size < DPYPIXELS_D111 || q.scale != 1 || (q.pal && pb != 1) || !q.w || !q.h ||
+                ((q.data | q.bpr) & (pb - 1)) || q.bpr < pb * q.w || (cardf && !DEEP_BM(&scr)) || dw > 4096 || dh > 4096 ||
+                (!q.dw) != (!q.dh) || q.dx < -4096 || q.dx > 4095 || q.dy < -4096 || q.dy > 4095 || (q.cw && (!q.ch || q.cx < 0 || q.cy < 0)) || (!q.cw && (q.ch || q.cx || q.cy)))
                 return -EINVAL;
             if ((u32)q.w * q.h > DPYPIX_MAX)
                 return -E2BIG;
-            if (peer(m, PEER_RD, q.data, (u32)(q.h - 1) * q.bpr + 4u * q.w) < 0)
+            if (peer(m, PEER_RD, q.data, (u32)(q.h - 1) * q.bpr + pb * q.w) < 0)
                 return -EFAULT;
         } else {
             dw = q.w * q.scale, dh = q.h * q.scale;
@@ -3268,7 +3269,11 @@ static int req(struct umsg *m)
                 return -EINVAL;
             if ((u32)q.w * q.h > DPYPIX_MAX)
                 return -E2BIG;
-            if (peer(m, PEER_RD, q.data, (u32)(q.h - 1) * q.bpr + q.w) < 0 || peer(m, PEER_RD, q.pal, 1024) < 0)
+            if (peer(m, PEER_RD, q.data, (u32)(q.h - 1) * q.bpr + q.w) < 0)
+                return -EFAULT;
+        }
+        if (pb == 1 || q.format == PIXF_PAL8) {
+            if (peer(m, PEER_RD, q.pal, 1024) < 0)
                 return -EFAULT;
             const u32 *pl = (const u32 *)q.pal;    /* (a long a colour; a 68020 reads one at any address) */
             for (int i = 0; i < 256; i++)
@@ -3285,9 +3290,9 @@ static int req(struct umsg *m)
         }
 #ifdef ZENITH
         drag_hide();
-        if (argb)
-            win_pixels32((int)(w - wins), (const u32 *)q.data, q.bpr / 4, q.w, q.h, q.dx, q.dy, dw, dh, q.cx, q.cy,
-                         q.cw, q.ch);
+        if (argb || cardf)
+            win_pixels32((int)(w - wins), (const void *)q.data, q.bpr, q.format, pp, q.w, q.h, q.dx,
+                         q.dy, dw, dh, q.cx, q.cy, q.cw, q.ch);
         else {
             pix_direct = rtg && !hold_on && !expose_wait;  /* (12.5: the card written in the same pass, as a show would) */
             win_pixels((int)(w - wins), (const u8 *)q.data, q.bpr, q.w, q.h, q.dx, q.dy, q.scale, pp);
@@ -3436,7 +3441,7 @@ static int req(struct umsg *m)
         c.size = (u16)n;
         int deep = rtg && DEEP_BM(&scr);
         c.flags = (u16)(deep ? DPYCAP_RGB | DPYCAP_ALPHA | DPYCAP_AAFONT | DPYCAP_SHARED | DPYCAP_PIXELS |
-                               DPYCAP_TURN | DPYCAP_FRAC | DPYCAP_PIXELS32 : 0);
+                               DPYCAP_TURN | DPYCAP_FRAC | DPYCAP_PIXELS32 | DPYCAP_PIXFMT : 0);
         if (!DEEP_BM(&scr) && !CHUNKY_BM(&scr) && scr.depth <= 4)
             c.flags |= DPYCAP_PIXELS | DPYCAP_PIXELS32;     /* (D113: the chip screen's pens, through the blitter) */
         c.bits = (u8)(!rtg ? 0 : card.format == RGBFB_R5G5B5 || card.format == RGBFB_R5G5B5PC ||

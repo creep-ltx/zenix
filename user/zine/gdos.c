@@ -1221,11 +1221,13 @@ u32 g_CreateNewProc(const u32 *tags)
         return 0;
     if (stack < 4096)
         stack = 4096;
-    u32 nl = strlen(name) + 1;
-    char *nm = (char *)gx_alloc(nl, MEMF_PUBLIC);
+    u32 nl = strlen(name) + 1, al = args ? strlen((const char *)args) : 0;
+    char *nm = (char *)gx_alloc(nl + (args ? al + 1 : 0), MEMF_PUBLIC);   /* (and a copy of the arguments: the autodoc) */
     if (!nm)
         return 0;
     memcpy(nm, name, nl);
+    if (args)
+        args = (u32)memcpy(nm + nl, (const void *)args, al + 1);
     u8 *pr = gx_task_new(ZO_Process_SIZEOF + PROC_SEGS, nm, pri, (stack + 7) & ~7u, entry, 0, NT_PROCESS);
     if (!pr)
         return 0;
@@ -1236,6 +1238,7 @@ u32 g_CreateNewProc(const u32 *tags)
     P32(pr, ZO_Process_pr_ConsoleTask) = is_proc(THIS) ? P32(THIS, ZO_Process_pr_ConsoleTask) : 0;
     P32(pr, ZO_Process_pr_WindowPtr) = 0;
     P32(pr, ZO_Process_pr_Arguments) = args;
+    gx_task_args(pr, args, al);         /* a0 and d0 */
     z_segarray(pr, seg);
     extern void gx_resched(void);
     gx_resched();

@@ -2,6 +2,7 @@
 /* Zenith's deep bitmap: drawing in 0x00RRGGBB and the push into a card's format (DESIGN D70, docs/d70-zenith.md 4.3;
  * deep.h). The blend, the smooth text and the push are the hot loops; the rest is plain. */
 #include "deep.h"
+#include "../proto.h"
 
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -1048,6 +1049,49 @@ void dp_chunky8(const u8 *src, unsigned bpr, int ox, int oy, int scale, const dp
                 const struct fbr *r)
 {
     dp_chunky8c(src, bpr, ox, oy, scale, pal, d, r, 0, 0);
+}
+
+/* D137: a row's pixels of c, from the source's column sx on (sx + err / dw), w / dw of a pixel each */
+#define RGBROW(T, CONV) do {                                                        \
+        const T *s = (const T *)(const void *)row + sx;                             \
+        if (w == dw)                                                                \
+            for (int n = cw; n; n--) { u32 v = *s++; *p++ = CONV; }                 \
+        else if (w * 2 == dw && !e) {                                               \
+            for (int n = cw >> 1; n; n--) { u32 v = *s++; v = CONV; *p++ = v, *p++ = v; }   \
+            if (cw & 1) { u32 v = *s; *p = CONV; }                                  \
+        } else                                                                      \
+            for (int n = cw, k = e; n; n--) {                                       \
+                u32 v = *s;                                                         \
+                *p++ = CONV;                                                        \
+                s += q;                                                             \
+                if ((k += r) >= dw)                                                 \
+                    k -= dw, s++;                                                   \
+            }                                                                       \
+    } while (0)
+void dp_rgb(const void *src, unsigned bpr, int fmt, const dpx *pal, int w, int h, const struct dpmap *d,
+            const struct fbr *dst, const struct fbr *c)
+{
+    int dw = dst->x1 - dst->x0, dh = dst->y1 - dst->y0, cw = c->x1 - c->x0;
+    if (dw <= 0 || dh <= 0 || cw <= 0)
+        return;
+    int q = w / dw, r = w % dw, at0 = (c->x0 - dst->x0) * w, sx = at0 / dw, e = at0 % dw, was = -1;
+    for (int y = c->y0; y < c->y1; y++) {
+        dpx *p = at(d, c->x0, y);
+        int sy = (y - dst->y0) * h / dh;
+        if (sy == was) {                /* (the same source row as the line above) */
+            cpyrow(p, at(d, c->x0, y - 1), cw);
+            continue;
+        }
+        was = sy;
+        const u8 *row = (const u8 *)src + (u32)sy * bpr;
+        if (fmt == PIXF_RGB32)
+            RGBROW(u32, v & 0xFFFFFFu);
+        else if (fmt == PIXF_RGB16)     /* (a gun's top bits again below: white is 255) */
+            RGBROW(u16, (v << 8 & 0xF80000) | (v << 3 & 0x070000) | (v << 5 & 0x00FC00) | (v >> 1 & 0x000300) |
+                        (v << 3 & 0x0000F8) | (v >> 2 & 0x000007));
+        else
+            RGBROW(u8, pal[v]);
+    }
 }
 
 /* D70 stage 7: the dither for the push, by tables (index8's results, exactly: tools/deep-host-test.c compares them).

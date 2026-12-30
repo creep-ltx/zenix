@@ -172,6 +172,10 @@ void g_BitMapScale(u8 *a)
     P16(a, 16) = (u16)dw, P16(a, 18) = (u16)dh;
     if (!s || !d || !sw || !sh)
         return;
+    if (zbm_cx(s) || zbm_cx(d)) {
+        gx_cx->scale(s, (int)sx, (int)sy, (int)sw, (int)sh, d, (int)dx, (int)dy, (int)dw, (int)dh);
+        return;
+    }
     u32 sb = P16(s, 0), db = P16(d, 0), deep = P8(s, 5) < P8(d, 5) ? P8(s, 5) : P8(d, 5);
     for (u32 y = 0; y < dh && dy + y < P16(d, 2); y++) {
         u32 fy = sy + y * sh / dh;

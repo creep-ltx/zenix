@@ -2323,7 +2323,7 @@ TLOBJS := $(TLSRC:%=$(BUILD)/zlibs/tl-%.o) $(BUILD)/zlibs/tl-tlayers.o $(BUILD)/
 TLHDRS := user/zine/zhook.i $(ZINEH) user/libz.h user/usys.h user/zine/libs/zlib.i user/zine/zcf.i
 define TLOBJ
 	@mkdir -p $(BUILD)/zlibs
-	$(CC) $(ZLCF) -ffunction-sections -fdata-sections -c $< -o $@
+	$(CC) $(ZLCF) -DZINE_NOCX -ffunction-sections -fdata-sections -c $< -o $@
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $@
 endef
 $(TLSRC:%=$(BUILD)/zlibs/tl-%.o): $(BUILD)/zlibs/tl-%.o: user/zine/%.c $(TLHDRS) | $(BUILD)
@@ -2370,7 +2370,7 @@ $(BUILD)/zlibs/icon.library: user/zine/libs/icon.c display/zfiles/amicon.c displ
 	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/icon-s.o $(BUILD)/zlibs/icon-c.o $(BUILD)/zlibs/icon-a.o $(BUILD)/zlibs/icon-t.o $(BUILD)/zlibs/icon-lc.o -o $(BUILD)/zlibs/icon.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/icon.o $@
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(GUESTLIBS:%=$(BUILD)/zlibs/%.library)
-GUESTTESTS := gsock ghello gwin gblit ggels gpoke gpeek gfpu gmiss gneed gfall gdet ggad ggfx gcalls gasl gboopsi gfakemui gmui38 gcon gcdev gscreen gdbuf gsmore gplay gaud gexe gopen gold13
+GUESTTESTS := gcgx gsock ghello gwin gblit ggels gpoke gpeek gfpu gmiss gneed gfall gdet ggad ggfx gcalls gasl gboopsi gfakemui gmui38 gcon gcdev gscreen gdbuf gsmore gplay gaud gexe gopen gold13
 $(BUILD)/zinetests/gold13: tools/tests/zine/ztlib.S
 # ggad (13.8) in C: its sections joined into one (ggad.ld), then the same hunk writer
 $(BUILD)/zinetests/ggad: tools/tests/zine/ggad.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
@@ -2451,8 +2451,8 @@ $(BUILD)/zinetests/gscreen: tools/tests/zine/gscreen.c tools/tests/zine/ggadc.S 
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/gscreen-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gscreen-s.o $(BUILD)/zinetests/gscreen-c.o -o $(BUILD)/zinetests/gscreen.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/gscreen.o $@
-# gdbuf (21.1), gsmore (21.2-21.5) gplay (22) and gaud (23.27): built as gscreen is
-$(BUILD)/zinetests/gdbuf $(BUILD)/zinetests/gsmore $(BUILD)/zinetests/gplay $(BUILD)/zinetests/gaud $(BUILD)/zinetests/gexe $(BUILD)/zinetests/gopen: $(BUILD)/zinetests/%: tools/tests/zine/%.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
+# gcgx (D137), gdbuf (21.1), gsmore (21.2-21.5) gplay (22) and gaud (23.27): built as gscreen is
+$(BUILD)/zinetests/gcgx $(BUILD)/zinetests/gdbuf $(BUILD)/zinetests/gsmore $(BUILD)/zinetests/gplay $(BUILD)/zinetests/gaud $(BUILD)/zinetests/gexe $(BUILD)/zinetests/gopen: $(BUILD)/zinetests/%: tools/tests/zine/%.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
 	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/$*.c -o $(BUILD)/zinetests/$*-c.o $(DEPTO) $(BUILD)/zinetests/$*-c.o.dep
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/$*-c.o

@@ -4341,6 +4341,9 @@ bit, the Copper register at the end) in parts q (68040), f (68030, 68060) and p 
 
 ### 23.34 Programs for graphics cards, and more big blocks than regions (2026-12-28)
 
+(In Zenith on a deep screen the library has modes and exact colours since 2026-12-30: docs/d137-zine-rtg.md. What follows is what it does
+elsewhere.)
+
 **cybergraphics.library** (41.1, 5,256 bytes, `/lib/zine/libs`, loaded when a program opens it). Programs written for graphics
 cards open it even when a screen of pens would do, and ended without it: SAB (a MUI address book) and Bubbles (a game).
 
@@ -4959,3 +4962,9 @@ SoundPlayer's requests were empty: its IntuiTexts carry pen 0 and it leaves the 
   `FRAME_RIDGE` and `FRAME_ICONDROPBOX`: a button around "HI" is 24 x 12 (it was 20 x 10).
 
 **Checks:** `gboopsi` ("texts' pens").
+
+### 25.10 A process's arguments, and more modes in asl's list (2026-12-30)
+
+`CreateNewProc` gives `NP_Arguments` to the new process in a0, their length in d0, as a copy of its own (SDL starts its threads so; it was 0).
+asl's screen mode window lists up to 48 modes (16 before), as a graphics card's come after the chips' (docs/d137-zine-rtg.md).
+**Checks:** `ghello` ("child's arguments"), `tools/zine-card-test.sh`.

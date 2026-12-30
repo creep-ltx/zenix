@@ -217,7 +217,7 @@ overhaul instead).
 
 - displayd-zenith (the package's server; the base displayd stays byte for byte) gets a third kind of screen beside
   the deep and the chunky one: the **planar screen it already has**, now answering Zenith's requests. `DPY_CAPS` on a
-  chip screen gives `DPYCAP_SHARED` (and `DPYCAP_PIXELS` as today) and a new flag, proposed `DPYCAP_PENS` 256 ("shared
+  chip screen gives `DPYCAP_SHARED` (and `DPYCAP_PIXELS` as today) and a new flag, proposed `DPYCAP_PENS` 512 ("shared
   images, frames and gadgets are planar, in the screen's pens"), never `DPYCAP_RGB` or `DPYCAP_ALPHA`. The number is
   claimed and frozen in its own commit first (docs/claims.md, frozen-interfaces.md), as D70 did.
 - **Images:** `DPY_IMAGE` already takes planar images (depth 1-4); a theme's pictures become planar images with a

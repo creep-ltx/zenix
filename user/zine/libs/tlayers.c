@@ -13,6 +13,7 @@ u32 zl_call(void *base, s32 lvo, u32 *r);
 
 struct gstate G;
 const struct zs_ops *gx_zs;                    /* no screens of the runtime's */
+const struct cx_ops *gx_cx;            /* (no graphics card's BitMaps) */
 u16 gx_pens[12];                        /* the window's background is pen 0 */
 int gx_covered = 1;                     /* (zd_enter then calls gx_uncover) */
 int gx_depth = 1;                       /* (GetRPAttrsA of a RastPort without a BitMap) */

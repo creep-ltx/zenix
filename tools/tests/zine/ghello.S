@@ -40,6 +40,8 @@ start:
     move.l  %a1,4(%a0)
     lea     t_cname(%pc),%a1
     move.l  %a1,12(%a0)
+    lea     t_args(%pc),%a1
+    move.l  %a1,20(%a0)
     move.l  %a0,%d1
     jsr     LVO_CreateNewProc(%a6)
     tst.l   %d0
@@ -176,6 +178,19 @@ super:
 child:                                  /* the second process: prints, signals the first, ends by returning */
     lea     data(%pc),%a4
     move.l  4(%a4),%a6
+    lea     t_args(%pc),%a1             /* NP_Arguments: a copy in a0, its length in d0 */
+    cmp.l   %a0,%a1
+    beq     2f
+    subq.l  #5,%d0
+    bne     2f
+    cmpm.l  (%a0)+,(%a1)+
+    bne     2f
+    cmpm.w  (%a0)+,(%a1)+
+    bne     2f
+    lea     t_argok(%pc),%a0
+    move.l  %a0,%d1
+    jsr     LVO_PutStr(%a6)
+2:
     lea     t_child(%pc),%a0
     move.l  %a0,%d1
     jsr     LVO_PutStr(%a6)
@@ -193,7 +208,7 @@ child:                                  /* the second process: prints, signals t
 
     .even
 mainsp: .long   0
-tags:   .long   NP_Entry, 0, NP_Name, 0, 0, 0
+tags:   .long   NP_Entry, 0, NP_Name, 0, 0x800003FD, 0, 0, 0     /* (NP_Arguments) */
 dosname: .asciz "dos.library"
 t_hello: .asciz "hello\n"
 t_fmt:  .asciz "ghello: printf %ld %s %lx\n"
@@ -202,6 +217,9 @@ t_cname: .asciz "gchild"
 t_child: .asciz "ghello: child runs\n"
 t_above: .asciz "ghello: child's stack above\n"
 t_sig:  .asciz "ghello: signalled\n"
+t_argok: .asciz "ghello: child's arguments\n"
+    .even
+t_args: .asciz "12 ab"
 t_file: .asciz "T:ghello.txt"
 t_prog: .asciz "PROGDIR:ghello"
 t_fileok: .asciz "ghello: file ok\n"

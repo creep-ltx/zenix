@@ -751,7 +751,7 @@ static int font_req(struct req *q)
  * sizes from GetDisplayInfoData) that have the properties asked for, and the gadgets the program asked for ---- */
 enum { S_LIST = 1, S_OK, S_CANCEL, S_OSCAN, S_WIDTH, S_HEIGHT, S_DEPTH, S_AUTO };
 #define SMDO(n) (1u << ((n) - 109))     /* a bit of smdo: ASLSM_DoWidth (109), Height, Depth, OverscanType, AutoScroll */
-#define NMODES 16
+#define NMODES 48                      /* (the chips' 10 and a graphics card's 33: D137) */
 static u32 clamp(u32 v, u32 lo, u32 hi) { return v > hi ? hi : v < lo ? lo : v; }
 /* ASLSM_FilterFunc: the hook in a0, the mode in a1, the requester in a2 */
 static u32 filter(u32 hook, u32 mode, struct req *q)
@@ -761,7 +761,7 @@ static u32 filter(u32 hook, u32 mode, struct req *q)
     __asm__ volatile("jsr (%4)" : "=d"(d0), "+a"(a0), "+a"(a1) : "a"(a2), "a"(a3) : "d1", "cc", "memory");
     return d0;
 }
-static s32 __attribute__((noinline)) colours(u8 *g, s32 depth) { (void)g; return 1 << (depth & 31); }  /* GTSL_DispFunc's (its level a WORD, a long on the stack) */
+static s32 __attribute__((noinline)) colours(u8 *g, s32 depth) { (void)g; return 1 << (depth > 24 ? 24 : depth & 31); }  /* GTSL_DispFunc's (its level a WORD, a long on the stack) */
 static u32 gnum(u8 *g) { u8 *si = (u8 *)P32(g, GG_SpecialInfo); return si ? P32(si, 28) : 0; }    /* si_LongInt */
 static int mode_req(struct req *q)
 {
@@ -791,9 +791,12 @@ static int mode_req(struct req *q)
         dim[n][2] = P16(db, 16);
         char line[64] = "";
         char t[12];
-        cat(line, (const char *)nb + 16, sizeof line), cat(line, ", ", sizeof line);
-        num(t, dim[n][0]), cat(line, t, sizeof line), cat(line, " x ", sizeof line);
-        num(t, dim[n][1]), cat(line, t, sizeof line);
+        cat(line, (const char *)nb + 16, sizeof line);
+        if (!(P32(pb, 18) & 0x80000000u)) {     /* (a graphics card's name says its size: DIPF_IS_FOREIGN) */
+            cat(line, ", ", sizeof line);
+            num(t, dim[n][0]), cat(line, t, sizeof line), cat(line, " x ", sizeof line);
+            num(t, dim[n][1]), cat(line, t, sizeof line);
+        }
         el_add(&l, line, 0);
         if (m == first)
             sel = n;

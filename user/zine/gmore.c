@@ -105,7 +105,7 @@ static void area(u8 *rp, s32 *w, s32 *h)
     if (gx_layer_ok(l))
         *w = S16(l, 20) - S16(l, 16) + 1, *h = S16(l, 22) - S16(l, 18) + 1;
     else
-        *w = P16(bm, 0) * 8, *h = P16(bm, 2);
+        *w = (s32)zbm_width(bm), *h = P16(bm, 2);
 }
 /* ClearScreen(rp a1) (-48): from the pen's place to the line's end, then everything below the text line */
 void g_ClearScreen(u8 *rp)
@@ -185,13 +185,14 @@ void g_BltMaskBitMapRastPort(const u8 *s, s16 sx, s16 sy, u8 *rp, s16 dx, s16 dy
     u8 *bm = rp_bm(rp);
     if (!s || !bm || !mask || w <= 0 || h <= 0)
         return;
-    u32 depth = P8(bm, ZO_BitMap_Depth);
-    u8 m[ZO_BitMap_SIZEOF];             /* the mask as a BitMap: every plane the same */
+    u32 depth = P8(bm, ZO_BitMap_Depth), one = zbm_cx(bm) || depth > 8;
+    u8 m[ZO_BitMap_SIZEOF];             /* the mask as a BitMap: every plane the same (onto a chunky one: a single one) */
     zmemset(m, 0, sizeof m);
-    P16(m, 0) = P16(s, 0), P16(m, 2) = P16(s, 2), P8(m, ZO_BitMap_Depth) = (u8)depth;
-    for (u32 k = 0; k < depth && k < 8; k++)
+    P16(m, 0) = zbm_cx(s) ? (u16)((zbm_width(s) + 15) / 16 * 2) : P16(s, 0), P16(m, 2) = P16(s, 2);
+    P8(m, ZO_BitMap_Depth) = (u8)(one ? 1 : depth);
+    for (u32 k = 0; k < (one ? 1 : depth) && k < 8; k++)
         P32(m, ZO_BitMap_Planes + 4 * k) = mask;
-    u8 *t = (u8 *)g_AllocBitMap((u32)w, (u32)h, depth, 1, 0);
+    u8 *t = (u8 *)g_AllocBitMap((u32)w, (u32)h, depth, zbm_cx(bm) ? 0x11 : 1, zbm_cx(bm) ? bm : 0);
     if (!t)
         return;
     g_BltBitMap(s, sx, sy, t, 0, 0, w, h, (mt & 0xF0) == 0x20 ? 0x30 : 0xC0, 0xFF, 0);
@@ -235,11 +236,35 @@ static void turn8(u32 *hi, u32 *lo)
     *hi = t, *lo = b;
 }
 #define BAND 8                          /* lines a blit: a band's planes from the heap */
+static void pix_cx(const u8 *bm, const u8 *px, s32 w, s32 h, u32 mod, u8 *rp, s32 x, s32 y, int get)
+{
+    u8 t[ZO_BitMap_SIZEOF], trp[RP_SIZEOF];
+    s32 band = mod >= (u32)w && mod <= 0xFFFF ? h : 1;
+    zmemset(t, 0, sizeof t), zmemset(trp, 0, sizeof trp);
+    P16(t, ZO_BitMap_BytesPerRow) = (u16)(band == 1 ? (u32)w : mod), P16(t, ZO_BitMap_Rows) = (u16)band;
+    P8(t, ZO_BitMap_Depth) = 8, P16(t, 6) = CX_PAD(CX_LUT8, P16(bm, 6) >> 4 & 15);
+    P32(trp, RP_BitMap) = (u32)t, P8(trp, RP_Mask) = 0xFF;
+    for (s32 at = 0; at < h; at += band, px += mod) {
+        P32(t, ZO_BitMap_Planes) = (u32)px;
+        if (get)
+            g_ClipBlit(rp, x, y + at, trp, 0, 0, w, band, 0xC0);
+        else
+            g_BltBitMapRastPort(t, 0, 0, rp, x, y + at, w, band, 0xC0);
+    }
+}
 static void pix_put(u8 *rp, s32 x, s32 y, s32 w, s32 h, const u8 *px, u32 mod)
 {
     u8 *bm = rp_bm(rp);
     if (!bm || !px || w <= 0 || h <= 0 || w > 8192)
         return;
+    if (zbm_cx(bm)) {                   /* (the pens as they are: a BitMap of theirs, in the target's palette) */
+        u8 m = P8(rp, RP_Mask);
+        if (!m)                         /* (as below) */
+            P8(rp, RP_Mask) = 0xFF;
+        pix_cx(bm, px, w, h, mod, rp, x, y, 0);
+        P8(rp, RP_Mask) = m;
+        return;
+    }
     u32 depth = P8(bm, ZO_BitMap_Depth);
     u8 *t = (u8 *)g_AllocBitMap((u32)w, BAND, depth, 1, 0);
     if (!t)
@@ -275,6 +300,8 @@ static s32 pix_get(u8 *rp, s32 x, s32 y, s32 w, s32 h, u8 *px, u32 mod)
     u8 *bm = rp_bm(rp);
     if (!bm || !px || w <= 0 || h <= 0 || w > 8192)
         return -1;
+    if (zbm_cx(bm))
+        return pix_cx(bm, px, w, h, mod, rp, x, y, 1), w * h;
     u32 depth = P8(bm, ZO_BitMap_Depth);
     u8 *t = (u8 *)g_AllocBitMap((u32)w, BAND, depth, 1, 0), trp[RP_SIZEOF];
     if (!t)

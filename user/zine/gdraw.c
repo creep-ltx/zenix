@@ -81,7 +81,7 @@ void g_ClearEOL(u8 *rp)
     if (!rp)
         return;
     const u8 *l = (const u8 *)P32(rp, 0), *bm = (const u8 *)P32(rp, RP_BitMap);
-    s32 w = l ? S16(l, 20) - S16(l, 16) : bm ? P16(bm, 0) * 8 - 1 : -1;     /* (a Layer's bounds; a BitMap's bytes a row) */
+    s32 w = l ? S16(l, 20) - S16(l, 16) : bm ? (s32)zbm_width(bm) - 1 : -1;     /* (a Layer's bounds; a BitMap's bytes a row) */
     s32 x = S16(rp, RP_cp_x), y = S16(rp, RP_cp_y) - P16(rp, 62);
     u8 fg = P8(rp, RP_FgPen), md = P8(rp, RP_DrawMode);
     P8(rp, RP_FgPen) = md & 1 ? P8(rp, RP_BgPen) : 0, P8(rp, RP_DrawMode) = 1;

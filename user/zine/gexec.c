@@ -645,6 +645,14 @@ static u8 *task_add(u8 *t, u32 pc, u32 finalpc)
     return t;
 }
 
+/* a process not entered yet: d0 and a0 at its entry (its first registers' d2 and a2: gx_task_entry) */
+void gx_task_args(u8 *t, u32 args, u32 len)
+{
+    struct gt *g = gt_of(t);
+    if (g)
+        P32(g->sp, 0) = len, P32(g->sp, 24) = args;
+}
+
 /* a child's stack: above the stack its maker runs on where an arena has the room, as AmigaOS's first fit gives it. SAS/C's
  * stack check holds sp against its main process's stack base in every process of the program (25.4). From the top of the
  * highest free chunk; without one from a region of its own, which Zenix puts into the highest gap it fits in: main_stack left

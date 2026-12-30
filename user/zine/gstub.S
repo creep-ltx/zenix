@@ -24,11 +24,13 @@ gx_swap:
  * return address its pc returns to, finalpc): a6 ExecBase, the registers clear */
     .globl  gx_task_entry
 gx_task_entry:
-    move.l  (%sp)+,%a0
     move.l  4.w,%a6
-    moveq   #0,%d0
+    move.l  %d2,%d0                     /* a process's arguments (gx_task_args), else 0 */
+    move.l  %a2,%a0
     moveq   #0,%d1
-    jmp     (%a0)
+    moveq   #0,%d2
+    sub.l   %a2,%a2
+    rts                                 /* to pc, finalpc under it */
 
 /* a task's or a process's end when its code returns (finalpc 0): RemTask(0) */
     .globl  gx_task_end

@@ -122,7 +122,23 @@ void zd_dot(zu8 *bm, int32_t x, int32_t y, zu8 pen, zu8 mode, zu8 mask);
 struct zdclip { int16_t dx, dy, x0, y0, x1, y1; zu8 fixed; };
 extern struct zdclip zd_clip;
 void zd_enter(zu8 *rp);
+#include "zcx.h"
 #endif
+/* a BitMap's width, and whether it is a graphics card's (D137: its format + 1), which the guest build alone has (not
+ * whole-machine mode's blob and tlayers.library): CX hands the drawing over then */
+#if defined ZINE_BLOB || defined ZINE_NOCX
+#define zbm_cx(bm) 0
+#define CX(bm, ...)
+#else
+static inline int zbm_cx(const zu8 *bm) { return gx_cx ? cx_fmt(bm) : 0; }
+#define CX(bm, ...) do { if (zbm_cx(bm)) { gx_cx->__VA_ARGS__; return; } } while (0)
+#endif
+static inline zu32 zbm_width(const zu8 *bm)
+{
+    int f = zbm_cx(bm);
+    zu32 bpr = *(const zu16 *)(bm + ZO_BitMap_BytesPerRow);
+    return f ? bpr >> (f - 1) : bpr * 8;
+}
 
 /* butil.c: utility.library's C half; the Latin-1 letters as AmigaDOS compares them */
 zu32 zu_up1(zu32 c);

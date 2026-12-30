@@ -6,7 +6,7 @@
  * DPY_WIN_SET, DPY_CANVAS, DPY_MENU, DPY_WIN_CLOSE) when the window is on a custom screen, and the library answers
  * with the same events (struct dpyev) through rt->event. Plain types only: included by freestanding library code. */
 
-#define ZS_ABI 8
+#define ZS_ABI 9
 #define ZS_WIN 0x4000                   /* a custom screen's window ids: ZS_WIN + n (the desktop's are small numbers) */
 #define ZSR_CANVAS 100                  /* (req, private) a window's canvas is new: a1 struct zs_canvas * */
 
@@ -47,6 +47,7 @@ struct zs_rt {                          /* the runtime's half, given to zs_setup
                                          * its own canvas (the screen's title bar is over them, 23.51); planes 0: on its own again */
     void (*covered)(int d);             /* (23.19) one more (1) or less (-1) such window with others drawn over it: uncover
                                          * is asked for before its picture is touched */
+    const struct cx_ops *const *cx;     /* (D137) where a graphics card's drawing is once cybergraphics.library is loaded */
 };
 
 #define ZSW_AUTO 0                      /* nothing said: a screen of the display's own where it can, else a window */

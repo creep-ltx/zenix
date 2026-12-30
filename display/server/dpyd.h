@@ -229,9 +229,9 @@ void win_pixels(int s, const u8 *src, u32 bpr, int w, int h, int dx, int dy, int
  * bitmap of the drawn size, copied into the window by the blitter (CON_BLIT with checked chips) -> 0, -ENOMEM, -E2BIG */
 int win_pixels_planar(int s, const u8 *src, u32 bpr, int argb, int w, int h, const u32 *pal, int dx, int dy, int dw,
                       int dh, int cx, int cy, int cw, int ch);
-/* D113: DPY_PIXELS' PIXF_ARGB32 (a canvas frame): w x h premultiplied pixels, rows stride pixels apart, stretched to
+/* D113, D137: DPY_PIXELS' PIXF_ARGB32 (a canvas frame) and the card formats: w x h pixels, rows bpr bytes apart, stretched to
  * dw x dh at dx, dy of the inside, only inside cx, cy, cw x ch of it (cw 0: everywhere) */
-void win_pixels32(int s, const u32 *src, u32 stride, int w, int h, int dx, int dy, int dw, int dh, int cx, int cy,
+void win_pixels32(int s, const void *src, u32 bpr, int fmt, const u32 *pal, int w, int h, int dx, int dy, int dw, int dh, int cx, int cy,
                   int cw, int ch);
 void win_draw(int slot, const u16 *o, u32 nwords, u32 *bad);    /* a DRAW batch */
 int win_at(int x, int y, int *part);   /* the window under a point (front first) and the part (0 inside, FP_*) */
@@ -274,6 +274,8 @@ void fb_pointer_argb(const unsigned *img, int w, int h);   /* draw.c: the pointe
  * as nothing) */
 const u8 *dpy_image_draw(int id, int cl, struct bm **img, int *stale);
 void bm_argb(struct bm *d, const struct rect *dr, const u32 *src, u32 stride, int w, int h, const struct rect *dst);
+void bm_rgb(struct bm *d, const struct rect *dr, const void *src, u32 bpr, int fmt, const u32 *pal, int w, int h,
+            const struct rect *dst);    /* D137: PIXF_RGB32, PIXF_RGB16, PIXF_LUT8, the same */
                                         /* D113: draw.c, a client's premultiplied w x h stretched onto dst, inside dr */
 void bm_nine(struct bm *d, const struct bm *img, int l, int t, int r, int b, const struct rect *dst,
              const struct rect *clip, int alpha, int mode);    /* draw.c: dp_nine2 on a bitmap (deep.h's DPN_*) */

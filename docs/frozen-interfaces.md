@@ -1170,7 +1170,9 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   D113 (docs/d111-canvas-frames.md 4): the struct's growth to `DPYPIXELS_D111` 40 bytes (`dw`, `dh`, `cx`, `cy`, `cw`,
   `ch`; a 28-byte request reads them as 0, and with `PIXF_PAL8` they must be 0), `PIXF_ARGB32` 2 (premultiplied,
   4-aligned rows, scale 1, pal 0), `DPYCAP_PIXELS32` 128; the base displayd answers `DPY_PIXELS` on a chip screen
-  (both formats, the nearest pens, alpha not blended) where it answered -ENOSYS. Not frozen: zenith-web's part file
+  (both formats, the nearest pens, alpha not blended) where it answered -ENOSYS. D137 (docs/d137-zine-rtg.md 5): `PIXF_RGB32` 3
+  (0x..RRGGBB, the top byte ignored), `PIXF_RGB16` 4 (5-6-5, even rows) and `PIXF_LUT8` 5 (`pal`: 256 longs 0x00RRGGBB), all in
+  the 40-byte form and never blended, `DPYCAP_PIXFMT` 256; on a deep screen only, elsewhere -EINVAL. Not frozen: zenith-web's part file
   (`ZPT1`, /lib/zenith-web/svg), made and shipped with the program in one package; a part made for another build of
   the program is refused by the hash of its list of names.
   libzt (D72 2.5): the export `dpy_pixels` with `__zl_abi_5`. Not frozen yet (package-internal, the package

@@ -1053,7 +1053,7 @@ hello_checks() {    # $1 the part
     has '^hello$'; check "$1: zine -g ghello: \"hello\" from the guest (PutStr)" $?
     has '^zargu-rc=2$'; check "$1: a program and an argument with UTF-8 letters: the program reads Latin-1 (2 bytes)" $?
     has '^ghello: printf 12345 string 12ABCDEF$'; check "$1: VPrintf with a long, a string and a number in 16s, in capitals (RawDoFmt, shared with take-over)" $?
-    has '^ghello: child runs$' && has '^ghello: signalled$'
+    has '^ghello: child runs$' && has "^ghello: child's arguments\$" && has '^ghello: signalled$'
     check "$1: a second process (CreateNewProc) runs and signals the first (the user-mode task switch)" $?
     has "^ghello: child's stack above\$"; check "$1: ... its stack lies above the first's (25.4)" $?
     has '^ghello: file ok$'; check "$1: a file written and read back on T: (a real Zenix file through the assigns)" $?

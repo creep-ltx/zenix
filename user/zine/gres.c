@@ -219,7 +219,8 @@ static void look(void)
     if ((s32)(gx_now() - gx_shown) >= (s32)(gx_rest > WATCH ? gx_rest : WATCH))
         gx_flush_all();
     gx_wakes();
-    gx_pump();
+    if (!gx_cx || !*gx_cx->locked)      /* (D137: a program with a BitMap's address keeps it where it is) */
+        gx_pump();
     P8(G.exec, ZO_ExecBase_TDNestCnt)--;
     sys_sigprocmask(SIG_BLOCK, 1u << SIGVTALRM, 0);
     busy = 0, gx_async = 1, looking = 0;

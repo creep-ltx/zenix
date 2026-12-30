@@ -316,9 +316,11 @@ DESCRIPTION
     (AmiTCP's interface, version 4): network programs, a telnet or an IRC
     client, use Zenix's network as it is set up; about ten connections at
     once, no urgent data, and a number is not looked up to a name. So is
-    cybergraphics.library: a graphics card program's true colours become the
-    nearest of the screen's pens (it has no screens or modes of its own, and
-    says so). Real Aminet programs run: VClock, Lister and Calci. The
+    cybergraphics.library: in Zenith it has screens of 8, 16 and 32 bits a
+    pixel ("Card: 800 x 600, 32 bits" in a program's list of modes) and a
+    window's colours are exact; elsewhere a graphics card program's true
+    colours become the nearest of the screen's pens, and it says that there
+    are no modes. Real Aminet programs run: VClock, Lister and Calci. The
     window's menus are in the desktop's bar (sub-items, check marks, Right
     Amiga shortcuts); EasyRequest shows a small requester, and a requester
     of the program's own lies on its window; the title bar drags the window
