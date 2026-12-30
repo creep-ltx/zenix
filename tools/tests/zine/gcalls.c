@@ -913,9 +913,21 @@ static void check_closewb(void)
     bad |= (!s || !C(Sys, -534, _r[A1] = **(u32 **)(s + 40))) << 1;
     bad |= (*(u32 *)((u8 *)Int + 96) != (u32)Sys || *(u32 *)((u8 *)Int + 100) != (u32)Gfx) << 2;
     bad |= (C(Dos, -216, _r[D1] = 0x02E56CEC) != 0) << 3;
+    static u8 px[112], rp2[100];
+    u32 got = 0, odd = 0;
+    for (int i = 0; i < 112; i++)
+        px[i] = 0xAA;
+    for (int i = 0; s && i < 100; i++)
+        rp2[i] = ((u8 *)s)[84 + i];
+    *(u32 *)rp2 = 0;
+    if (s)
+        got = C(Gfx, -768, _r[A0] = s + 84, _r[D0] = 425, _r[D1] = 2, _r[D2] = 100, _r[A2] = (u32)px, _r[A1] = (u32)rp2);
+    for (int i = 0; i < 100; i++)
+        odd += px[i] != px[0];
     if (s)
         C(Int, -516, _r[A0] = 0, _r[A1] = s);
     ok("names and bases", !bad, bad, s);
+    ok("the screen's pixels", got == 100 && !odd && px[0] < 16 && px[100] == 0xAA, got, odd << 8 | px[0]);
 }
 /* a window that opens smaller than its own WA_MinWidth and WA_MinHeight keeps the size it opened with */
 static void check_small(void)

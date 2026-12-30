@@ -252,10 +252,12 @@ static void pix_cx(const u8 *bm, const u8 *px, s32 w, s32 h, u32 mod, u8 *rp, s3
             g_BltBitMapRastPort(t, 0, 0, rp, x, y + at, w, band, 0xC0);
     }
 }
+/* the true-colour desktop's own BitMap: more than 8 planes and no pixels (a write there does nothing, pen 0 is read) */
+static int no_pix(const u8 *bm) { return !P32(bm, ZO_BitMap_Planes) && P8(bm, ZO_BitMap_Depth) > 8; }
 static void pix_put(u8 *rp, s32 x, s32 y, s32 w, s32 h, const u8 *px, u32 mod)
 {
     u8 *bm = rp_bm(rp);
-    if (!bm || !px || w <= 0 || h <= 0 || w > 8192)
+    if (!bm || !px || w <= 0 || h <= 0 || w > 8192 || no_pix(bm))
         return;
     if (zbm_cx(bm)) {                   /* (the pens as they are: a BitMap of theirs, in the target's palette) */
         u8 m = P8(rp, RP_Mask);
@@ -302,6 +304,11 @@ static s32 pix_get(u8 *rp, s32 x, s32 y, s32 w, s32 h, u8 *px, u32 mod)
         return -1;
     if (zbm_cx(bm))
         return pix_cx(bm, px, w, h, mod, rp, x, y, 1), w * h;
+    if (no_pix(bm)) {
+        for (s32 r = 0; r < h; r++, px += mod)
+            zmemset(px, 0, (u32)w);
+        return w * h;
+    }
     u32 depth = P8(bm, ZO_BitMap_Depth);
     u8 *t = (u8 *)g_AllocBitMap((u32)w, BAND, depth, 1, 0), trp[RP_SIZEOF];
     if (!t)

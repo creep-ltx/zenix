@@ -5134,3 +5134,6 @@ added there and seen by the program.
 - **"the desktop refused the window's picture"** was said for a program busy for over 3 seconds after its window grew: the new size was not read yet. It is said only when the refusal
   lasts after ZINE has read the desktop's news.
 - **A failed connect** is logged with its address and error when `ZINE_GDEBUG` is set.
+- **The desktop screen's pixels on a true-colour desktop**: its BitMap has a depth of 32 and no pixels, and `ReadPixelLine8`, `ReadPixelArray8`, `WritePixelArray8` and their kin took address
+  0 for its planes (SmallPlugin2 showed stripes; a write would have hit low memory). A read gives pen 0 now, a write does nothing, as on the desktop with pens. Checked by `gcgx` and
+  `gcalls`.

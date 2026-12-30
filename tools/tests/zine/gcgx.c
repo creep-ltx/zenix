@@ -278,6 +278,14 @@ u32 gmain(void)
     fm = fname[3];                      /* the desktop, as a 32-bit card's screen */
     u8 *ps = (u8 *)C(Int, -510, _r[A0] = 0), *win = window(0, 60, 60, 400, 300);
     said("desktop", (C(Cgx, -96, _r[A0] = P32(ps, 88), _r[D0] = CY(7)) != 32) + !C(Cgx, -54, _r[D0] = C(Gfx, -792, _r[A0] = (u32)(ps + 44))) + !win);
+    static u8 px[32 * 4];               /* the desktop's own BitMap has no pixels: pen 0 read, a write does nothing (28) */
+    for (int i = 0; i < 128; i++)
+        px[i] = 0xAA;
+    u32 srp = (u32)(ps + 84), n = C(Gfx, -780, _r[A0] = srp, _r[D0] = 40, _r[D1] = 5, _r[D2] = 71, _r[D3] = 7, _r[A2] = (u32)px, _r[A1] = 0), odd = 0;
+    for (int i = 0; i < 128; i++)
+        odd += px[i] != (i < 96 ? 0 : 0xAA);
+    C(Gfx, -786, _r[A0] = srp, _r[D0] = 40, _r[D1] = 5, _r[D2] = 71, _r[D3] = 7, _r[A2] = (u32)px, _r[A1] = 0);
+    said("desktop pixels", (n != 96) + (odd != 0));
     if (win) {
         u8 *rp = (u8 *)P32(win, 50);
         colours(rp, 2);
