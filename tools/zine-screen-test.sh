@@ -9,6 +9,7 @@
 #    the key again: the window; ~/.config/zine/screens remembers the last way for the program
 #  - the frame's close gadget closes the Amiga window that has one
 #  - ZINE_SCREEN=full with a small screen (400 x 180): stretched to the display's edge, its shape kept
+#  - a screen as large as the desktop: the whole of it, its shape kept, though a hires screen of 600 lines is a tall one
 #  - "key none" and "PROGRAM window" in the file: the key does nothing
 # usage: tools/zine-screen-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; ZD_SHOTS: the pictures copied there)
 cd "$(dirname "$0")/.." || exit 1
@@ -40,6 +41,11 @@ cat > "$D/r3.sh" <<'EOF'
 while ! grep -q "^rc" /root/zx/s2.txt; do sleep 1; done      # (the run before has ended)
 printf '# the test\nkey none\ndefault full\ngscreen window\n' > /.config/zine/screens
 ZINE_GDEBUG=1 /bin/zine -g /tests/zine/gscreen > /root/zx/s3.txt 2>&1; echo "rc $?" >> /root/zx/s3.txt
+EOF
+cat > "$D/r4.sh" <<'EOF'
+#!/bin/sh
+while ! grep -q "^rc" /root/zx/s3.txt; do sleep 1; done      # (the run before has ended)
+ZINE_GDEBUG=1 /bin/zine -g /tests/zine/gscreen desk > /root/zx/s4.txt 2>&1; echo "rc $?" >> /root/zx/s4.txt
 EOF
 # (0x44 0x67: Return with the right Amiga key held; the colours waited for are gscreen's red, blue and window ground)
 cat > "$D/s.txt" <<'EOF'
@@ -78,12 +84,16 @@ key 0x44 0x67
 sleep 200
 dump /root/zx/nokey.raw
 key 0x10
+run /bin/sh /root/zx/r4.sh
+waitpixel 120 90 480 FF0000 0
+dump /root/zx/desk.raw
+gadclick gscreen close
 sleep 600
 quit
 EOF
 {
     echo "mkdir /root/zx"
-    for f in s.txt r1.sh r2.sh r3.sh; do echo "write $D/$f /root/zx/$f"; done
+    for f in s.txt r1.sh r2.sh r3.sh r4.sh; do echo "write $D/$f /root/zx/$f"; done
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
 } > "$OUT/debugfs.cmd"
 debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
@@ -99,11 +109,11 @@ ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD=
     "$OUT/zs.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=1600 timeout -k 20 1700 python3 tools/shot.py "$OUT/zs.fs-uae" "$OUT/zs-script.txt" "$OUT/zs" \
     >"$OUT/shot.log" 2>&1
-for f in win blue full back small nokey; do
+for f in win blue full back small nokey desk; do
     debugfs -R "dump /root/zx/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/$f.raw" ] && python3 tools/ztmodel.py png "$OUT/$f.raw" 800 600 4 "$OUT/$f.png" >/dev/null 2>&1
 done
-for f in s1 s2 s3 conf1; do debugfs -R "dump /root/zx/$f.txt $OUT/$f.txt" "$B/zenix.hdf" >/dev/null 2>&1; done
+for f in s1 s2 s3 s4 conf1; do debugfs -R "dump /root/zx/$f.txt $OUT/$f.txt" "$B/zenix.hdf" >/dev/null 2>&1; done
 [ -n "$ZD_SHOTS" ] && mkdir -p "$ZD_SHOTS" && cp "$OUT"/{win,full,small}.png "$ZD_SHOTS/" 2>/dev/null
 python3 - "$OUT" <<'EOF'
 import os, re, sys
@@ -135,8 +145,8 @@ class Shot:
                     return (x, y, w, h) if full else (x, y, 0, 0)
         return None
 RED, GREEN, BLUE = (255, 0, 0), (0, 255, 0), (0, 0, 255)
-s1, s2, s3 = text("s1"), text("s2"), text("s3")
-win, blue, full, back, small, nokey = map(Shot, "win blue full back small nokey".split())
+s1, s2, s3, s4 = map(text, "s1 s2 s3 s4".split())
+win, blue, full, back, small, nokey, desk = map(Shot, "win blue full back small nokey desk".split())
 # gscreen's red block is 57 x 29 of the Amiga's pixels, 8, 13 from its window's corner (28, 33 from the screen's)
 r = win.box(RED)
 check("size 640 x 512" in s1, "the window's inside is 640 x 512 for a 640 x 256 screen")
@@ -167,7 +177,11 @@ check(bool(q) and abs(q[2] - 57 * 666 / 400) <= 1.5 and abs(q[3] - 58 * 600 / 36
 check("rc 0" in s2, "... ended")
 n = nokey.box(RED)
 check(bool(n) and n[2:] == (57, 58) and nokey.ok and nokey.px(0, 599) != (0, 0, 0), "the file: this program in a window, no key (%s)" % (n,))
-for i, s in enumerate((s1, s2, s3)):
+k = desk.box(RED)                       # 800 x 600 in at most 784 x 528: 704 x 528
+check("screen 0 800 x 600" in s4 and bool(k) and abs(k[2] - 57 * 0.88) <= 1.5 and abs(k[3] - 29 * 0.88) <= 1.5,
+      "a screen as large as the desktop: the whole of it, its shape kept (%s)" % (k,))
+check("rc 0" in s4, "... ended")
+for i, s in enumerate((s1, s2, s3, s4)):
     l = [x for x in s.split("\n") if re.search("refused|not understood|does not have", x)]
     check(not l and s, "run %d: nothing refused (%s)" % (i + 1, l[:2]))
 sys.exit(bad != 0)

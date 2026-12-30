@@ -193,7 +193,7 @@ void gx_str_draw(struct gw *g, u8 *gad)
         complement(rp, x + (pos - disp) * 8, ty, x + (pos - disp) * 8 + 7, ty + 7);
     if (P16(gad, GG_Flags) & GFLG_DISABLED)
         ghost(rp, x, y, w, h);
-    gx_dirty(g, x, y, x + w, y + (h > 8 ? h : 8));
+    gx_gdirty(g, x, y, x + w, y + (h > 8 ? h : 8));
 }
 
 static void str_start(struct gw *g, u8 *gad, int px)
@@ -433,7 +433,7 @@ static void prop_draw(struct gw *g, u8 *gad)
             f & PROPNEWLOOK ? (u32)back : P8(g->w, WD_DetailPen), (u32)(bord && !hit ? back : SHINE));
     if (!(f & AUTOKNOB) && P32(gad, GG_Render))
         gx_image(rp, (const u8 *)P32(gad, GG_Render), ix, iy);        /* its place is in it */
-    gx_dirty(g, x, y, x + w, y + h);
+    gx_gdirty(g, x, y, x + w, y + h);
 }
 /* ---- BOOPSI gadgets (16.4): Intuition's side; the methods sent through the gadget's class ---- */
 
@@ -617,7 +617,7 @@ void gx_gad_draw(struct gw *g, u8 *gad)
             c_DrawBorder(rp, (const u8 *)P32(gad, GG_Render), x, y);
         if (P32(gad, GG_Text))
             gx_itext(rp, (const u8 *)P32(gad, GG_Text), x, y);
-        gx_dirty(g, x - 8, y - 8, x + w + 8, y + h + 8);
+        gx_gdirty(g, x - 8, y - 8, x + w + 8, y + h + 8);
         return;
     }
     if ((t & 7) == GTYP_PROPGADGET) {
@@ -628,7 +628,7 @@ void gx_gad_draw(struct gw *g, u8 *gad)
         int x, y, w, h;
         cg_render(g, gad, 1);
         gx_gad_box(g, gad, &x, &y, &w, &h);
-        gx_dirty(g, x, y, x + w, y + h);
+        gx_gdirty(g, x, y, x + w, y + h);
         return;
     }
     u8 *rp = gx_rp(g);
@@ -650,7 +650,7 @@ void gx_gad_draw(struct gw *g, u8 *gad)
         ghost(rp, x, y, w, h);
     if (r || P32(gad, GG_Text) || sel || f & GFLG_DISABLED)     /* (a mere place to click draws nothing: what the program put on
                                                                  * its screen there stays, LightView's picture of buttons) */
-        gx_dirty(g, x - 4, y - 12, x + w + 4, y + h + 12);      /* its text may lie around it */
+        gx_gdirty(g, x - 4, y - 12, x + w + 4, y + h + 12);      /* its text may lie around it */
 }
 
 /* n gadgets from first (-1: all), the last one first: where two overlap the first in the list, which gets the click too, is on
@@ -698,12 +698,12 @@ static void bool_hi(struct gw *g, u8 *gad, int on)
     switch (f & 3) {
     case GFLG_GADGHCOMP:
         complement(rp, x, y, x + w - 1, y + h - 1);
-        gx_dirty(g, x, y, x + w, y + h);
+        gx_gdirty(g, x, y, x + w, y + h);
         break;
     case GFLG_GADGHBOX:
         complement(rp, x - 4, y - 2, x + w + 3, y + h + 1);
         complement(rp, x, y, x + w - 1, y + h - 1);
-        gx_dirty(g, x - 4, y - 2, x + w + 4, y + h + 2);
+        gx_gdirty(g, x - 4, y - 2, x + w + 4, y + h + 2);
         break;
     case GFLG_GADGHIMAGE:
         gx_gad_draw(g, gad);
@@ -1005,7 +1005,7 @@ static void onoff(u8 *gad, u8 *w, u8 *req, int off)
             int x, y, wd, h;
             gx_gad_box(g, gad, &x, &y, &wd, &h);
             fillr(gx_rp(g), BGPEN, x, y, x + wd - 1, y + h - 1);
-            gx_dirty(g, x, y, x + wd, y + h);
+            gx_gdirty(g, x, y, x + wd, y + h);
         }
         gx_gad_draw(g, gad);
     }

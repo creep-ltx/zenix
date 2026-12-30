@@ -779,6 +779,10 @@ static void view_of(struct zs *s)
     s->vh = s->h <= tall ? s->h : s->showh;
     s->nw = (u16)((s->super ? s->vw / 2 : s->hires ? s->vw : s->vw * 2) << s->multi);
     s->nh = (u16)(s->twice ? s->vh / 2 : s->lace ? s->vh : s->vh * 2);
+    u16 wh[2], dpal[16];                /* as large as the desktop, which the program measured (TurboBase): the whole of it,
+                                         * in the desktop's pixels, not the part an Amiga monitor has room for */
+    if ((s->w > wide || s->h > tall) && s->w <= 1536 && rt->desk(wh, dpal) > 0 && s->w == wh[0] && s->h == wh[1])
+        s->vw = s->nw = s->w, s->vh = s->nh = s->h;
     if (!s->nh) s->nh = 1;
     if (!s->nw) s->nw = 1;
 }

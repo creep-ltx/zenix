@@ -14,6 +14,7 @@
  *     q  (or window one's close gadget) everything closed: "gscreen: end"
  * `gscreen ham`: a HAM8 screen, 320 x 200, the control planes last: the left half the palette's colour 5 (green), the
  *   right half that green held with red full (yellow); until a key.
+ * `gscreen desk`: a hires screen as large as the desktop's (GetScreenData), with window "one" only, 40 lines from its foot.
  * `gscreen quick`: screen A at 400 x 180 with window "one" only, until its close gadget (the fallback test,
  * ZINE_SCREEN=window). */
 typedef unsigned int u32;
@@ -174,7 +175,7 @@ u32 gmain(void)
     Int = lib("intuition.library");
     Gfx = lib("graphics.library");
     u32 args = C(Dos, -534, (void)0);   /* GetArgStr */
-    int quick = args && *(const char *)args == 'q';
+    int desk = args && *(const char *)args == 'd', quick = desk || (args && *(const char *)args == 'q');
     if (args && *(const char *)args == 'h') {
         u32 r = ham();
         closeall();
@@ -185,6 +186,9 @@ u32 gmain(void)
                 SA(0x23), (u32)colsA, SA(0xF), (u32)"GSCREEN", TAG_DONE };
     if (quick)
         t[1] = 400, t[3] = 180;         /* (a desktop window smaller than the desktop) */
+    static u8 wb[SCREEN_SIZE];
+    if (desk && C(Int, -426, _r[A0] = (u32)wb, _r[D0] = SCREEN_SIZE, _r[D1] = 1, _r[A1] = 0))   /* GetScreenData, WBENCHSCREEN */
+        t[1] = P16(wb, 12), t[3] = P16(wb, 14);
     A = (u8 *)C(Int, -612, _r[A0] = 0, _r[A1] = (u32)t);
     if (!A) {
         pr("gscreen: screen A refused\n", 0, 0, 0, 0);
@@ -203,7 +207,7 @@ u32 gmain(void)
     pr("gscreen: mode %lx pens %ld\n", id, dri ? P16(P32(dri, 4), 2 * 3) : 99, 0, 0);    /* SHINEPEN */
     if (dri)
         C(Int, -696, _r[A0] = (u32)A, _r[A1] = (u32)dri);
-    w1 = window(A, 20, 20, 300, 120, "one", 4);
+    w1 = window(A, 20, desk ? P16(copy, 14) - 160 : 20, 300, 120, "one", 4);
     if (w1)
         menus(w1);
     if (!quick)

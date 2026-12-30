@@ -150,8 +150,8 @@ gm_getcc:
     MORE 2, 330, g_Flood, 4, %a1, %d2, %d0, %d1
     MORE 2, 360, g_InitView, 1, %a1
     MORE 2, 384, g_VBeamPos, 0
-    ENTRY 2, 444, gm_nop                /* SyncSBitMap, CopySBitMap */
-    ENTRY 2, 450, gm_nop
+    MORE 2, 444, g_SyncSBitMap, 1, %a0
+    MORE 2, 450, g_CopySBitMap, 1, %a0
     MORE 2, 570, c_GetColorMap, 1, %d0
     MORE 2, 576, c_FreeColorMap, 1, %a0
     MORE 2, 636, g_BltMaskBitMapRastPort, 10, %a0, %d0, %d1, %a1, %d2, %d3, %d4, %d5, %d6, %a2

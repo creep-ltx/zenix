@@ -5158,3 +5158,19 @@ added there and seen by the program.
 - **The missing file asked for in two cases more** (24): a program that opened a window or a screen and gave up again at once (Impero, without its `Impero.font`): the file was missed after the first
   one came, the program ended by itself within 3 seconds of that, and no key, button, menu or close came for it. And a library that is there but older than the program asks for (MP3-TagED wants
   `popupmenu.library` 9, its archive has 8): the window names the version. Checked by `tools/zine-desk-test.sh`.
+
+## 29. What the batches of 2026-12-30 found, part 2
+### 29.1 A window on a BitMap of the program's own (`WFLG_SUPER_BITMAP`)
+Puzzler's picture never showed: it opens a GimmeZeroZero window with `WFLG_SUPER_BITMAP` and its own BitMap, which it has filled by hand. The flag was not read; the window had a canvas like any other.
+- The inside's RastPort has the program's BitMap now and draws into it, all of it, in the BitMap's own coordinates, seen or not. After each drawing the part that is seen (the layer's `Scroll_X`, `Scroll_Y`
+  and size) is copied into the window's canvas (`gx_sbm_show`), and from there everything is as before. AmigaOS keeps only the unseen part up to date in the BitMap; here all of it always is.
+- What the runtime draws in the inside itself (gadgets, on the canvas) goes the other way before the next drawing (`gx_gdirty` notes it, `gx_sbm_take` copies it), as on AmigaOS, where the gadgets are in
+  the layer. Not on a graphics card's canvas: there a gadget is lost where the program's BitMap is shown again.
+- `ScrollLayer` shows another part, `CopySBitMap` what the program wrote in the BitMap itself; `SyncSBitMap` has nothing left to do but the gadgets. `WA_SuperBitMap` implies the flag.
+- Without `GIMMEZEROZERO`, which the RKRM asks for with it, the window stays an ordinary one. A program's own layers (`CreateUpfrontLayer`) with a super bitmap are refused as before.
+
+Checked by `gcalls` (part a: `super bitmap` and the four lines after it).
+### 29.2 A screen as large as the desktop
+TurboBase asks how large the Workbench's screen is and opens a hires screen of that size. On a graphics card's desktop (800 x 600) that is more than the 288 lines an Amiga monitor shows without interlace, so
+the window showed the upper left part, every line twice: the program's first requester was cut off. A screen with exactly the desktop's size, larger than its mode shows, is shown whole now, in the desktop's pixels
+(`view_of` in `zscreen.c`). Checked by `tools/zine-screen-test.sh` (`gscreen desk`).

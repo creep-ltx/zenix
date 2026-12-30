@@ -41,6 +41,11 @@ void zd_enter(u8 *rp)
             zd_clip.y0 = gx_top(0, (u8 *)P32(rp, RP_BitMap));
         return;
     }
+    if (LY_SBM(ly) && P32(rp, RP_BitMap) == P32(ly, 32)) {  /* (29.1) the whole of the program's BitMap */
+        gx_sbm_take(ly);
+        zd_clip = (struct zdclip){ 0, 0, 0, 0, 0x7FFF, 0x7FFF, 0 };
+        return;
+    }
     if (gx_covered)
         gx_uncover(ly);
     zd_clip.dx = (s16)LY_X0(ly), zd_clip.dy = (s16)LY_Y0(ly);
@@ -361,11 +366,17 @@ void l_LockAll(void)
     if (gx_covered)
         gx_uncover(0);
 }
-/* ScrollLayer(li a0, layer a1, dx d0, dy d1) (-72): the coordinates moved, nothing drawn (no layer here has a SuperBitMap) */
+/* ScrollLayer(li a0, layer a1, dx d0, dy d1) (-72): the coordinates moved, nothing drawn; with a
+ * SuperBitMap (29.1) another part of it seen */
 void l_ScrollLayer(u8 *ly, s32 dx, s32 dy)
 {
-    if (ly)
-        S16(ly, 44) = (s16)(S16(ly, 44) + dx), S16(ly, 46) = (s16)(S16(ly, 46) + dy);
+    if (!ly)
+        return;
+    if (LY_SBM(ly))
+        gx_sbm_take(ly);
+    S16(ly, 44) = (s16)(S16(ly, 44) + dx), S16(ly, 46) = (s16)(S16(ly, 46) + dy);
+    if (LY_SBM(ly))
+        gx_sbm_show(ly, 0, 0, 0x7FFF, 0x7FFF);
 }
 u32 l_true(void) { return 1; }          /* BeginUpdate: TRUE */
 

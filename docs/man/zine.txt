@@ -350,7 +350,8 @@ DESCRIPTION
 
     Guest mode has exec, dos (files, folders, ReadArgs, patterns, variables,
     Assign), the window parts of graphics (areas, ellipses, blits, clip
-    regions) and intuition with Intuition's gadgets, GimmeZeroZero windows,
+    regions) and intuition with Intuition's gadgets, GimmeZeroZero and super
+    bitmap windows,
     gadtools (its twelve kinds and its menus), layers, utility, the math
     libraries, keymap, timer.device, input.device (its handlers see the
     program's own windows' events) and console.device on a window (text with

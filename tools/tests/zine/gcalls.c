@@ -1056,6 +1056,52 @@ static void check_onepic(void)
         C(Int, -72, _r[A0] = w);
     C(Int, -66, _r[A0] = s);
 }
+/* a window on a BitMap of the program's own, larger than it (29.1): what is in it shown, what is drawn past the window's edge kept,
+ * a gadget's picture in it too, another part shown by ScrollLayer, the program's own bytes by CopySBitMap */
+static void __attribute__((noinline)) check_super(void)
+{
+    u32 st[] = { 0x80000023, 320, 0x80000024, 200, 0x80000025, 2, 0 }, s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st);
+    u32 bm = C(Gfx, -918, _r[D0] = 400, _r[D1] = 300, _r[D2] = 2, _r[D3] = 1), ly = C(Sys, -552, _r[A1] = (u32)"layers.library");
+    if (!s || !bm || !ly) {
+        ok("super bitmap", 0, s, bm);
+        return;
+    }
+    u32 bpr = *(u16 *)bm;
+#define BYHAND(x, y) do { for (int k = 0; k < 2; k++) *(u8 *)(*(u32 *)(bm + 8 + 4 * k) + (y) * bpr + (x) / 8) = 0xFF; } while (0)
+    BYHAND(8, 12);
+    static u16 im[10] = { 0, 0, 20, 10, 0, 0, 0, 0x0001 };     /* (no planes: all of it pen 1) */
+    static u16 gd[22] = { 0, 0, 100, 60, 20, 10, 4, 0, 1 };     /* GFLG_GADGIMAGE, GTYP_BOOLGADGET: in the inside */
+    *(u32 *)(gd + 9) = (u32)im;
+    static u16 nw[24] = { 20, 20, 200, 120, 0x0001, 0, 0, 0, 0x0480 | 2 };  /* SUPER_BITMAP, GIMMEZEROZERO, DRAGBAR */
+    *(u32 *)(nw + 9) = (u32)gd, *(u32 *)(nw + 15) = s, *(u32 *)(nw + 17) = bm, nw[23] = 15;
+    u32 w = C(Int, -204, _r[A0] = (u32)nw);
+    if (!w) {
+        ok("super bitmap", 0, s, 1);
+        return;
+    }
+    u32 r = *(u32 *)(w + 50), b = *(u32 *)(w + 58), l = *(u32 *)(w + 124);
+    int bl = *(u8 *)(w + 54), bt = *(u8 *)(w + 55);
+    static u8 own[100];                 /* a RastPort on the BitMap itself */
+    C(Gfx, -198, _r[A1] = (u32)own);
+    *(u32 *)(own + 4) = bm;
+    ok("super bitmap", rpx(b, bl + 9, bt + 12) == 3 && rpx(b, bl + 101, bt + 61) == 1, rpx(b, bl + 9, bt + 12), rpx(b, bl + 101, bt + 61));
+    rbox(r, 2, 30, 30), rbox(r, 1, 300, 250);
+    ok("... drawn on", rpx(b, bl + 31, bt + 31) == 2 && rpx((u32)own, 31, 31) == 2 && rpx((u32)own, 301, 251) == 1 && rpx(r, 301, 251) == 1 &&
+       rpx((u32)own, 101, 61) == 1, rpx(b, bl + 31, bt + 31) << 4 | rpx((u32)own, 31, 31), rpx((u32)own, 301, 251) << 4 | rpx((u32)own, 101, 61));
+    C((void *)ly, -72, _r[A1] = l, _r[D0] = 280, _r[D1] = 240);         /* ScrollLayer */
+    ok("... scrolled", rpx(b, bl + 21, bt + 11) == 1 && rpx(b, bl + 31, bt + 31) == 0, rpx(b, bl + 21, bt + 11), rpx(b, bl + 31, bt + 31));
+    C((void *)ly, -72, _r[A1] = l, _r[D0] = (u32)-280, _r[D1] = (u32)-240);
+    BYHAND(64, 40);
+    C(Gfx, -450, _r[A0] = l);           /* CopySBitMap */
+    ok("... by hand", rpx(b, bl + 65, bt + 40) == 3 && rpx(b, bl + 31, bt + 31) == 2 && rpx(b, bl + 101, bt + 61) == 1, rpx(b, bl + 65, bt + 40),
+       rpx(b, bl + 101, bt + 61));
+#undef BYHAND
+    C(Int, -72, _r[A0] = w);
+    ok("... the program's own", rpx((u32)own, 65, 40) == 3 && *(u16 *)(bm + 2) == 300, rpx((u32)own, 65, 40), 0);
+    C(Gfx, -924, _r[A0] = bm);
+    C(Int, -66, _r[A0] = s);
+    C(Sys, -414, _r[A1] = ly);
+}
 /* Insert after the list's end, &lh_Tail: added last (23.60; written through its null successor it would be address 4) */
 static void __attribute__((noinline)) check_insert(void)
 {
@@ -1593,7 +1639,7 @@ int gmain(void)
     check_oldprop();
     check_small();
     check_colours();
-    check_insert(), check_onepic(), check_old_look(), check_box(), check_bar();
+    check_insert(), check_onepic(), check_super(), check_old_look(), check_box(), check_bar();
     check_registers();
     check_traps();
     check_input();

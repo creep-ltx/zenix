@@ -169,7 +169,7 @@ static void label(struct gw *g, u8 *gad, int x, int y, int w, int h)
     default: lx = x - tw - 8, ly = y + (h - 8) / 2; break;
     }
     text_at(rp, lx, ly, t->place & NG_HIGHLABEL ? HITEXT : TEXTP, t->label, (int)strlen(t->label), t->under);
-    gx_dirty(g, lx, ly, lx + tw, ly + 10);
+    gx_gdirty(g, lx, ly, lx + tw, ly + 10);
 }
 
 static void box(struct gw *g, u8 *gad, int *x, int *y, int *w, int *h) { gx_gad_box(g, gad, x, y, w, h); }
@@ -221,7 +221,7 @@ static void draw_track(struct gw *g, u8 *gad)
     bs_box(rp, (u32)SHINE, (u32)SHADOW, (u32)BGPEN, tx, ty, tw, th, 2);
     bs_dots(rp, (u32)SHADOW, (u32)BGPEN, tx + 4, ty + 2, tx + tw - 5, ty + th - 3);
     bs_box(rp, (u32)SHINE, (u32)SHADOW, (u32)(t->part == 1 ? FILLP : BGPEN), kx, ky, kw, kh, 2);
-    gx_dirty(g, tx, ty, tx + tw, ty + th);
+    gx_gdirty(g, tx, ty, tx + tw, ty + th);
 }
 /* the arrows: two small raised boxes, after the track */
 static void arrow(u8 *rp, int x, int y, int w, int h, int dir)  /* dir 0 up, 1 down, 2 left, 3 right */
@@ -262,7 +262,7 @@ static void draw_arrows(struct gw *g, u8 *gad)
         arrow(rp, ax, ay + ah, aw, ah, 1);
     else
         arrow(rp, ax + aw, ay, aw, ah, 3);
-    gx_dirty(g, ax, ay, ax + (vert ? aw : 2 * aw), ay + (vert ? 2 * ah : ah));
+    gx_gdirty(g, ax, ay, ax + (vert ? aw : 2 * aw), ay + (vert ? 2 * ah : ah));
 }
 
 /* ---- drawing each kind ---- */
@@ -426,10 +426,10 @@ void gt_draw(struct gw *g, u8 *gad)
             int tw = 8 * n, tx = (t->place & 0x1F) == PLACETEXT_RIGHT ? x + w + 8 : x - 8 - tw;    /* (the left without a flag) */
             if (n) {
                 text_at(rp, tx, iy + (h - 7) / 2, TEXTP, s, n, 0);
-                gx_dirty(g, tx, iy, tx + tw, iy + h + 1);
+                gx_gdirty(g, tx, iy, tx + tw, iy + h + 1);
             }
         }
-        gx_dirty(g, x, y, x + w, y + h + (t->n > 1 ? t->n - 1 : 0) * (t->total + t->off));
+        gx_gdirty(g, x, y, x + w, y + h + (t->n > 1 ? t->n - 1 : 0) * (t->total + t->off));
         break;
     case NUMBER:
     case TEXT: {
@@ -496,7 +496,7 @@ void gt_draw(struct gw *g, u8 *gad)
             int x1 = lx + (jw > pw ? jw : pw), tx = lx + (t->just == 1 ? jw - n * 8 : t->just == 2 ? (jw - n * 8) / 2 : 0);
             fillr(rp, BGPEN, lx, ly, (lx < x && x1 > x && ly >= y && ly < y + h ? x : x1) - 1, ly + 7);
             text_at(rp, tx, ly, TEXTP, lb, n, 0);
-            gx_dirty(g, lx, ly, x1, ly + 8);
+            gx_gdirty(g, lx, ly, x1, ly + 8);
         }
         break;
     case LISTVIEW: {
@@ -545,7 +545,7 @@ void gt_draw(struct gw *g, u8 *gad)
             for (int xx = (yy & 1) * 2; xx < w; xx += 4)
                 c_WritePixel(rp, x + xx, y + yy);
     }
-    gx_dirty(g, x, y, x + w, y + h);
+    gx_gdirty(g, x, y, x + w, y + h);
     label(g, gad, x, y, w, h);
 }
 

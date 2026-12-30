@@ -111,6 +111,15 @@ typedef signed char s8;
 #define LY_X0(l) (S16(l, LY_MinX) - S16(l, 44))
 #define LY_Y0(l) (S16(l, LY_MinX + 2) - S16(l, 46))
 #define LY_SIZEOF 160
+/* (d57 29.1) the program's own BitMap a window shows a part of (WFLG_SUPER_BITMAP): its RastPort draws there, in the BitMap's own
+ * coordinates, and the runtime copies what is seen into the canvas. Not in whole-machine mode's layers.library */
+#if defined ZINE_BLOB || defined ZINE_NOCX
+#define LY_SBM(l) ((u8 *)0)
+#else
+#define LY_SBM(l) ((u8 *)P32(l, 32))
+#endif
+void gx_sbm_take(u8 *ly);
+void gx_sbm_show(u8 *ly, int x0, int y0, int x1, int y1);
 #define NCR 64                          /* a clip region's rectangles that are drawn */
 u32 l_InstallLayerHook(u8 *l, u32 hook);
 u32 l_InstallLayerInfoHook(u8 *li, u32 hook);
@@ -310,6 +319,7 @@ struct gw {
     u8 *req;                            /* the Requester, and where it is in the window */
     s16 rx, ry;
     u8 reqend;                          /* a GACT_ENDGADGET gadget was chosen: ended after the event */
+    s16 tk[4];                          /* (29.1) drawn on the canvas over a super bitmap, not yet in it (tk[2] 0: nothing) */
     u8 foc;                             /* the desktop's focus is here (a window is active for its requesters too) */
 };
 struct gw *gx_req_gw(u8 *w, u8 *req, const u8 *gad);   /* gintui.c: where a gadget of w, or of a Requester on it, is drawn */
@@ -367,6 +377,7 @@ extern int gl_seen;                     /* (23.51) of gl_begin's rectangles the 
         for (int i_ = 0; i_ < n_; i_++) { gl_rect(i_); if (rp) S16(rp, RP_cp_x) = x_, S16(rp, RP_cp_y) = y_, P32(rp, RP_linpatcnt) = l_; call; } \
         gl_end(); } while (0)
 void gx_dirty(struct gw *g, int x0, int y0, int x1, int y1);
+void gx_gdirty(struct gw *g, int x0, int y0, int x1, int y1);   /* the same, of what the runtime draws in a window's inside (29.1) */
 void gx_post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr);
 u8 *gx_rp(struct gw *g);                /* a RastPort of the runtime's own onto g's canvas (pens JAM2, topaz 8) */
 void gx_flush_now(struct gw *g);

@@ -386,6 +386,75 @@ void gx_dirty(struct gw *g, int x0, int y0, int x1, int y1)
     r[0] = (s16)x0, r[1] = (s16)y0, r[2] = (s16)x1, r[3] = (s16)y1;
 }
 #define dirty gx_dirty
+/* ---- a window on a BitMap of the program's own, WFLG_SUPER_BITMAP (29.1) ----
+ * The inside's RastPort draws into that BitMap, all of it, seen or not. What is seen is copied into the canvas (show); what the
+ * runtime draws over it on the canvas, gadgets, goes the other way before the next drawing (take) */
+s32 g_BltBitMap(const u8 *s, s16 sx, s16 sy, u8 *d, s16 dx, s16 dy, s16 w, s16 h, u8 mt, u8 mask, u8 *tmp);
+void g_BltBitMapRastPort(const u8 *s, s16 sx, s16 sy, u8 *rp, s16 dx, s16 dy, s16 w, s16 h, u8 mt);
+void gx_gdirty(struct gw *g, int x0, int y0, int x1, int y1)
+{
+    dirty(g, x0, y0, x1, y1);
+    u8 *l = g->ilayer;
+    if (!l || !LY_SBM(l) || g->cx)      /* (a card's canvas has pixels its planes could not take) */
+        return;
+    if (x0 < S16(l, LY_MinX)) x0 = S16(l, LY_MinX);
+    if (y0 < S16(l, LY_MinX + 2)) y0 = S16(l, LY_MinX + 2);
+    if (x1 > S16(l, LY_MinX + 4) + 1) x1 = S16(l, LY_MinX + 4) + 1;
+    if (y1 > S16(l, LY_MinX + 6) + 1) y1 = S16(l, LY_MinX + 6) + 1;
+    if (x0 >= x1 || y0 >= y1)
+        return;
+    s16 *t = g->tk;
+    if (t[2] && (x0 > t[2] || x1 < t[0] || y0 > t[3] || y1 < t[1]))
+        gx_sbm_take(l);                 /* (one apart from it: that one is drawn by now) */
+    if (!t[2])
+        t[0] = (s16)x0, t[1] = (s16)y0, t[2] = (s16)x1, t[3] = (s16)y1;
+    if (x0 < t[0]) t[0] = (s16)x0;
+    if (y0 < t[1]) t[1] = (s16)y0;
+    if (x1 > t[2]) t[2] = (s16)x1;
+    if (y1 > t[3]) t[3] = (s16)y1;
+}
+void gx_sbm_take(u8 *ly)
+{
+    struct gw *g = gx_gw_of_layer(ly);
+    if (!g || ly != g->ilayer || !g->tk[2])
+        return;
+    s16 t[4];
+    memcpy(t, g->tk, sizeof t);
+    g->tk[2] = 0;
+    if (gx_covered)
+        gx_uncover(ly);
+    g_BltBitMap(g->bm, t[0], t[1], LY_SBM(ly), (s16)(t[0] - LY_X0(ly)), (s16)(t[1] - LY_Y0(ly)), (s16)(t[2] - t[0]),
+                (s16)(t[3] - t[1]), 0xC0, 0xFF, 0);
+}
+void gx_sbm_show(u8 *ly, int x0, int y0, int x1, int y1)       /* the BitMap's own coordinates */
+{
+    struct gw *g = gx_gw_of_layer(ly);
+    if (!g || ly != g->ilayer || !LY_SBM(ly))
+        return;
+    int sx = S16(ly, 44), sy = S16(ly, 46), w = S16(ly, LY_MinX + 4) - S16(ly, LY_MinX) + 1;
+    int h = S16(ly, LY_MinX + 6) - S16(ly, LY_MinX + 2) + 1;
+    if (x0 < sx) x0 = sx;
+    if (y0 < sy) y0 = sy;
+    if (x1 > sx + w) x1 = sx + w;
+    if (y1 > sy + h) y1 = sy + h;
+    if (x0 >= x1 || y0 >= y1)
+        return;
+    u8 mask = P8(g->rp, RP_Mask);       /* (through the border's RastPort: its layer is the whole canvas) */
+    P8(g->rp, RP_Mask) = 0xFF;
+    g_BltBitMapRastPort(LY_SBM(ly), (s16)x0, (s16)y0, g->rp, (s16)(x0 + LY_X0(ly)), (s16)(y0 + LY_Y0(ly)), (s16)(x1 - x0), (s16)(y1 - y0), 0xC0);
+    P8(g->rp, RP_Mask) = mask;
+}
+/* CopySBitMap(layer a0) (-450): the program wrote in the BitMap itself; SyncSBitMap (-444): it wants to read it */
+void g_CopySBitMap(u8 *ly)
+{
+    if (gx_gw_of_layer(ly) && LY_SBM(ly))
+        gx_sbm_take(ly), gx_sbm_show(ly, 0, 0, 0x7FFF, 0x7FFF);
+}
+void g_SyncSBitMap(u8 *ly)
+{
+    if (gx_gw_of_layer(ly) && LY_SBM(ly))
+        gx_sbm_take(ly);
+}
 
 /* the rectangle shown (12.5): one band a request, at most 16 KB of planes */
 u16 gx_wpen(const struct gw *g, int i) { return g ? g->pens[i] : gx_pens[i]; }
@@ -793,6 +862,9 @@ static int canvas(struct gw *g, int W, int H)
         S16(l, LY_MinX) = (s16)P8(w, WD_BorderLeft), S16(l, LY_MinX + 2) = (s16)P8(w, WD_BorderTop);
         S16(l, LY_MinX + 4) = (s16)(W - 1 - P8(w, WD_BorderRight));
         S16(l, LY_MinX + 6) = (s16)(H - 1 - P8(w, WD_BorderBottom));
+        g->tk[2] = 0;                   /* (its gadgets are drawn again) */
+        if (LY_SBM(l))
+            gx_sbm_show(l, 0, 0, 0x7FFF, 0x7FFF);
     }
     if (g->scr && g->id) {              /* the custom screen's library composites from the new canvas from now on */
         struct zs_canvas zc = { (u32)p, ps, (u16)bpr, g->depth, (u16)W, (u16)H, 0, (u32)w };
@@ -840,7 +912,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     s32 x = 0, y = 0, W = 0, H = 0, iw = 0, ih = 0, minw = 0, minh = 0, maxw = 0, maxh = 0;
     u32 idcmp = 0, fl = 0;
     const char *title = 0;
-    u8 *gads = 0, *target = 0;
+    u8 *gads = 0, *target = 0, *super = 0;
     const s16 *zoom = 0;
     const char *pubname = 0, *stitle = 0;
     int fallback = 0, named = 0, busy = 0, placed = nw != 0, dpen = 255, bpen = 255;
@@ -849,6 +921,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     if (nw) {
         x = S16(nw, 0), y = S16(nw, 2), W = S16(nw, 4), H = S16(nw, 6);
         dpen = P8(nw, 8), bpen = P8(nw, 9), idcmp = P32(nw, 10), fl = P32(nw, 14), title = (const char *)P32(nw, 26), gads = (u8 *)P32(nw, 18);
+        super = (u8 *)P32(nw, 34);      /* (with WFLG_SUPER_BITMAP) */
         minw = S16(nw, 38), minh = S16(nw, 40), maxw = P16(nw, 42), maxh = P16(nw, 44);
         if ((P16(nw, 46) & 0xF) == 15 || (P16(nw, 46) & 0xF) == 2)    /* Type CUSTOMSCREEN or PUBLICSCREEN: its
                                          * Screen (20.5); WBENCHSCREEN 1 or 0 the desktop */
@@ -883,6 +956,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         case 9: gads = (u8 *)d; break;
         case 0xB: title = (const char *)d; break;
         case 0xD: target = (u8 *)d; break;          /* WA_CustomScreen (20.5) */
+        case 0xE: super = (u8 *)d, fl = d ? fl | 0x80 : fl & ~0x80u; break;     /* WA_SuperBitMap (29.1) */
         case 0xC: stitle = (const char *)d; break;  /* WA_ScreenTitle */
         case 0x15: pubname = (const char *)d, named = 1; break;     /* WA_PubScreenName */
         case 0x16: target = d ? (u8 *)d : defpub[0] && gx_zs ? gx_zs->pub(defpub, 0) : 0; break;  /* WA_PubScreen
@@ -1011,6 +1085,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         P32(w, WD_RPort) = (u32)g->irp;
         P32(w, WD_BorderRPort) = (u32)rp;
         P32(w, WD_WLayer) = (u32)g->ilayer; /* the inner layer, as RPort's (review 10) */
+        if ((fl & 0x80) && super)       /* (AmigaOS wants GIMMEZEROZERO with it; without, the window is an ordinary one) */
+            P32(g->ilayer, 32) = P32(g->irp, RP_BitMap) = (u32)super;
     }
     if (canvas(g, W, H) < 0) {
         zx_FreeMem((u32)m, WIN_BYTES);
@@ -1374,6 +1450,7 @@ void g_CurrentTime(u32 *s, u32 *us)
 }
 
 /* ---- the drawing calls' rectangles (13.4) ---- */
+static u8 *own_rp;                      /* (gx_rp's) in the arenas: the shared drawing code checks its RastPort is guest memory */
 /* the window a RastPort draws into: by its layer, or by its BitMap (a program's own RastPort without a layer on the window's
  * BitMap: its coordinates are the canvas's) */
 static struct gw *rp_win(u8 *rp)
@@ -1405,9 +1482,13 @@ void gx_drew(u8 *rp, int x0, int y0, int x1, int y1)
     }
     u8 *ly = (u8 *)P32(rp, RP_Layer);   /* the layer's place in the canvas (a GZZ inside), or none */
     int dx = 0, dy = 0;
+    if (ly && g->ilayer == ly && LY_SBM(ly) && P32(rp, RP_BitMap) == P32(ly, 32)) {
+        gx_sbm_show(ly, x0, y0, x1, y1);
+        return;
+    }
     if (gx_layer_ok(ly))                /* (a layer of the program's own there too, 22.18) */
         dx = LY_X0(ly), dy = LY_Y0(ly);
-    dirty(g, x0 + dx, y0 + dy, x1 + dx, y1 + dy);
+    (rp == own_rp ? gx_gdirty : gx_dirty)(g, x0 + dx, y0 + dy, x1 + dx, y1 + dy);
 }
 /* (23.37) one pixel in a window with no clip region and nothing lying over it: programs plot whole pictures so, and the general
  * way (gl_begin, c_WritePixel, gx_drew) asks for the window, the layer and the memory again and again */
@@ -1447,7 +1528,6 @@ u8 *gx_dri_rp(u8 *rp)
 }
 /* a RastPort of the runtime's own onto a window's canvas: the gadgets' and requesters' drawing never changes the
  * program's pens, mode or pen position */
-static u8 *own_rp;                      /* in the arenas: the shared drawing code checks its RastPort is guest memory */
 u8 *gx_rp(struct gw *g)
 {
     if (!own_rp && !(own_rp = (u8 *)gx_alloc(RP_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR)))
