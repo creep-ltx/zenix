@@ -428,6 +428,8 @@ main:
     move.l  %d5,%a1
     jsr     LVO_UnlockPubScreen(%a6)
     STEP    62
+    move.w  #3,-(%sp)           /* three tries: a 68060 at the PC's own speed can lose a frame between two reads */
+6:
     move.l  4.w,%a6             /* a Copper list of our own in GfxBase's LOFlist runs: it asks for the Copper interrupt */
     moveq   #12,%d0
     moveq   #2,%d1              /* MEMF_CHIP */
@@ -460,9 +462,14 @@ main:
     moveq   #12,%d0
     jsr     LVO_FreeMem(%a6)
     btst    #4,%d2
-    bne     fail
+    bne.s   7f
     btst    #4,%d3
-    beq     fail
+    bne.s   8f
+7:  subq.w  #1,(%sp)
+    bne     6b
+    addq.l  #2,%sp
+    bra     fail
+8:  addq.l  #2,%sp
     STEP    60
     move.l  4.w,%a6             /* exec's DeviceList holds keyboard.device, its base with the key ring and matrix Blitz Basic uses (16.30) */
     lea     350(%a6),%a0

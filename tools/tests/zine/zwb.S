@@ -19,6 +19,12 @@ begin:
     lea     tsize(%pc),%a1
     cmp.w   #640,12(%a0)            /* sc_Width */
     bne.s   9f
+    lea     tname(%pc),%a1
+    move.l  26(%a0),%a2             /* sc_DefaultTitle: "Workbench Screen", as Blitz's FindScreen looks for */
+    cmp.l   #0x576f726b,(%a2)       /* "Work" */
+    bne.s   9f
+    cmp.l   #0x53637265,10(%a2)     /* "Scre" */
+    bne.s   9f
     jsr     -78(%a6)                /* CloseWorkBench */
     lea     tstay(%pc),%a1
     tst.l   %d0
@@ -42,6 +48,7 @@ find:                               /* the Workbench's screen in a0, or Z */
 intname: .asciz "intuition.library"
 tnone:  .asciz "no Workbench screen"
 tsize:  .asciz "a Workbench screen of another width"
+tname:  .asciz "a Workbench screen of another name"
 tstay:  .asciz "the Workbench screen did not close"
 tgood:  .asciz "zwb finds it and closes it"
     .even

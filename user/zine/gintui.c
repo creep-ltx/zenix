@@ -123,7 +123,8 @@ static u32 wb_screen(void)
         P16(ta, ZO_TextAttr_ta_YSize) = 8;
         P16(s, SC_Width) = dpy_w;
         P16(s, SC_Height) = dpy_h;
-        P32(s, SC_Title) = P32(s, SC_DefaultTitle) = (u32)"Zenix desktop";
+        P32(s, SC_Title) = (u32)"Zenix desktop";
+        P32(s, SC_DefaultTitle) = (u32)"Workbench Screen";      /* (Blitz Basic's FindScreen looks for it: Petro) */
         P8(s, SC_BarHeight) = 10, P8(s, SC_BlockPen) = 1;
         P8(s, SC_WBorTop) = 2, P8(s, SC_WBorLeft) = 4, P8(s, SC_WBorRight) = 4, P8(s, SC_WBorBottom) = 2;
         P32(s, SC_Font) = (u32)ta;

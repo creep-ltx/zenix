@@ -1815,6 +1815,12 @@ int gmain(void)
             kh |= *(u8 *)(td + 310 + i);
     }
     ok("keyboard.device: no key in its base", !kh, td, kh);
+    {
+        u8 *wb = (u8 *)C(Int, -510, _r[A0] = 0);        /* LockPubScreen */
+        const u8 *n = wb ? *(const u8 **)(wb + 26) : 0;
+        ok("the Workbench's name", n && *(const u32 *)n == 0x576F726B && *(const u32 *)(n + 10) == 0x53637265, (u32)n, 0); /* Work...Scre */
+        C(Int, -516, _r[A0] = 0, _r[A1] = (u32)wb);
+    }
     /* (23.28) its keys read; a packer's flicker, BPLCON1, dropped; a 68040's FPU in AttnFlags as a 68881 too */
     {
         u8 *mp = (u8 *)C(Sys, -666), *io = (u8 *)C(Sys, -654, _r[A0] = (u32)mp, _r[D0] = 48), km[17];

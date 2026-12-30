@@ -3318,6 +3318,7 @@ void zb_wb_for(u32 seg)
                 u8 *sc = (u8 *)c_LockPubScreen(0);
                 if (sc) {
                     *(u16 *)(sc + SC_Flags) = (*(u16 *)(sc + SC_Flags) & ~15u) | 1;
+                    *(u32 *)(sc + 22) = *(u32 *)(sc + 26) = (u32)"Workbench Screen";     /* sc_Title, sc_DefaultTitle */
                     scr_place(sc, 0);
                     wb_listed = 1, wb_locked = 0;
                 }
