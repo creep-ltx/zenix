@@ -61,7 +61,12 @@ s32 gx_input_tick(u32 now)
 /* keyboard.device (23.28): the matrix (KBD_READMATRIX 10) and the events (KBD_READEVENT 9) of the keys the program's own windows
  * get; a key held as the window loses the focus counts as up. The reset handlers (11-13) are taken and never called */
 u8 *gx_kbddev;
-static u8 kmat[16], *kread;
+static u8 *kread;
+/* the base as Blitz Basic uses it (RawStatus, Inkey$; d29 16.30): the ring's last read at 112, next written at 114, 32 of
+ * code.w qualifier.w at 116; the keys held at 310 */
+#define KRING(o) (*(u16 *)(gx_kbddev + (o)))
+#define kmat (gx_kbddev + 310)
+#define KMATN 16u
 #define IO_Actual 32
 static void kbd_done(u8 *io, s32 err)
 {
@@ -73,6 +78,12 @@ static void kbd_key(u32 code)
 {
     u8 b = (u8)(1 << (code & 7)), *m = &kmat[code >> 3 & 15];
     *m = code & 0x80 ? *m & ~b : *m | b;
+    u16 t = KRING(114) & 124;           /* a full ring loses its oldest key */
+    KRING(116 + t) = (u16)code;
+    KRING(118 + t) = qual & 0xFF;
+    KRING(114) = t = (t + 4) & 124;
+    if (t == (KRING(112) & 124))
+        KRING(112) = (t + 4) & 124;
     if (!kread)
         return;
     u8 *io = kread;
@@ -97,7 +108,7 @@ void g_KbdBeginIO(u8 *io)
         }
         err = -4;                       /* IOERR_BADLENGTH */
     } else if (cmd == 10) {
-        n = n > sizeof kmat ? sizeof kmat : n;
+        n = n > KMATN ? KMATN : n;
         if (d)
             memcpy(d, kmat, n);
         P32(io, IO_Actual) = d ? n : 0;
@@ -121,7 +132,7 @@ int gx_input(struct dpyev *e)
         qual = e->qual;
     else {
         if (e->type == EV_FOCUS && !e->arg)
-            memset(kmat, 0, sizeof kmat);
+            memset(kmat, 0, KMATN);
         return 1;
     }
     if (key)

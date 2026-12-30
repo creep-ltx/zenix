@@ -3513,10 +3513,10 @@ static void (*const dos_fn[])(void) = { zs_Read, zs_Write, zs_Input, zs_Output, 
     zs_DeviceProc, zs_DoPkt, zs_SetAttr, zs_SetAttr, zs_SetAttr, zs_FGetC, zs_UnGetC, zs_FGets,
     zs_AssignLock, zs_AssignPath, zs_AssignPath, zs_AssignAdd, zs_RemAssignList, zs_SystemTagList,
     zs_GetProgramDir };
-static const u16 int_lvo[] = { 78, 210, 612, 198, 66, 252, 246, 606, 204, 72, 150, 270, 60, 300,
+static const u16 int_lvo[] = { 792, 78, 210, 612, 198, 66, 252, 246, 606, 204, 72, 150, 270, 60, 300,
     510, 516, 426, 768, 774, 780,
     474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294, 282, 348, 330, 264, 702, 54 };
-static void (*const int_fn[])(void) = { zs_CloseWorkBench, zs_OpenWorkBench, zs_OpenScreenTagList, zs_OpenScreen,
+static void (*const int_fn[])(void) = { zs_MoveScreen, /* (ScreenPosition: as MoveScreen, no answer) */ zs_CloseWorkBench, zs_OpenWorkBench, zs_OpenScreenTagList, zs_OpenScreen,
     zs_CloseScreen, zs_ScreenToFront, zs_ScreenToBack, zs_OpenWindowTagList, zs_OpenWindow, zs_CloseWindow,
     zs_ModifyIDCMP, zs_SetPointer, zs_SetPointer, zs_ViewPortAddress,
     zs_LockPubScreen, zs_UnlockPubScreen, zs_GetScreenData, zs_AllocScreenBuffer, zs_FreeScreenBuffer,
@@ -4037,13 +4037,14 @@ void zb_libs_init(void)
         static const u16 klvo[] = { 6, 12, 18, 24, 30, 36 };
         static void (*const kfn[])(void) = { zs_rts, zs_rts, zs_rts, zs_rts, zs_ZiBeginIO, zs_ZiAbortIO };
         static const char *const kname[2] = { "keyboard.device", "gameport.device" };
-        u32 base = take(6 * 6 + 128) + 6 * 6;  /* (Blitz Basic writes at 61 and 112) */
+        u32 sz = i ? 128 : 328;         /* (Blitz Basic writes at 61 and 112 and reads to 325: binput.c's KRING) */
+        u32 base = take(6 * 6 + sz) + 6 * 6;
         zb_jumptable(base, 6, klvo, kfn, 6);
         struct zlib *l = (struct zlib *)base;
         l->node.type = 3;               /* NT_DEVICE */
         l->node.name = (char *)kname[i];
         l->negsize = 36;
-        l->possize = 128;
+        l->possize = (u16)sz;
         l->version = 40;
         l->idstring = (char *)idstr;
         *(i ? &zb_gp_base : &zb_kbd_base) = dev[4 + i] = base;

@@ -2675,6 +2675,18 @@ second and third buttons. dos.library's old calls leave their answer in D1 too, 
 the parallel port) counts on both and runs: *seen* in FS-UAE, its title, its lists and the high scores. Checked by `gcalls` ("misc and potgo",
 "dos answers in d1").
 
+### 16.30 The keys in keyboard.device's base (2026-12-30)
+
+Blitz Basic's runtime (*read*: the game cyberTRON's own code) does not ask keyboard.device for the keys: it finds the device in the
+DeviceList and reads its base. RawStatus tests a bit at 310 (exec 36 and later; 262 before), the matrix KBD_READMATRIX gives. Its
+key reading takes the words at 112 (the offset last read) and 114 (the offset written next) and a ring of 32 entries at 116, each
+the raw code and the qualifiers. ZINE's base ended at 128, so RawStatus read whatever memory came next, and cyberTRON took it for Esc
+and ended. The base is 328 bytes now, in both modes, and the keyboard's interrupt keeps the matrix and the ring there also when nobody
+listens. A full ring loses its oldest key.
+
+In the same round intuition's ScreenPosition (V39) got an entry with the whole machine: it does what MoveScreen does there,
+nothing (the disk nst0002 calls it, and shows its screen).
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

@@ -31,7 +31,7 @@ and intros (every OCS demo of the Top 100 that is a disk, 4 AGA ones, every thir
 
 | Disks | start from the floppy | of those, from memory | as files (`zine -t`, today) |
 |---|---|---|---|
-| Aminet games | 22 of 30 | 22 | 17 of the 19 tried |
+| Aminet games | 22 of 30 | 22 | 18 of the 19 tried |
 | Aminet demos | 28 of 29 | 27 | 9 of the 16 tried |
 | popular OCS demos | about 63 of 75 | about 25 | not tried |
 | popular AGA demos | 4 of 4 | 1 | not tried |
@@ -41,7 +41,9 @@ and intros (every OCS demo of the Top 100 that is a disk, 4 AGA ones, every thir
 - The popular demos that fail from memory make one read or none through trackdisk and then use the drive's hardware.
 - Commercial games were not tried. Most from 1987-1994 have loaders of their own, so expect them to behave as the
   popular demos (*proposed*, not measured).
-- Not found out yet, as files: CyberRace (red screen), cyberTRON, Swaptro (a line-F instruction), nst0002, TEKCrapBox,
+- cyberTRON works since a fix the same evening (d29 16.30). CyberRace looks for its own boot block and shows red without it:
+  a disk for B.
+- Not found out yet, as files: Swaptro (it crashes), nst0002, TEKCrapBox,
   DUMMM (EasyAMOS stops at Clip), HO-PA 100. beatZombie and 303bcn stay white; their startup-sequences copy a file to
   RAM: or set assigns first, which the trial left out.
 - Nine Aminet demo disks are packs whose startup-sequence puts programs on the function keys of a Shell.

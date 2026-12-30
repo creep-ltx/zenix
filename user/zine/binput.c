@@ -64,7 +64,11 @@ _Static_assert(sizeof(struct ie) == 22, "InputEvent");
 u8 zi_live;                             /* someone listens (zb_irq tests it) */
 static volatile u8 kring[32], kin, kout;    /* raw key codes from the keyboard interrupt */
 static u16 qual;                        /* the qualifiers held (keys and buttons) */
-static u8 matrix[16];                   /* the keys held (KBD_READMATRIX) */
+/* keyboard.device's base as programs use it past the documented calls (Blitz Basic's RawStatus and Inkey$, 16.30): at 112 the
+ * offset last read and at 114 the one written next in the ring at 116 (32 of code.w, qualifier.w), at 310 the keys held */
+#define KRING(o) (*(u16 *)(zb_kbd_base + (o)))
+#define matrix ((u8 *)zb_kbd_base + 310)    /* the keys held (KBD_READMATRIX) */
+extern u32 zb_kbd_base;
 static u8 prevk[4];                     /* the last two key-downs and their qualifiers (dead keys, IAddress) */
 static struct zlist handlers;           /* IND_ADDHANDLER's Interrupts, highest priority first */
 #define NWIN 8
@@ -86,11 +90,22 @@ static void update(void)
  * The keyboard's own codes (0x78 reset warning, 0xF9-0xFE) are not keys. */
 void zi_key(u8 sdr)
 {
-    if (!zi_live)
-        return;
     u8 c = (u8)~sdr;
     c = (u8)(c >> 1 | c << 7);
     if (c == 0x78 || c >= 0xF9)
+        return;
+    u8 k = c & 0x7F, b = (u8)(1 << (k & 7));
+    if (c & IECODE_UP)
+        matrix[k >> 3] &= (u8)~b;
+    else
+        matrix[k >> 3] |= b;
+    u16 t = KRING(114) & 124;           /* the ring, whoever listens: a full one loses its oldest key */
+    KRING(116 + t) = c;
+    KRING(118 + t) = (u16)(matrix[12]); /* (0x60-0x67 held: the qualifier keys' bits in IEQUALIFIER's order) */
+    KRING(114) = t = (t + 4) & 124;
+    if (t == (KRING(112) & 124))
+        KRING(112) = (t + 4) & 124;
+    if (!zi_live)
         return;
     u8 n = (u8)((kin + 1) & 31);
     if (n != kout) {
@@ -299,10 +314,6 @@ static void key(u8 c)
         else
             qual |= qb[k - 0x60];
     }
-    if (c & IECODE_UP)
-        matrix[k >> 3] &= (u8)~(1u << (k & 7));
-    else
-        matrix[k >> 3] |= (u8)(1u << (k & 7));
     u16 q = qual & 0xFF;
     if (k == 0x0F || k == 0x1D || k == 0x1E || k == 0x1F || (k >= 0x2D && k <= 0x2F) ||
         (k >= 0x3C && k <= 0x3F) || k == 0x43 || k == 0x4A || (k >= 0x5A && k <= 0x5E))
@@ -683,6 +694,7 @@ void zi_init(void)
     handlers.tail = 0;
     handlers.tailpred = (struct znode *)&handlers.head;
     handlers.type = NT_INTERRUPT;
+    KRING(112) = 124;                   /* empty: the last read is the one before the next */
     update();
 }
 

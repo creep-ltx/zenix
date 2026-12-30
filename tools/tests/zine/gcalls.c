@@ -1807,6 +1807,14 @@ int gmain(void)
     ok("timer.device listed", td && *(u8 *)(td + 8) == 3 && !C(Sys, -276, _r[A0] = td, _r[A1] = (u32)"timer.device"), td, 0);
     td = C(Sys, -276, _r[A0] = dl, _r[A1] = (u32)"keyboard.device");
     ok("keyboard.device listed", td && *(u8 *)(td + 8) == 3 && *(u16 *)(td + 18) >= 116, td, 0);
+    /* a game maker's runtime reads the keys held at 310 of the base and the ring at 116 (next read 112 + 4, written 114) */
+    u32 kh = 1;
+    if (td && *(u16 *)(td + 18) >= 326) {
+        kh = ((*(u16 *)(td + 112) + 4) & 127) != *(u16 *)(td + 114);
+        for (int i = 0; i < 16; i++)
+            kh |= *(u8 *)(td + 310 + i);
+    }
+    ok("keyboard.device: no key in its base", !kh, td, kh);
     /* (23.28) its keys read; a packer's flicker, BPLCON1, dropped; a 68040's FPU in AttnFlags as a 68881 too */
     {
         u8 *mp = (u8 *)C(Sys, -666), *io = (u8 *)C(Sys, -654, _r[A0] = (u32)mp, _r[D0] = 48), km[17];

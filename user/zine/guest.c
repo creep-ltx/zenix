@@ -1179,10 +1179,11 @@ static void bases(void)
     gx_console = base_new("console.device", 10, 64, cd_lvo, cd_fn, 1);
     listed(gx_console, NT_DEVICE);
     /* keyboard.device (ginput.c). A game maker's runtime of 1993 walks the list for its name with no end check, then
-     * writes in its base at 61 and 112 to hold the keyboard (23.26) */
+     * writes in its base at 61 and 112 to hold the keyboard (23.26) and reads the keys there (ginput.c's KRING) */
     static const u16 kb_lvo[] = { 30, 36 };
     static void (*const kb_fn[])(void) = { gs_KbdBeginIO, gs_KbdAbortIO };
-    gx_kbddev = base_new("keyboard.device", 7, 128, kb_lvo, kb_fn, 2);
+    gx_kbddev = base_new("keyboard.device", 7, 328, kb_lvo, kb_fn, 2);
+    P16(gx_kbddev, 112) = 124;          /* its ring empty */
     listed(gx_kbddev, NT_DEVICE);
     gx_lib_add("keymap.library", base_new("keymap.library", 10, 64, km_lvo, km_fn, 4));
     /* expansion.library (23.6): the boards are the kernel's, a program finds none; its MountList is an empty list */

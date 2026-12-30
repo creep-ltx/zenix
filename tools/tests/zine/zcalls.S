@@ -427,6 +427,7 @@ main:
     sub.l   %a0,%a0
     move.l  %d5,%a1
     jsr     LVO_UnlockPubScreen(%a6)
+    STEP    62
     move.l  4.w,%a6             /* a Copper list of our own in GfxBase's LOFlist runs: it asks for the Copper interrupt */
     moveq   #12,%d0
     moveq   #2,%d1              /* MEMF_CHIP */
@@ -462,15 +463,24 @@ main:
     bne     fail
     btst    #4,%d3
     beq     fail
-    move.l  4.w,%a6             /* exec's DeviceList holds keyboard.device, its base with room for Blitz Basic's writes */
+    STEP    60
+    move.l  4.w,%a6             /* exec's DeviceList holds keyboard.device, its base with the key ring and matrix Blitz Basic uses (16.30) */
     lea     350(%a6),%a0
     lea     kbdname(%pc),%a1
     jsr     -276(%a6)           /* FindName */
     tst.l   %d0
     beq     fail
     move.l  %d0,%a0
-    cmp.w   #128,18(%a0)        /* lib_PosSize */
+    cmp.w   #328,18(%a0)        /* lib_PosSize */
     bne     fail
+    moveq   #4,%d0              /* the ring empty: the last read is one before the next */
+    add.w   112(%a0),%d0
+    and.w   #127,%d0
+    cmp.w   114(%a0),%d0
+    bne     fail
+    tst.b   310+8(%a0)          /* Esc (0x45) and its neighbours are not held */
+    bne     fail
+    STEP    61
     lea     itx1(%pc),%a0       /* an IntuiText of two characters: 16 wide in topaz 8 */
     lea     itxt(%pc),%a1
     move.l  %a1,12(%a0)
