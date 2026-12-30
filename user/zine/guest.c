@@ -1758,6 +1758,7 @@ int main(int argc, char **argv)
         gx_die(path, zwhy("name too long"));
     memcpy(dir, path, dl);
     dir[dl] = 0;
+    gx_own_settings(path);
     gx_progdir(dl ? dir : ".");
     gx_user_startup();
     /* the main Process with its CLI (12.4, review B 6), or started as from the Workbench (14.5): the icon's stack,
@@ -1770,6 +1771,10 @@ int main(int argc, char **argv)
         if (is > stack)
             stack = (is + 3) & ~3u;
     }
+    if (gx_own_stack >= 32768 && gx_own_stack <= 1u << 20)      /* (27: the user's word) */
+        stack = (gx_own_stack + 3) & ~3u;
+    if (getenv("ZINE_GDEBUG"))
+        gx_say("a stack of %u bytes", stack);
     /* (23.27) some programs compare the stack that is left when they begin with what their icon asks for: a little more */
     u8 *pr = gx_task_new(ZO_Process_SIZEOF + PROC_SEGS, G.name, 0, stack + (wb ? 512 : 0), 0, 0, NT_PROCESS);
     if (!pr)

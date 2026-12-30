@@ -62,7 +62,7 @@ u32 g_SetIoErr(u32 e)
 }
 
 /* ---- the assigns (12.4): NAME: -> up to NDIR Zenix folders ---- */
-#define NASSIGN 32
+#define NASSIGN 48                      /* 19 of ZINE's own, 12 common, 12 of the program (27.2), some for itself */
 #define PMAX 256
 #define NDIR 12                         /* (LIBS: starts with four, and programs add theirs) */
 static struct { char name[32]; char *dir[NDIR]; } as[NASSIGN];  /* dir: each its own block; 0: none */
@@ -140,6 +140,53 @@ static int assign_add(int i, const char *dir)       /* one folder more, the last
     return 0;
 }
 
+/* NAME: FOLDER [FOLDER...] set: 1, or 0 when it is no such line (an empty one or a comment is fine). own: a program's
+ * own (27.2): the folders of a name every program needs go in front of the standard ones, the others' are replaced */
+static int assign_line(char *l, int own)
+{
+    static const char *const std[] = { "LIBS", "FONTS", "C", "DEVS", "LOCALE", "S", "L" };
+    char *w[1 + NDIR];
+    int k = 0, front = 0;
+    for (char *q = l; *q && *q != '#' && k < 1 + NDIR;) {
+        while (*q == ' ' || *q == '\t')
+            q++;
+        if (!*q || *q == '#')
+            break;
+        int quo = *q == '"';
+        w[k++] = q += quo;
+        while (*q && (quo ? *q != '"' : *q != ' ' && *q != '\t'))
+            q++;
+        if (*q)
+            *q++ = 0;
+    }
+    u32 nl = k ? strlen(w[0]) : 0;
+    if (!k)
+        return 1;
+    if (k < 2 || nl < 2 || w[0][nl - 1] != ':')
+        return 0;
+    w[0][nl - 1] = 0;
+    if (own && (as_find(w[0]) == 0 || as_find(w[0]) == 1))      /* SYS:, PROGDIR: */
+        return 0;
+    for (u32 i = 0; own && i < sizeof std / sizeof std[0]; i++)
+        front |= strlen(std[i]) == nl - 1 && ieq(std[i], w[0], nl);
+    int i = as_find(w[0]);
+    if (front && i >= 0) {
+        for (int n = k - 1; n > 0; n--) {
+            adir_free(i, NDIR - 1);
+            memmove(&as[i].dir[1], &as[i].dir[0], (NDIR - 1) * sizeof as[i].dir[0]);
+            as[i].dir[0] = 0;
+            if (!adir_set(i, 0, w[n])) {        /* (no memory: as before) */
+                memmove(&as[i].dir[0], &as[i].dir[1], (NDIR - 1) * sizeof as[i].dir[0]);
+                as[i].dir[NDIR - 1] = 0;
+            }
+        }
+        return 1;
+    }
+    assign(w[0], w[1], k > 2 ? w[2] : 0);
+    for (int n = 3; n < k; n++)
+        assign_add(as_find(w[0]), w[n]);
+    return 1;
+}
 /* the prefix's assigns file: "NAME: FOLDER [FOLDER...]" lines, a folder with a blank or a # in "...", # comments */
 static void read_assigns(void)
 {
@@ -156,30 +203,58 @@ static void read_assigns(void)
         e = strchr(l, '\n');
         if (e)
             *e++ = 0;
-        char *w[1 + NDIR];
-        int k = 0;
-        for (char *q = l; *q && *q != '#' && k < 1 + NDIR;) {
-            while (*q == ' ' || *q == '\t')
-                q++;
-            if (!*q || *q == '#')
+        if (!assign_line(l, 0))
+            gx_say("%s/assigns: a line that is not NAME: FOLDER", prefix);
+    }
+    free(buf);
+}
+/* the program's own settings (27.2): its section "[PATH]" of PREFIX/programs, after the section of the program that
+ * started it (ZINE_PARENT: its assigns only) */
+u32 gx_own_stack;
+void gx_own_settings(const char *path)
+{
+    char p[PMAX], me[PMAX];
+    snprintf(p, sizeof p, "%s/programs", prefix);
+    char *buf = zslurp(p, 65536, 0);
+    if (!buf) {
+        if (zerrno != ENOENT)
+            gx_say("%s: %s", p, zwhy("cannot be read"));
+        return;
+    }
+    const char *up = getenv("ZINE_PARENT");
+    if (zrealpath(path, me, sizeof me) < 0)
+        snprintf(me, sizeof me, "%s", path);
+    if (up && !strcmp(up, me))
+        up = 0;
+    for (int own = !up, some = 0; own < 2; own++) {
+        int in = 0;
+        for (char *l = buf; *l;) {
+            char *e = strchr(l, '\n'), *x = e ? e : l + strlen(l);
+            *x = 0;
+            if (*l == '[') {
+                char *c = strrchr(l, ']');
+                const char *w = own ? me : up;
+                in = c && (u32)(c - l - 1) == strlen(w) && !memcmp(l + 1, w, (u32)(c - l - 1));
+            } else if (in) {
+                char *q = l;
+                while (*q == ' ' || *q == '\t')
+                    q++;
+                char c = *q && strlen(q) < PMAX * NDIR ? *q : 0, *t = c == 'a' ? strdup(q) : 0;      /* (read twice) */
+                if (t && !strncmp(t, "assign ", 7) && assign_line(t + 7, 1))
+                    some |= own;
+                else if (own && !strncmp(q, "stack ", 6))
+                    gx_own_stack = (u32)atoi(q + 6);
+                else if (own && *q && *q != '#')
+                    gx_say("%s: not understood: %s", p, q);
+                free(t);
+            }
+            if (!e)
                 break;
-            int quo = *q == '"';
-            w[k++] = q += quo;
-            while (*q && (quo ? *q != '"' : *q != ' ' && *q != '\t'))
-                q++;
-            if (*q)
-                *q++ = 0;
+            *e = '\n';
+            l = e + 1;
         }
-        u32 nl = k ? strlen(w[0]) : 0;
-        if (k < 2 || nl < 2 || w[0][nl - 1] != ':') {
-            if (k)
-                gx_say("%s/assigns: a line that is not NAME: FOLDER", prefix);
-            continue;
-        }
-        w[0][nl - 1] = 0;
-        assign(w[0], w[1], k > 2 ? w[2] : 0);
-        for (int i = 3; i < k; i++)
-            assign_add(as_find(w[0]), w[i]);
+        if (own && some && !up)
+            setenv("ZINE_PARENT", me, 1);
     }
     free(buf);
 }
@@ -225,6 +300,7 @@ void gx_dos_init(void)
     zp_make(prefix);
     snprintf(p, sizeof p, "%s/SYS", prefix);
     assign("SYS", p, 0);
+    assign("PROGDIR", p, 0);            /* (its place, before the files fill the table: gx_progdir) */
     static const char *const sysa[][2] = { { "C", "C" }, { "S", "S" }, { "L", "L" },
                                            { "DEVS", "Devs" }, { "ENVARC", "Envarc" }, { "LOCALE", "Locale" } };
     for (u32 i = 0; i < sizeof sysa / sizeof sysa[0]; i++) {

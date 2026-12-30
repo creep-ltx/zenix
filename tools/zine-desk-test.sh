@@ -14,6 +14,7 @@
 #    dumps, only the guest's few colours in it)
 #  - hardware sprites on a program's own screen in a window (d57 23.23): gsmore's yellow one shown, moved, gone;
 #    a VSprite (23.24)
+#  - Settings (d57 27): a stack and an assign for the guest, in the prefix's file programs
 #  - zine with /dev/null as standard input (not the console) refused with the plain message
 # The screenshots are kept as OUT/amiga-*.png (and copied to ZD_SHOTS when it is set).
 # usage: tools/zine-desk-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests)
@@ -71,6 +72,30 @@ run /bin/zenith-amiga -v
 sleep 4000
 moveto 790 590
 dump /root/zx/amiga-list.raw
+key 0x4D
+key 0x21 0x63
+waitwin 30 Guest
+moveto 262 178
+left 1
+left 0
+type 100\n
+type 65536
+moveto 323 278
+left 1
+left 0
+type Mine
+moveto 494 278
+left 1
+left 0
+waitwin 30 The
+type /etc\n
+key 0x44
+waitwin 30 !The
+waitfile 30 /.zine/default/programs 51
+dump /root/zx/settings.raw
+key 0x45
+waitwin 30 !Guest
+key 0x4C
 key 0x44
 sleep 2000
 dump /root/zx/amiga-ask.raw
@@ -172,10 +197,11 @@ ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD=
 ZOOMOUT=0 SHOT_LIMIT=1600 timeout -k 20 1700 python3 tools/shot.py "$OUT/zd.fs-uae" "$OUT/zd-script.txt" "$OUT/zd" \
     >"$OUT/shot.log" 2>&1
 L=$OUT/zd-serial.txt; tr -d '\r' < "$OUT/zd.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
-for f in amiga-list amiga-ask amiga-back title1 title2 spr1 spr2 spr3 need1 need2 need3 need4; do
+for f in settings amiga-list amiga-ask amiga-back title1 title2 spr1 spr2 spr3 need1 need2 need3 need4; do
     debugfs -R "dump /root/zx/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/$f.raw" ] && python3 tools/ztmodel.py png "$OUT/$f.raw" 800 600 4 "$OUT/$f.png" >/dev/null 2>&1
 done
+debugfs -R "dump /.zine/default/programs $OUT/programs" "$B/zenix.hdf" >/dev/null 2>&1
 debugfs -R "dump /root/zx/title.txt $OUT/title.txt" "$B/zenix.hdf" >/dev/null 2>&1
 debugfs -R "dump /root/zx/need.txt $OUT/need.txt" "$B/zenix.hdf" >/dev/null 2>&1
 debugfs -R "dump /root/zx/need-as.txt $OUT/need-as.txt" "$B/zenix.hdf" >/dev/null 2>&1
@@ -280,5 +306,9 @@ status 0
 NoAssign: /etc" ]; then
     ok "a missing assign asked for in a window, its folder kept, the program started again"
 else no "the missing assign's window: $(head -8 "$OUT/need-as.txt")"; fi
-if [ -n "$ZD_SHOTS" ]; then mkdir -p "$ZD_SHOTS" && cp "$OUT"/amiga-*.png "$OUT"/need*.png "$ZD_SHOTS/" 2>/dev/null; fi
+[ "$(cat "$OUT/programs" 2>/dev/null)" = "[/tests/zine/ghello]
+stack 65536
+assign Mine: /etc" ] && ok "Settings: a stack too small refused, one taken when its field is left, an assign added" ||
+    no "Settings: $(head -4 "$OUT/programs" 2>/dev/null)"
+if [ -n "$ZD_SHOTS" ]; then mkdir -p "$ZD_SHOTS" && cp "$OUT"/amiga-*.png "$OUT"/settings.png "$OUT"/need*.png "$ZD_SHOTS/" 2>/dev/null; fi
 exit $((1 - pass))

@@ -135,6 +135,7 @@ case " $PARTS " in *" g "*)
 esac
 case " $PARTS " in *" i "*)
     tools/installerlg-build.sh "$B/zinetests/aminet/installerlg" && mkdir -p "$B/zinetests/aminet/arc" &&
+        cp tools/tests/zine/set.sh "$B/zinetests/aminet/set.sh" &&
         python3 -I tools/zine-arcs.py "$B/zinetests/aminet/arc" || { echo "SKIP i: InstallerLG could not be built"; PARTS=${PARTS/ i/}; } ;;
 esac
 case " $PARTS " in *" x "*) mkdir -p "$B/zinetests" && cp tools/tests/archives/amiga-1.lha "$B/zinetests/gexe.lha" ;; esac
@@ -491,6 +492,10 @@ send grep -c . $P/Installed/MyTool; echo mine > $P/Work/Drawer/MyTool/Docs/mine.
 wait -52 60
 send find $P/Work; ls $P/SYS/S $P/SYS/Libs $P/Installed; cat $P/SYS/S/Kept.prefs; grep -c MyTool ~/.config/zdesk/amiga; echo u2-$((40+13))\r
 wait u2-53 60
+send sh /tests/aminet/set.sh > /tmp/set.out 2>&1; echo s1-$((40+14))\r
+wait s1-54 300
+send cat /tmp/set.out; echo s2-$((40+15))\r
+wait s2-55 60
 EOS
 }
 
@@ -1881,6 +1886,12 @@ ck('uninstall keeps a file made since, and says so', 'Drawer/MyTool/Docs: kept (
 p = part('u1-rc=0-52', 'u2-53')
 ck('uninstall: its files, library, startup entry, menu line and list gone, the rest there', 'mine.txt' in p and 'Mine.old/f' in p and 'Kept.prefs' in p and
    'new\n' in p and 'two.txt' not in p and 'mytool.library' not in p and 'user-startup' not in p and re.search(r'^0$', p, re.M))
+got = re.search(r'\n== refused\n.*?\n== end\n', t, re.S)
+got = [l for l in (got.group(0) if got else '').split('\n') if l]
+want = open('tools/tests/zine/set.expected').read().split('\n')[:-1]
+d = next((i for i in range(max(len(got), len(want))) if got[i:i + 1] != want[i:i + 1]), None)
+ck('zine set: each setting, its refusals, what a program sees, an upgrade, a damaged file%s' %
+   ('' if d is None else ' (line %d: %r, wanted %r)' % (d + 1, got[d:d + 1], want[d:d + 1])), d is None)
 sys.exit(bad)
 PY
         [ $? = 0 ] || pass=0

@@ -4,13 +4,15 @@
  * (~/.config/zdesk/amiga, else /etc/zdesk/amiga; "LABEL = COMMAND" lines), filtered by the field. Start runs the
  * chosen entry as its line says: a guest (zine -g, zine -w) in a window at once; a program that takes the whole
  * machine (zine PROGRAM, zine -t, an AmigaOS program by its name) after a question that says plainly what happens.
- * Whole machine runs any entry so (a demo zine install listed as a guest), Other... any AmigaOS program file.
+ * Whole machine runs any entry so (a demo zine install listed as a guest), Other... any AmigaOS program file, in a
+ * window or on the whole machine. Settings... is amiset.c's window.
  * zine gets this program's standard input, the desktop's console 1 (kernel/zine.c's rule: the place it is started
  * from), and its output on a pipe, shown when it ends. */
 #include "libz.h"
 #include "zt.h"
 #include "../keys.h"
 #include "amicat.h"
+#include "amiset.h"
 
 typedef unsigned char u8;
 
@@ -335,11 +337,11 @@ static void ask(const char *label, char **argv, char *buf)    /* argv, buf: mall
 }
 
 /* ---- actions ---- */
-enum { A_NONE, A_START, A_WHOLE, A_OTHER, A_QUIT, A_HELP, A_N };
-static const char *const actname[A_N] = { "none", "start", "whole", "other", "quit", "help" };
+enum { A_NONE, A_START, A_WHOLE, A_OTHER, A_QUIT, A_HELP, A_SETTINGS, A_N };
+static const char *const actname[A_N] = { "none", "start", "whole", "other", "quit", "help", "settings" };
 static const char defaults[] =
     "# zenith-amiga's keys (docs/man/zenith-amiga.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n[main]\n"
-    "<Return> start\n<C-t> whole\n<C-o> other\n<Esc> quit\n<C-q> quit\n<F1> help\n<Help> help\n";
+    "<Return> start\n<C-t> whole\n<C-o> other\n<C-s> settings\n<Esc> quit\n<C-q> quit\n<F1> help\n<Help> help\n";
 static struct kbind binds[24];
 static struct keyset K = { actname, A_N, binds, 0, 24, "" };
 
@@ -363,6 +365,25 @@ static void start(struct ent *e, int whole)
     spawn(e->label, sv, 0);
 }
 static void other_chosen(const char *path);
+static struct zt_win *ow;               /* the question how another program is run */
+static void o_end(int how);
+static void reload(void)                /* the menu file again, the same line chosen */
+{
+    struct ent *e = chosen();
+    char *was = e ? strdup(e->label) : 0;
+    for (int i = 0; i < nent; i++)
+        free(ents[i].label), free(ents[i].cmd), free(ents[i].path);
+    nent = 0;
+    load();
+    refilter();
+    for (int i = 0; was && i < nmatch; i++)
+        if (!strcmp(ents[match[i]].label, was)) {
+            zt_set(list, i);
+            break;
+        }
+    free(was);
+    show_detail(0);
+}
 static void act(int a)
 {
     struct ent *e = chosen();
@@ -378,19 +399,51 @@ static void act(int a)
         zt_choose("Choose an AmigaOS program", h && *h ? h : "/", 0, 0, other_chosen);
         return;
     }
+    case A_SETTINGS:
+        if (!runnable("/bin/zine"))
+            say(ZTI_ERROR, "ZINE is not installed (the package zine)");
+        else if (e && e->kind != AK_CMD && e->path[0] == '/')
+            amiset_open(e->label, e->path, reload);
+        else
+            amiset_open(0, 0, reload);
+        return;
     case A_QUIT:
         if (cw) { q_end(0); return; }
+        if (ow) { o_end(0); return; }
+        amiset_close();
         closing = 1;
         if (mw) zt_close(mw);
         mw = 0;
         return;
     case A_HELP:
-        say(ZTI_INFO, "Return starts it, Ctrl+T on the whole machine, Ctrl+O another program, Esc closes "
-                      "(keys: ~/.config/zenith-amiga/keys)");
+        say(ZTI_INFO, "Return starts it, Ctrl+T on the whole machine, Ctrl+S its settings, Ctrl+O another "
+                      "program, Esc closes (keys: ~/.config/zenith-amiga/keys)");
         return;
     }
 }
-static char other_path[ZPATH_MAX];
+static char other_path[ZPATH_MAX], o_head[96];
+static void o_end(int how)              /* 0 not at all, 1 in a window, 2 the whole machine */
+{
+    if (ow) zt_close(ow);
+    ow = 0;
+    const char *b = strrchr(other_path, '/');
+    b = b ? b + 1 : other_path;
+    char *av[] = { "/bin/zine", "-w", other_path, 0 };
+    if (how == 1)
+        spawn(b, av, 0);
+    if (how != 2)
+        return;
+    char **c = malloc(sizeof av);
+    if (!c) return;
+    memcpy(c, av, sizeof av);
+    c[1] = "-t";
+    ask(b, c, 0);
+}
+static void o_window(struct zt_w *w) { (void)w; o_end(1); }
+static void o_whole(struct zt_w *w) { (void)w; o_end(2); }
+static void o_cancel(struct zt_w *w) { (void)w; o_end(0); }
+static void o_closed(struct zt_win *z) { (void)z; o_end(0); }
+static void o_key(struct zt_win *z, int k) { (void)z; if (k == 27) o_end(0); }
 static void other_chosen(const char *path)
 {
     if (!path) return;
@@ -403,14 +456,33 @@ static void other_chosen(const char *path)
         return;
     }
     snprintf(other_path, sizeof other_path, "%s", path);
-    char **c = malloc(4 * sizeof *c);
-    if (!c) return;
-    c[0] = "/bin/zine", c[1] = "-t", c[2] = other_path, c[3] = 0;
-    ask(b, c, 0);
+    if (ow) zt_close(ow);
+    snprintf(o_head, sizeof o_head, "How should %.60s run?", b);
+    struct zt_w *box = zt_vbox(), *r;
+    zt_add(box, zt_head(o_head));
+    zt_add(box, zt_label("In a window: beside your other programs. A tool or most games with a Workbench icon."));
+    zt_add(box, zt_label("The whole machine: Zenix pauses. A demo or a game that takes the Amiga over."));
+    ow = 0;
+    if ((r = zt_add(box, zt_hbox()))) {
+        r->flags |= ZWF_FILL;
+        zt_add(r, zt_space());
+        zt_add(r, zt_button("Cancel", o_cancel));
+        zt_add(r, zt_button("Whole machine", o_whole));
+        struct zt_w *g = zt_add(r, zt_button("In a window", o_window));
+        if (g) g->flags |= ZWF_DEFAULT;
+        ow = zt_window("Amiga Programs", box, 0, 0);
+    }
+    if (!ow) {
+        say(ZTI_ERROR, "The question's window could not be opened");
+        return;
+    }
+    ow->close = o_closed;
+    ow->key = o_key;
 }
 static void b_start_fn(struct zt_w *w) { (void)w; act(A_START); }
 static void b_whole_fn(struct zt_w *w) { (void)w; act(A_WHOLE); }
 static void b_other_fn(struct zt_w *w) { (void)w; act(A_OTHER); }
+static void b_set_fn(struct zt_w *w) { (void)w; act(A_SETTINGS); }
 static void field_go(struct zt_w *w) { (void)w; act(A_START); }
 static void key(struct zt_win *z, int k)
 {
@@ -461,6 +533,7 @@ int main(int argc, char **argv)
     detail->flags |= ZWF_FILL | ZWF_DIM | ZWF_SMALL;
     row->flags |= ZWF_FILL;
     zt_add(row, zt_button("Other...", b_other_fn));
+    zt_add(row, zt_button("Settings...", b_set_fn));
     zt_add(row, zt_space());
     b_whole = zt_add(row, zt_button("Whole machine", b_whole_fn));
     b_start = zt_add(row, zt_button("Start", b_start_fn));
@@ -481,6 +554,7 @@ int main(int argc, char **argv)
         if (mw && strcmp(typed, seen))
             refilter();
         runs_tick();
+        amiset_tick();
     }
     zt_end();
     return 0;

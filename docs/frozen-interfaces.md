@@ -757,6 +757,10 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `Installed/NAME` in the prefix (`KIND PATH` lines, KIND `f` a file, `d` a folder, `l` a library in `SYS:Libs`, `k` a file that was there already and was kept, `m` a
   line of the Amiga menu file; `#` comments); zdesk's `~/.config/zdesk/amiga` in the `menu` file's format (`LABEL =
   COMMAND`), shown as the Zenix menu's "Amiga" sub-menu.
+- **Settings of Amiga programs (2026-12-30; docs/d57-zine-guest.md 27):** `zine set [-l] PROGRAM [assign NAME: FOLDER...|none | stack BYTES|none | screen
+  window|full|none | start window|shell|machine]` and what it prints (`assign ...`, `stack N`, `screen WAY`, `start WAY` lines); `zine assign NAME: FOLDER...`
+  with several folders; the prefix's file `programs`: `[PATH]` sections with `assign NAME: FOLDER...` and `stack N` lines, `#` comments, an unknown line
+  passed over with a word. A line of the Amiga menu file belongs to its program's path. The variable `ZINE_PARENT` is between ZINE's own parts, not frozen.
 - **Installer scripts and assigns (2026-12-30; docs/d57-zine-guest.md 26):** `zine install [-c] [-t] [-s SCRIPT] ARCHIVE [NAME]`, `zine assign
   [NAME: FOLDER | NAME: none]`; the package `installerlg` with `/lib/zine/installer/Installer` (the second folder of `C:`); a line `s LABEL` in
   `Installed/NAME`: an entry `;BEGIN LABEL` .. `;END` of the prefix's `SYS/S/User-Startup`; a folder in the prefix's `assigns` file may stand in

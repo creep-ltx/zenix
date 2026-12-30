@@ -9,7 +9,8 @@ SYNOPSIS
     zine -w PROGRAM [FILE...]
     zine install [-c] [-t] [-s SCRIPT] ARCHIVE [NAME]
     zine uninstall NAME
-    zine assign [NAME: FOLDER | NAME: none]
+    zine assign [NAME: FOLDER... | NAME: none]
+    zine set [-l] PROGRAM [SETTING VALUE...]
     zine list
     zine add FILE...
     zine workbench [FOLDER | none]
@@ -231,7 +232,8 @@ DESCRIPTION
     (~/.zine/tmp if that one is not the user's own), Zenix: /.
     The prefix's file assigns adds NAME: FOLDER [FOLDER...] lines, a
     folder with blanks in "quotes"; zine assign lists them, zine assign
-    NAME: FOLDER writes one and zine assign NAME: none takes it out. The
+    NAME: FOLDER... writes one (at most 12 names, 12 folders each; SYS: and
+    PROGDIR: are ZINE's own) and zine assign NAME: none takes it out. The
     Assign lines of S:User-Startup count too, for names not there yet
     (ADD adds a folder); nothing else in that file is run.
     Ctrl-C reaches the program as SIGBREAKF_CTRL_C. Ending zine with
@@ -240,6 +242,30 @@ DESCRIPTION
     zine -w starts PROGRAM as the Workbench starts a tool: no CLI, a
     Workbench message naming it and each FILE, its icon's stack size
     and tool types (the desktop will start Amiga icons this way).
+
+    zine set changes how one program runs (Settings... in
+    zenith-amiga(1) does it in a window), from its next start on; zine set
+    PROGRAM alone prints what is set. PROGRAM is the program's file, or the
+    label of its line in the Amiga menu (-l: a label, even if a file has
+    that name):
+        assign NAME: FOLDER...  an assign for this program and those it
+                                starts. It replaces the common one of its
+                                name; for LIBS: FONTS: C: DEVS: LOCALE:
+                                S: and L: its folders come first and the
+                                standard ones after them. At most 12
+        assign NAME: none       takes it out
+        stack BYTES             32768 to 1048576; none: what its icon
+                                says, at least 32768
+        screen window|full      its own screens in a window or on the
+                                whole display; none: as the others. Kept
+                                by the file's name
+        start window|shell|machine
+                                its line in the Amiga menu made zine -w,
+                                -g or -t; a line that is more than that
+                                is left alone, with a word
+    Assigns and stack are for windows only: the whole machine (-t) does
+    not read them. They are kept over a new version of the program and go
+    when it is uninstalled.
 
     zine install puts an AmigaOS program from an LhA or LZX archive into
     the prefix (DESIGN D57 15.3), as the user. Without an installer
@@ -262,8 +288,8 @@ DESCRIPTION
     did not put there is refused. zine list shows the installed programs
     and their menu lines. NAME: letters, digits, . _ - + and spaces (not
     first a dot or a space), at most 30, and not "added". (An AmigaOS
-    program named install, uninstall, list, add, assign or workbench in
-    the current folder runs as zine ./list.)
+    program named install, uninstall, list, add, assign, set or workbench
+    in the current folder runs as zine ./list.)
 
     An archive with a script for AmigaOS's Installer is installed by that
     script, when the package installerlg is there (zpkg -S installerlg: the
@@ -554,7 +580,7 @@ OPTIONS
                   run PROGRAM as a guest started as from the Workbench
     -t, --take-over
                   the whole machine, as without an option
-    install, uninstall, list, assign
+    install, uninstall, list, assign, set
                   the prefix's programs and assigns (above)
     --blob FILE   (root only) use FILE instead of zine.blob (the tests'
                   /tests/zine/null.blob pauses and resumes only)
@@ -597,6 +623,7 @@ EXAMPLES
     chmod +x mydemo; ./mydemo      (the same, by name)
     zine install Lister.lha        (into ~/.zine/default/Work/Lister)
     zine uninstall Lister
+    zine set Lister assign Data: /home/me/data
     wget https://aminet.net/mus/play/hippoplayerupdate.lha
     wget https://aminet.net/util/libs/ReqToolsUsr.lha
     zine install hippoplayerupdate.lha HippoPlayer
@@ -608,8 +635,9 @@ EXIT STATUS
     none); 1 when it could not run, crashed or was stopped; 2 for bad
     arguments. A guest (-g): 3 when it called what guest mode does not have
     yet, 139 when it ended by a fault.
-    install, uninstall, list, add, assign: 0, 1 when something failed (said),
-    2 for bad arguments; an install by a script: the script's own status.
+    install, uninstall, list, add, assign, set: 0, 1 when something failed
+    (said), 2 for bad arguments; an install by a script: the script's own
+    status.
 
 FILES
     ~/.zine/default            the prefix ($ZINE_PREFIX names another)
@@ -617,6 +645,7 @@ FILES
                                what zine install put where (added: what
                                zine add did)
     ~/.zine/default/assigns    NAME: FOLDER lines (zine assign)
+    ~/.zine/default/programs   each program's own settings (zine set)
     /lib/zine/installer/Installer
                                what runs installer scripts (the package
                                installerlg)

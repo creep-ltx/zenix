@@ -1,0 +1,69 @@
+== refused
+zine: set: SYS:: ZINE's own: it cannot be set
+1
+zine: assign: PROGDIR:: ZINE's own: it cannot be set
+1
+zine: set: Two: not an assign's name (NAME: with its colon, at most 30 letters)
+1
+zine: set: 100: a stack is 32768 to 1048576 bytes, or none (the standard one)
+1
+zine: set: /tmp/zset/nothing: no AmigaOS program, and no line of the Amiga menu
+1
+zine: set: /etc/passwd: not an AmigaOS program
+1
+zine: set: /tmp/zset/one/tool: not in the Amiga menu: nothing to change
+1
+2
+== its own assign
+assign NoAssign: /etc
+stack 65536
+0
+zine: other: closed without a window; not found: the volume or assign NoAssign: (zine assign NoAssign: FOLDER makes it)
+0
+zine: tool: a stack of 65536 bytes
+zine: other: a stack of 32768 bytes
+== of the program that started it
+0
+== LIBS: in front
+zine: other: closed without a window; not found: nosuch.library (if you have it: zine add FILE)
+0
+== common, replaced for one
+0
+NoAssign: /tmp/zset
+Three: /tmp/zset /tmp/zset/one /tmp/zset/ml
+== screens
+assign NoAssign: /etc
+stack 65536
+screen full
+default window
+tool box full
+tool full
+default window
+tool box full
+== start
+0
+Sys = echo hi
+Two = zine -g '/tmp/zset/one/tool' /etc/passwd
+assign NoAssign: /etc
+stack 65536
+start machine
+Sys = echo hi
+Two = zine -t '/tmp/zset/one/tool' /etc/passwd
+zine: set: /tmp/zset/one/tool: more than one line of the Amiga menu starts it: name one (-l LABEL)
+1
+Again = zine -w /tmp/zset/one/tool
+zine: set: Sys: its line in the Amiga menu starts no program of its own
+1
+== an upgrade keeps, uninstall takes out
+Loose = zine -g '/.zine/default/Work/loose/Loose'
+assign Mine: /etc
+start shell
+1
+/.config/zdesk/amiga:0
+/.zine/default/programs:0
+0
+== a damaged file
+zine: other: /.zine/default/programs: not understood: bogus 1
+zine: other: /.zine/default/programs: not understood: assign x
+0
+== end

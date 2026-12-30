@@ -8,3 +8,7 @@ int cfg_write(const char *path, const char *text);     /* -> 0, or -errno (the o
  * line (comments, other settings) kept as it is, a setting it lacks added at the end -> 0, or -errno. A missing file
  * is made. At most 4 KB is kept: a longer file is refused (-EFBIG) rather than cut. */
 int cfg_set(const char *path, const char *const *key, const char *const *line, int n);
+/* a file of "NAME VALUE" lines whose NAME may hold blanks (the last word is the value: zine's screens file). value 0:
+ * NAME's value into out -> 1, or 0 when it has none; value "": its line taken out; else its line set (the folders made)
+ * -> 0, or -errno, the limits as cfg_set's */
+int cfg_last(const char *path, const char *name, const char *value, char *out, unsigned cap);

@@ -60,7 +60,7 @@ int amicat_kind(const char *cmd, char *buf, char **av, int whole, int (*hunk)(co
         if (n >= 3 && (opt(w[1], "-g", "--guest") || opt(w[1], "-w", "--workbench")))
             kind = AK_GUEST;
         else if (n >= 2 && strcmp(w[1], "install") && strcmp(w[1], "uninstall") && strcmp(w[1], "list") &&
-                 strcmp(w[1], "add") && strcmp(w[1], "workbench") &&
+                 strcmp(w[1], "add") && strcmp(w[1], "workbench") && strcmp(w[1], "assign") && strcmp(w[1], "set") &&
                  !opt(w[1], "-K", "--help") && strcmp(w[1], "--version"))
             kind = AK_TAKE;
     } else if (hunk(w[0])) {            /* an AmigaOS program by its name: the kernel would run zine PATH ARGS */

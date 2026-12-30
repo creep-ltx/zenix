@@ -543,6 +543,8 @@ int gx_wpath(const char *amiga, char *out, u32 max);   /* the same for writing: 
 int gx_inst_out(const char *path, int whole);  /* ginst.c (26.2), while an installer script runs: < 0: not to be written */
 int gx_inst_ro(const char *path);       /* ... the same, nothing said: opened for reading only */
 int gx_inst_was(const char *path);      /* ... 1, 0: there or not, before the call; -1: no installer */
+extern u32 gx_own_stack;
+void gx_own_settings(const char *path);     /* the program's section of PREFIX/programs (27.2) */
 void gx_inst_note(char kind, const char *path, const char *to);        /* ... what the call did, for its list */
 void gx_inst_rc(int rc);
 void gx_user_startup(void);             /* gdos.c (26.2): S:User-Startup's assigns */

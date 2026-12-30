@@ -7,6 +7,8 @@
 #include "../usys.h"
 #include "../libz.h"
 #include "zprefix.h"
+#include "../cfgfile.h"
+#include "../../display/ztools/amicat.h"
 typedef unsigned char u8;
 
 #define MAXENT 4096                     /* entries an install */
@@ -310,6 +312,8 @@ static char *menu_text(void)
         return 0;
     u32 n;
     char *t = zslurp(menup, MENUMAX, &n);
+    if (!t && zerrno == ENOENT)         /* (the desktops read this one or the system's: the first of the user's own has both) */
+        t = zslurp("/etc/zdesk/amiga", MENUMAX, &n);
     if (!t && zerrno != ENOENT) {       /* (only a missing file is an empty one: never write over what was not read) */
         say(menup, zerrno == EFBIG ? "more than 16 KB: zdesk would not read it (nothing changed)" : zwhy("cannot be read"));
         return 0;
@@ -347,17 +351,48 @@ static int menu_write(const char *t)
     }
     return 0;
 }
-/* the text without its lines equal to line (each "\n"-ended) */
-static void menu_drop(char *t, const char *line)
+/* the program a menu line starts, "LABEL = zine -w 'PATH'" (or -g, -t, a program by itself): 1, its path in out */
+static int hunk_file(const char *p);
+static int line_path(const char *l, char *out)
 {
-    u32 l = strlen(line);
+    const char *e = strchr(l, '\n'), *q = strstr(l, " = "), *p = "";
+    u32 n = e ? (u32)(e - l) : strlen(l);
+    int r = 0;
+    char *c = q && q < l + n ? malloc(2 * n + 2) : 0, **av = malloc((AK_MAXW + 4) * sizeof *av);
+    if (c && av && *l != '#') {
+        u32 m = n - (u32)(q + 3 - l);
+        memcpy(c, q + 3, m);
+        c[m] = 0;
+        r = amicat_kind(c, c + m + 1, av, 0, hunk_file, &p) != AK_CMD && *p && strlen(p) < ZP_MAX;
+        if (r)
+            strcpy(out, p);
+    }
+    free(c), free(av);
+    return r;
+}
+/* the text without the lines that start the program at path (a "/" at its end: a program below it). They are kept for
+ * menu_add: a line belongs to its program and stays as the user set it when an install or the Workbench comes again (27.3) */
+static char *kept;
+static void menu_drop(char *t, const char *path)
+{
+    char p1[ZP_MAX];
+    u32 pl = strlen(path);
     for (char *p = t; *p;) {
         char *e = strchr(p, '\n');
-        u32 n = e ? (u32)(e - p) : strlen(p);
-        if (n == l && !memcmp(p, line, l))
-            memmove(p, p + n + (e != 0), strlen(p + n + (e != 0)) + 1);
-        else
-            p += n + (e != 0);
+        u32 n = e ? (u32)(e - p) + 1 : strlen(p);
+        if (line_path(p, p1) && (pl && path[pl - 1] == '/' ? !strncmp(p1, path, pl) : !strcmp(p1, path))) {
+            u32 k = kept ? strlen(kept) : 0;
+            char *q = realloc(kept, k + n + 2);
+            if (q) {
+                memcpy(q + k, p, n);
+                q[k + n] = 0;
+                if (!e)
+                    strcat(q, "\n");
+                kept = q;
+            }
+            memmove(p, p + n, strlen(p + n) + 1);
+        } else
+            p += n;
     }
 }
 /* the menu line of a program at path: "LABEL = zine -w 'PATH'" (15.14 review 1: the path quoted for sh -c; the label
@@ -423,21 +458,30 @@ static int menu_add(const char *label, const char *p, int wb)      /* one progra
     char *mt = menu_text(), *line = malloc(ZP_MAX * 5);
     int r = 0;
     if (mt && line) {
+        char *old, q[ZP_MAX];           /* (there already, or before this install: as it is) */
+        int there = 0;
         menu_line(line, ZP_MAX * 5, label, p, wb);
-        menu_drop(mt, line);
-        u32 l = strlen(mt);
-        char *nt = malloc(l + strlen(line) + 3);
+        for (old = mt; *old && !(there = line_path(old, q) && !strcmp(q, p)); )
+            old = strchr(old, '\n') ? strchr(old, '\n') + 1 : old + strlen(old);
+        for (old = there ? 0 : kept; old && *old && !(line_path(old, q) && !strcmp(q, p)); )
+            old = strchr(old, '\n') + 1;
+        u32 l = strlen(mt), ol = old && *old ? (u32)(strchr(old, '\n') - old) : 0;
+        char *nt = malloc(l + strlen(line) + ol + 3);
         if (nt) {
             memcpy(nt, mt, l + 1);
             if (l && nt[l - 1] != '\n')
                 strcat(nt, "\n");
-            strcat(nt, line);
-            strcat(nt, "\n");
+            if (ol)
+                snprintf(nt + strlen(nt), ol + 1, "%s", old);
+            else if (!there)
+                strcat(nt, line);
+            if (!there)
+                strcat(nt, "\n");
             char *had = zslurp(listp, LISTMAX, 0);      /* (a second install over the first lists it once) */
             if (!had || !strstr(had, line))
                 note('m', line);
             free(had);
-            r = menu_write(nt) == 0;
+            r = there || menu_write(nt) == 0;
             free(nt);
         }
     }
@@ -1134,6 +1178,7 @@ static void us_drop(const char *label)
     }
     free(t), free(p), free(w);
 }
+static void sect_edit(const char *path, const char *key, const char *name, const char *line);
 static int uninstall(const char *name, int quiet)
 {
     if (!good_name(name))
@@ -1160,7 +1205,9 @@ static int uninstall(const char *name, int quiet)
         if (e) *e = 0;
         if (l[0] == 'm' && l[1] == ' ' && mt && strstr(l + 2, " = zine -")) {
             u32 before = strlen(mt);
-            menu_drop(mt, l + 2);
+            char q[ZP_MAX];
+            if (line_path(l + 2, q))
+                menu_drop(mt, q);
             mchanged |= strlen(mt) != before;
         } else if ((l[0] == 'f' || l[0] == 'l') && l[1] == ' ') {
             if (!allowed(l + 2, name))
@@ -1198,6 +1245,8 @@ static int uninstall(const char *name, int quiet)
     }
     free(t);
     sys_unlink(lp);
+    if (!quiet)                         /* (an upgrade keeps them) */
+        sect_edit(0, 0, 0, 0);
     if (!quiet)
         dprintf(1, "%s: uninstalled (%d files removed)\n", name, removed);
     return 0;
@@ -1330,15 +1379,9 @@ static int wb_menu(const char *l, int on)
     int n = 0;
     if (!mt)
         return -1;
-    snprintf(key, sizeof key, " = zine -w '%s/", l);
+    snprintf(key, sizeof key, "%s/", l);
     u32 was = strlen(mt);
-    for (char *p = mt; *p;) {           /* an earlier Workbench's lines out */
-        char *e = strchr(p, '\n'), *k = strstr(p, key), *nx = e ? e + 1 : p + strlen(p);
-        if (k && k < nx)
-            memmove(p, nx, strlen(nx) + 1);
-        else
-            p = nx;
-    }
+    menu_drop(mt, key);                 /* an earlier Workbench's lines out */
     if (strlen(mt) != was && menu_write(mt) < 0)
         n = -1;
     free(mt);
@@ -1411,9 +1454,52 @@ static int plain(const char *s, u32 n)    /* no blank, #, " or : (and in a name 
             return 0;
     return 1;
 }
-static int assign(const char *name, const char *dir)
+#define NOWN 12                          /* names in the assigns file, and for one program (the guest's table: 48) */
+#define NFOLD 12                        /* folders of a name (the guest's NDIR) */
+static const char *text_word(const char *l, const char *w)      /* the line's first word is w (any case): what follows it */
 {
-    char *f = pj(prefix, "assigns"), *t = zslurp(f, 65536, 0), b[ZP_MAX];
+    while (*l == ' ' || *l == '\t')
+        l++;
+    while (*w && lower((u8)*l) == lower((u8)*w))
+        l++, w++;
+    return !*w && (!*l || *l == ' ' || *l == '\t' || *l == '\n') ? l : 0;
+}
+/* "NAME: FOLDER [FOLDER...]\n", the folders resolved, one with a blank in "..."; malloc'd */
+static char *as_line(const char *name, char **dir, int n)
+{
+    char *o = malloc(strlen(name) + 4 + (u32)n * (ZP_MAX + 4)), b[ZP_MAX];
+    if (!o)
+        fail(name, zwhy("out of memory"));
+    if (n > NFOLD)
+        fail(name, "more than 12 folders for one name");
+    strcpy(o, name);
+    for (int i = 0; i < n; i++) {
+        int r = zrealpath(dir[i], b, sizeof b);
+        if (r < 0 || !is_dir(b))
+            fail(dir[i], r < 0 ? zstrerror(r) : zwhy("not a directory"));
+        if (strchr(b, '"') || strchr(b, '\n'))
+            fail(dir[i], "a folder with \" in its name cannot be used");
+        sprintf(o + strlen(o), !plain(b, strlen(b)) ? " \"%s\"" : " %s", b);
+    }
+    return strcat(o, "\n");
+}
+static void as_name(const char *name)
+{
+    u32 nl = strlen(name);
+    if (nl < 2 || nl > 31 || name[0] == '/' || name[nl - 1] != ':' || !plain(name, nl - 1))
+        fail(name, "not an assign's name (NAME: with its colon, at most 30 letters)");
+    if (ieq(name, "SYS:") || ieq(name, "PROGDIR:"))
+        fail(name, "ZINE's own: it cannot be set");
+}
+static void put_file(const char *f, const char *t)
+{
+    int r = cfg_write(f, t);
+    if (r < 0)
+        fail(f, zstrerror(r));
+}
+static int assign(const char *name, char **dir, int ndir)
+{
+    char *f = pj(prefix, "assigns"), *t = zslurp(f, 65536, 0);
     if (!t && zerrno != ENOENT)
         fail(f, zwhy("cannot be read"));
     if (!name) {
@@ -1428,49 +1514,246 @@ static int assign(const char *name, const char *dir)
         }
         return 0;
     }
-    u32 nl = strlen(name), o = 0;
-    if (nl < 2 || nl > 31 || name[0] == '/' || name[nl - 1] != ':' || !plain(name, nl - 1))
-        fail(name, "not an assign's name (NAME: with its colon, at most 30 letters)");
-    int del = !strcmp(dir, "none");
-    if (!del) {
-        int r = zrealpath(dir, b, sizeof b);
-        if (r < 0 || !is_dir(b))
-            fail(dir, r < 0 ? zstrerror(r) : zwhy("not a directory"));
-        if (strchr(b, '"') || strchr(b, '\n'))
-            fail(dir, "a folder with \" in its name cannot be used");
-    }
-    char *n = malloc((t ? strlen(t) : 0) + nl + strlen(del ? "" : b) + 8);
+    as_name(name);
+    char *add = ndir == 1 && !strcmp(dir[0], "none") ? 0 : as_line(name, dir, ndir);
+    char *n = malloc((t ? strlen(t) : 0) + (add ? strlen(add) : 0) + 2);
     if (!n)
         fail(name, zwhy("out of memory"));
+    u32 o = 0;
+    int k = 0;
     for (char *l = t; l && *l;) {       /* every line but this name's */
-        char *e = strchr(l, '\n'), *q = l;
+        char *e = strchr(l, '\n');
         u32 ll = e ? (u32)(e - l) : strlen(l);
-        while (*q == ' ' || *q == '\t')
-            q++;
-        u32 i = 0;
-        while (i < nl && lower((u8)q[i]) == lower((u8)name[i]))
-            i++;
-        if (i < nl) {
+        if (!text_word(l, name)) {
+            const char *q = l;
+            while (*q == ' ' || *q == '\t')
+                q++;
+            k += *q && *q != '#' && *q != '\n';
             memcpy(n + o, l, ll);
             o += ll;
             n[o++] = '\n';
         }
         l = e ? e + 1 : 0;
     }
-    if (!del)
-        o += (u32)sprintf(n + o, !plain(b, strlen(b)) ? "%s \"%s\"\n" : "%s %s\n", name, b);
-    char *w = malloc(strlen(f) + 5);
-    if (!w)
-        fail(name, zwhy("out of memory"));
-    strcat(strcpy(w, f), ".new");
-    int fd = sys_open(w, O_WRONLY | O_CREAT | O_TRUNC), ok = fd >= 0 && sys_write(fd, n, o) == (int)o;
-    if (fd >= 0)
-        sys_close(fd);
-    if (!ok || sys_rename(w, f) < 0) {
-        sys_unlink(w);
-        fail(f, zwhy("cannot be written"));
+    n[o] = 0;
+    if (add && k >= NOWN)
+        fail(name, "12 assigns are there already (zine assign NAME: none takes one out)");
+    if (add)
+        strcpy(n + o, add);
+    put_file(f, n);
+    return 0;
+}
+
+/* ---- set (27): one program's own settings. PREFIX/programs, "[PATH]" and under it "assign NAME: FOLDER..." and "stack N",
+ * read by the guest at the program's start; its way to start is its line in the menu file, its screens' way a line of
+ * ~/.config/zine/screens ---- */
+/* the next section of t at or after l: its first line, *path its "[PATH]" copied, *end where it ends; 0: none */
+static char *section(char *l, char *path, u32 cap, char **end)
+{
+    for (int in = 0; l && *l;) {
+        char *e = strchr(l, '\n'), *nx = e ? e + 1 : l + strlen(l), *c = nx;
+        if (*l == '[') {
+            while (c > l && *c != ']')
+                c--;
+            if (c > l && (u32)(c - l) <= cap) {
+                memcpy(path, l + 1, (u32)(c - l - 1));
+                path[c - l - 1] = 0;
+                in = 1;
+            }
+        }
+        if (in) {
+            for (*end = nx; **end && **end != '[';) {
+                char *q = strchr(*end, '\n');
+                *end = q ? q + 1 : *end + strlen(*end);
+            }
+            return l;
+        }
+        l = nx;
     }
     return 0;
+}
+static char *programs(char **f)
+{
+    *f = pj(prefix, "programs");
+    char *t = zslurp(*f, 65536, 0);
+    if (!t && zerrno != ENOENT)
+        fail(*f, zwhy("cannot be read"));
+    return t ? t : strdup("");
+}
+/* in path's section the line that begins with key (and for an assign its name) out, and line in, when there is one; a
+ * section with nothing in it goes. path 0: the sections of programs in the prefix that are not there any more go */
+static void sect_edit(const char *path, const char *key, const char *name, const char *line)
+{
+    char *f, *t = programs(&f), *end = t, sp[ZP_MAX];
+    if (!t || !*t) {
+        if (!line)
+            return;
+    }
+    u32 cap = t ? strlen(t) : 0;
+    char *o = malloc(cap + (line ? strlen(line) : 0) + (path ? strlen(path) : 0) + 16);
+    if (!t || !o)
+        fail(f, zwhy("out of memory"));
+    u32 n = 0;
+    int done = 0, k = 0;
+    char *at = t;
+    for (char *s; (s = section(at, sp, sizeof sp, &end)); at = end) {
+        memcpy(o + n, at, (u32)(s - at)), n += (u32)(s - at);
+        if (!path ? !(below(sp, prefix) && !exists(sp)) : strcmp(sp, path)) {
+            memcpy(o + n, s, (u32)(end - s)), n += (u32)(end - s);
+            continue;
+        }
+        if (!path || done)
+            continue;
+        u32 was = n;
+        int some = 0;
+        for (char *l = s; l < end;) {
+            char *e = strchr(l, '\n'), *nx = e ? e + 1 : end;
+            const char *v = text_word(l, key);
+            if (l != s && v && (!name || text_word(v, name))) {
+                l = nx;
+                continue;
+            }
+            k += l != s && text_word(l, "assign");
+            some |= l != s && *l != '\n';
+            memcpy(o + n, l, (u32)(nx - l)), n += (u32)(nx - l);
+            if (o[n - 1] != '\n')
+                o[n++] = '\n';
+            l = nx;
+        }
+        while (n > was && n > 1 && o[n - 1] == '\n' && o[n - 2] == '\n')
+            n--;
+        if (line)
+            strcpy(o + n, line), n += strlen(line);
+        if (!some && !line)
+            n = was;
+        done = 1;
+    }
+    u32 rest = strlen(at);
+    memcpy(o + n, at, rest), n += rest;
+    if (path && !done && line) {
+        if (n && o[n - 1] != '\n')
+            o[n++] = '\n';
+        n += (u32)sprintf(o + n, "[%s]\n%s", path, line);
+    }
+    o[n] = 0;
+    if (line && name && k >= NOWN)
+        fail(name, "12 assigns of its own are there already");
+    if (strcmp(o, t))
+        put_file(f, o);
+    free(f), free(t), free(o);
+}
+static char *screens_file(void)
+{
+    const char *h = getenv("HOME");
+    char *p = h && *h ? pj(h, ".config/zine/screens") : 0;
+    if (!p)
+        fail("screens", "no home folder");
+    return p;
+}
+static int set(char *who, const char *what, char **v, int n, int label)
+{
+    static const char *const way[] = { "window", "shell", "machine" };
+    char path[ZP_MAX], sp[ZP_MAX], *mt = menu_text(), *mine = 0;
+    int lines = 0;
+    path[0] = 0;
+    if (!mt)
+        return 1;
+    if (!label && (zrealpath(who, path, sizeof path) < 0 || !exists(path) || is_dir(path)))
+        path[0] = 0;
+    label = !path[0];
+    if (!label && !hunk_file(path))
+        fail(who, "not an AmigaOS program");
+    for (char *l = mt; *l;) {           /* its lines in the menu: by the label, or by the file */
+        char *e = strchr(l, '\n'), *nx = e ? e + 1 : l + strlen(l), *q = strstr(l, " = ");
+        if (q && q < nx && *l != '#') {
+            int hit;
+            if (label) {
+                *q = 0;
+                hit = ieq(l, who);
+                *q = ' ';
+            } else
+                hit = line_path(l, sp) && zrealpath(sp, sp, sizeof sp) >= 0 && !strcmp(sp, path);
+            if (hit)
+                mine = l, lines++;
+        }
+        l = nx;
+    }
+    if (label) {
+        if (lines != 1)
+            fail(who, lines ? "more than one line of the Amiga menu has this name: give the program's file" :
+                              "no AmigaOS program, and no line of the Amiga menu");
+        if (!line_path(mine, sp) || zrealpath(sp, path, sizeof path) < 0 || !hunk_file(path))
+            fail(who, "its line in the Amiga menu starts no program of its own");
+    }
+    const char *base = strrchr(path, '/') + 1;
+    /* its way to start: the letter of "zine -w", when the line is nothing more */
+    char *c = lines ? strstr(mine, " = ") + 3 : 0;
+    if (c && !strncmp(c, "/bin/", 5))
+        c += 5;
+    c = c && !strncmp(c, "zine -", 6) && strchr("wgt", c[6]) && c[7] == ' ' && c[8] != '-' ? c + 6 : 0;
+    if (!what) {
+        char *f, *t = programs(&f), *end, *sf = screens_file(), val[16];
+        for (char *s = t; t && (s = section(s, sp, sizeof sp, &end)); s = end)
+            if (!strcmp(sp, path)) {
+                char *l = strchr(s, '\n');
+                if (l && l + 1 < end)
+                    sys_write(1, l + 1, (u32)(end - l - 1));
+                break;
+            }
+        if (cfg_last(sf, base, 0, val, sizeof val) > 0)
+            dprintf(1, "screen %s\n", val);
+        if (lines == 1 && c)
+            dprintf(1, "start %s\n", way[*c == 'w' ? 0 : *c == 'g' ? 1 : 2]);
+        return 0;
+    }
+    if (!strcmp(what, "assign") && n >= 2) {
+        as_name(v[0]);
+        char *l = n == 2 && !strcmp(v[1], "none") ? 0 : as_line(v[0], v + 1, n - 1), *w = l ? malloc(strlen(l) + 8) : 0;
+        if (l && !w)
+            fail(v[0], zwhy("out of memory"));
+        if (w)
+            strcat(strcpy(w, "assign "), l);
+        sect_edit(path, "assign", v[0], w);
+        return 0;
+    }
+    if (n != 1)
+        return -1;
+    if (!strcmp(what, "stack")) {
+        char b[32], *e = v[0];
+        u32 k = 0;
+        while (*e >= '0' && *e <= '9' && k < 10000000)
+            k = k * 10 + (u32)(*e++ - '0');
+        if (strcmp(v[0], "none") && (*e || k < 32768 || k > 1u << 20))
+            fail(v[0], "a stack is 32768 to 1048576 bytes, or none (the standard one)");
+        snprintf(b, sizeof b, "stack %u\n", k);
+        sect_edit(path, "stack", 0, strcmp(v[0], "none") ? b : 0);
+        return 0;
+    }
+    if (!strcmp(what, "screen")) {
+        int no = !strcmp(v[0], "none"), r;
+        if (!no && strcmp(v[0], "window") && strcmp(v[0], "full"))
+            return -1;
+        if (!strcmp(base, "default") || !strcmp(base, "key"))
+            fail(base, "a word of the file of screens: this program's cannot be set");
+        char *sf = screens_file();
+        if ((r = cfg_last(sf, base, no ? "" : v[0], 0, 0)) < 0)
+            fail(sf, zstrerror(r));
+        return 0;
+    }
+    if (!strcmp(what, "start")) {
+        int k = 0;
+        while (k < 3 && strcmp(v[0], way[k]))
+            k++;
+        if (k == 3)
+            return -1;
+        if (lines != 1)
+            fail(who, lines ? "more than one line of the Amiga menu starts it: name one (-l LABEL)" : "not in the Amiga menu: nothing to change");
+        if (!c)
+            fail(who, "its line in the Amiga menu is more than zine and the program: change it there");
+        *c = "wgt"[k];
+        return menu_write(mt) < 0;
+    }
+    return -1;
 }
 
 static int take(void) { return lockfd = sys_open(lockp, O_WRONLY | O_CREAT | O_EXCL); }
@@ -1490,7 +1773,9 @@ static void unlock(void)
 static const char USAGE[] = "usage: zine install [-c] [-t] [-s SCRIPT] ARCHIVE [NAME]\n"
                             "       zine uninstall NAME | zine list\n"
                             "       zine add FILE... | zine workbench [FOLDER | none]\n"
-                            "       zine assign [NAME: FOLDER | NAME: none]\n";
+                            "       zine assign [NAME: FOLDER... | NAME: none]\n"
+                            "       zine set [-l] PROGRAM [assign NAME: FOLDER... | assign NAME: none | stack BYTES | stack none |\n"
+                            "                screen window|full|none | start window|shell|machine]\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
@@ -1499,7 +1784,9 @@ int main(int argc, char **argv)
     verb = argv[1];
     int ins = !strcmp(verb, "install"), un = !strcmp(verb, "uninstall"), ls = !strcmp(verb, "list"),
         wb = !strcmp(verb, "workbench"), ad = !strcmp(verb, "add"),
-        as = !strcmp(verb, "assign");
+        as = !strcmp(verb, "assign"), se = !strcmp(verb, "set"), byl = 0;
+    if (se && argc > 2 && (!strcmp(argv[2], "-l") || !strcmp(argv[2], "--")))
+        byl = argv[2][1] == 'l', argc--, argv++;
     int copy = 0, text = 0;
     const char *which = 0;
     if (ins)
@@ -1518,7 +1805,7 @@ int main(int argc, char **argv)
                 zbadopt(argv[2], USAGE);
         }
     if ((ins && (argc < 3 || argc > 4)) || (un && argc != 3) || (ls && argc != 2) || (wb && argc > 3) || (ad && argc < 3) ||
-        (as && argc != 2 && argc != 4) || !(ins || un || ls || wb || ad || as))
+        (as && argc == 3) || (se && (argc < 3 || argc == 4)) || !(ins || un || ls || wb || ad || as || se))
         zusage(USAGE);
     if (zp_where(prefix, sizeof prefix) < 0)
         fail("the prefix", zwhy("name too long"));
@@ -1531,7 +1818,9 @@ int main(int argc, char **argv)
     if (wb && argc == 2)
         return workbench(0);
     if (as && argc == 2)
-        return assign(0, 0);
+        return assign(0, 0, 0);
+    if (se && argc == 3)
+        return set(argv[2], 0, 0, 0, byl);
     /* the lock: in the user's own folder of /tmp (a RAM disk: a crash or a reboot leaves no stale lock behind) */
     if (zp_tmp(lockp, sizeof lockp - 16) < 0) {
         say(lockp, "not this user's own folder");
@@ -1539,13 +1828,15 @@ int main(int argc, char **argv)
     }
     strcat(lockp, "/install.lock");
     if (take() < 0) {
-        say(lockp, "another install, uninstall, add, assign or workbench is running (remove the file if none is)");
+        say(lockp, "another install, uninstall, add, assign, set or workbench is running (remove the file if none is)");
         return 1;
     }
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
     signal(SIGHUP, on_sig);
-    int r = as ? assign(argv[2], argv[3]) : ad ? add(argc - 2, argv + 2) : wb ? workbench(argv[2]) : ins ? install(argv[2], argc == 4 ? argv[3] : 0, which, copy, text) : uninstall(argv[2], 0);
+    int r = se ? set(argv[2], argv[3], argv + 4, argc - 4, byl) : as ? assign(argv[2], argv + 3, argc - 3) : ad ? add(argc - 2, argv + 2) : wb ? workbench(argv[2]) : ins ? install(argv[2], argc == 4 ? argv[3] : 0, which, copy, text) : uninstall(argv[2], 0);
     cleanup();
+    if (r < 0)
+        zusage(USAGE);
     return r;
 }

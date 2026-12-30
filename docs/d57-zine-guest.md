@@ -5046,3 +5046,82 @@ there before (not listed); InstallerLG's catalogs. An older Zenix's `zine uninst
 ### 26.6 Checks
 `tools/zine-guest-test.sh` part i: a script of ours (every kind of write, one outside the prefix refused, a startup entry, a tool icon) run with
 NOGUI, its list, the menu, the assign seen by a program, an upgrade, uninstall; without the package as before.
+
+## 27. Settings for Amiga programs (built 2026-12-30)
+
+Approved by the partner ("It must be possible in the settings for programs, to edit assigns and other options.", docs/decisions.md). One
+independent design review (12 findings, taken in below; what it cut is in 27.5). A command, `zine set`, does the work; a window in Zenith's
+Amiga Programs shows the settings and calls it.
+
+### 27.1 What can be set for one program
+| Setting | Values | Where it is kept |
+|---|---|---|
+| Its assigns | `NAME: FOLDER [FOLDER...]`, up to 12 names | the prefix's file `programs` (27.2) |
+| How it starts | in a window as from the Workbench (`-w`), as from the Shell (`-g`), the whole machine (`-t`) | its line in the Amiga menu file, as today |
+| Its own screens | in a window, the whole display, as the others | `~/.config/zine/screens` (22.8), as today: by the file's name, so programs of one name share it (the window says so) |
+| Its stack | 32 KB to 1 MB; standard: what its icon says, at least 32 KB | `programs` |
+
+For all programs: the common assigns (`zine assign`, which now takes several folders) and the screens' default way.
+
+### 27.2 The file `programs`
+In the prefix, text, `#` at a line's start a comment:
+
+    [/home/me/.zine/default/Work/Lister/Lister]
+    assign Lister: /home/me/.zine/default/Work/Lister
+    stack 65536
+
+A section is one program's file, its path resolved (`zrealpath`); the header goes to the line's last `]`. A folder may stand in double quotes, as
+in `assigns`. The guest looks for its section once, at its start: one failed open when there is no file. At most 64 KB is read; a line it does not
+know is passed over with a word (an older ZINE meets a newer file).
+
+**Order.** ZINE's own names, the user's Workbench, `assigns`, then `programs`, then `S:User-Startup` (never over a name that is there, 26.2). A program's own
+assign **replaces** a common one of its name, but for ZINE's own names (`LIBS:`, `FONTS:`, `C:`, ...) its folders are put **in front** and the standard ones stay
+behind: a program that lost `LIBS:` would find nothing. `SYS:` and `PROGDIR:` cannot be set, by `zine set` or `zine assign`. The table of assigns grows from
+32 to 48 names, and `PROGDIR:` gets its place before any file is read.
+
+**Programs it starts.** A command or tool that a program starts (`MyApp:bin/tool`) must see the same assigns: the guest names its section in `ZINE_PARENT` when
+it has one, and a guest reads that section before its own. The whole machine (`-t`) does not read the file; the window says so.
+
+### 27.3 The command
+    zine set PROGRAM                          what is set for it, `NAME VALUE` lines
+    zine set PROGRAM assign NAME: FOLDER...   (NAME: none takes it out)
+    zine set PROGRAM stack BYTES|none
+    zine set PROGRAM screen window|full|none
+    zine set PROGRAM start window|shell|machine
+PROGRAM is an AmigaOS program's file that is there, else a label of the Amiga menu that one line alone has. It runs in the prefix tool under its lock, writes
+beside and renames.
+- `start` changes only a line that is just `zine -g|-w|-t PATH` (with files after it: kept); anything else (`cd ... && zine`, `-c`, `-l`) is refused with the reason, as is a
+  program with no line, or with several when named by its file.
+- **A menu line belongs to its program's path**, not to its exact text, from now on: uninstall and `zine workbench` drop by the path, and an install over an older one
+  (or a second run of an installer's script) leaves the line as the user set it.
+- The user's menu file is made from `/etc/zdesk/amiga` when there is none yet, as the desktops read one or the other.
+- A user's `zine uninstall` takes out the sections of programs that are gone; an upgrade keeps them.
+- `screens`: a line is a program's only when its whole name matches (`Show` is not `Show Pics`), in the guest's own writing too; a program named `default` or `key` is refused.
+
+### 27.4 The window
+Amiga Programs gets **Settings...** (Ctrl+S) for the chosen program: a window with two pages.
+- **This program**: how it starts, its own screens, its stack, and its assigns as a list (name, folders) with Add... (a name, then the folder chooser), Change... and Remove.
+- **All programs**: the common assigns the same way, the default for screens, and **Libraries and fonts**: the folders that all Amiga programs share
+  (the prefix's `SYS/Libs` and `SYS/Fonts`, in a hidden folder until now; the partner 2026-12-30: "Maybe a shared libs, fonts dir?"): Add file... (`zine add`) and
+  Open folder (Zenith's Files there: a library dropped in is found at a program's next start).
+A row with several folders shows them all; Change... is off for it (the command line sets several). A change is written at once by the command (one place that writes; what it
+refuses is shown in the window's bar) and holds from the program's next start: Amiga Programs reads the menu file again after each. The stack field is taken on Return, when
+left, and when the window closes.
+Other... in Amiga Programs, which always took the whole machine, asks how: in a window (first) or the whole machine.
+
+### 27.5 Not done
+Words after a program's name (`-w` takes them as files, `-g` as arguments: a menu line can be edited by hand); taking out one added library; choosing the Workbench folder in the window (both have commands);
+the whole-machine mode's options; a page in the classic desktop.
+
+### 27.6 Checks
+`tools/zine-guest-test.sh` part i: each `zine set` and what it refuses, a program that sees its own assign and another that does not, a program started by it that does, a common assign
+replaced for one, `LIBS:` put in front, the stack, a line kept over an upgrade, uninstall's clean-up, a damaged file. `tools/zine-desk-test.sh`: the window, an assign
+added there and seen by the program.
+
+### 27.7 As built
+- `zine set -l LABEL ...` takes a label even when a file has that name; the window uses it for `start`, so two lines of one program can start differently. Two lines with one label: the
+  window falls back to the file, and how it starts is off.
+- The window is `display/ztools/amiset.c` in `zenith-amiga` (23,380 bytes on the disk, 10,924 before). It keeps nothing: a page is what `zine set` and `zine assign` print. Its message line is always there, so the
+  window keeps its size (it filled a 640 x 256 screen exactly, and an error had no room).
+- A new assign's name is typed in a field under the list; Add... then opens the folder chooser, for the program's own at the program's folder.
+- Files' "Open folder" makes the prefix first (`zp_make`): the shared folders are there before any Amiga program has run.

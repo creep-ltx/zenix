@@ -97,3 +97,64 @@ out:
     free(o);
     return r;
 }
+
+int cfg_last(const char *path, const char *name, const char *value, char *out, unsigned cap)
+{
+    char *t = zslurp(path, CFG_MAX, 0), *o = 0;
+    u32 nl = strlen(name), k = 0;
+    int r = 0, done = 0;
+    if (!t && zerrno != ENOENT)
+        return -zerrno;
+    if (value && !(o = malloc((t ? strlen(t) : 0) + nl + strlen(value) + 4))) {
+        free(t);
+        return -ENOMEM;
+    }
+    for (char *l = t, *e; l && *l; l = e) {
+        e = strchr(l, '\n');
+        e = e ? e + 1 : l + strlen(l);
+        char *a = l, *v = e, *q;
+        while (*a == ' ' || *a == '\t')
+            a++;
+        while (v > a && (v[-1] == '\n' || v[-1] == '\r' || v[-1] == ' ' || v[-1] == '\t'))
+            v--;
+        for (q = v; q > a && q[-1] != ' ' && q[-1] != '\t';)
+            q--;
+        char *b = q;
+        while (b > a && (b[-1] == ' ' || b[-1] == '\t'))
+            b--;
+        int hit = (u32)(b - a) == nl && !strncmp(a, name, nl) && *a != '#';
+        if (hit && !value) {            /* (the last one counts, as its reader has it) */
+            snprintf(out, cap, "%.*s", (int)(v - q), q);
+            r = 1;
+        }
+        if (!value || (hit && (done || !*value)))
+            continue;
+        if (hit)
+            k += (u32)sprintf(o + k, "%s %s\n", name, value), done = 1;
+        else {
+            memcpy(o + k, l, (u32)(e - l));
+            k += (u32)(e - l);
+            if (o[k - 1] != '\n')
+                o[k++] = '\n';
+        }
+    }
+    if (value) {
+        if (*value && !done)
+            k += (u32)sprintf(o + k, "%s %s\n", name, value);
+        o[k] = 0;
+        if (k > CFG_MAX)
+            r = -EFBIG;
+        else if (t || *value) {
+            char *p = strdup(path);
+            for (char *q = p; q && (q = strchr(q + 1, '/'));) {     /* the folders on the way */
+                *q = 0;
+                sys_mkdir(p);
+                *q = '/';
+            }
+            free(p);
+            r = cfg_write(path, o);
+        }
+    }
+    free(o), free(t);
+    return r;
+}

@@ -674,7 +674,8 @@ again:
 static const char USAGE[] = "usage: zine [-g | -w | -t] [--blob FILE] [-c | -l] [-m] PROGRAM [ARGS...]\n"
                             "       zine install [-c] [-t] [-s SCRIPT] ARCHIVE [NAME] | zine uninstall NAME | zine list\n"
                             "       zine add FILE... | zine workbench [FOLDER | none]\n"
-                            "       zine assign [NAME: FOLDER | NAME: none]\n";
+                            "       zine assign [NAME: FOLDER... | NAME: none]\n"
+                            "       zine set [-l] PROGRAM [SETTING VALUE...]\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
@@ -683,7 +684,8 @@ int main(int argc, char **argv)
     if (argc > 1 && (!strcmp(argv[1], "-w") || !strcmp(argv[1], "--workbench")))
         return guest(argc - 1, argv + 1, 1);
     if (argc > 1 && (!strcmp(argv[1], "install") || !strcmp(argv[1], "uninstall") || !strcmp(argv[1], "list") ||
-                     !strcmp(argv[1], "workbench") || !strcmp(argv[1], "add") || !strcmp(argv[1], "assign")))
+                     !strcmp(argv[1], "workbench") || !strcmp(argv[1], "add") || !strcmp(argv[1], "assign") ||
+                     !strcmp(argv[1], "set")))
         return prefix_tool(argv);
     if (argc > 1 && (!strcmp(argv[1], "-t") || !strcmp(argv[1], "--take-over")))
         argv++, argc--;                 /* the whole machine: as without an option */

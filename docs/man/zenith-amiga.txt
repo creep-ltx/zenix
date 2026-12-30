@@ -30,7 +30,23 @@ DESCRIPTION
     - any other line as a command (sh -c).
     Whole machine (Ctrl+T) asks the same question to run the chosen guest
     with zine -t instead (a demo that zine install listed as a guest).
-    Other... (Ctrl+O) picks any AmigaOS program file and asks the same.
+    Other... (Ctrl+O) picks any AmigaOS program file and asks how to run
+    it: in a window (Return), or on the whole machine, with that question
+    after.
+
+    Settings... (Ctrl+S) opens a window on the chosen program's settings;
+    each change is made at once by zine set (zine(1)) and holds from the
+    program's next start. This program: how it starts (in a window, as
+    from the Shell, on the whole machine; off when its line in the menu
+    file says more than that), its own screens (programs whose files have
+    one name share this), its stack in bytes (taken on Return or when the
+    field is left; empty: the standard one) and its own assigns: names for
+    folders, such as MyGame:, that an old program asks for. Type the name,
+    then Add... picks the folder. Change... picks another (for one with
+    several folders: zine set), Remove takes it out. All programs: the
+    same for every program, and Libraries and fonts: Add file... copies a
+    library or a font in for all of them (zine add), Libraries and Fonts
+    open the shared folders in Files.
 
     zine gets this program's standard input: started from the desktop (its
     panel, menus or launcher) that is the Amiga's own console 1, which is
@@ -44,8 +60,9 @@ DESCRIPTION
     Keys: every key is the keys file's (display/keys.h's format: KEYS
     ACTION a line), ~/.config/zenith-amiga/keys, written with the
     built-in keys when missing; zenith-amiga -K prints them. The built-in
-    keys: Return start, Ctrl+T whole, Ctrl+O other, Esc or Ctrl+Q quit,
-    F1 or Help help. Up and Down move in the list.
+    keys: Return start, Ctrl+T whole, Ctrl+O other, Ctrl+S
+    settings, Esc or Ctrl+Q quit, F1 or Help help. Up and Down move in the
+    list.
 
 OPTIONS
     -v      say what it does on its output (the tests read it)
@@ -58,6 +75,8 @@ EXIT STATUS
 FILES
     ~/.config/zdesk/amiga, /etc/zdesk/amiga   the catalogue
     ~/.config/zenith-amiga/keys               the keys
+    ~/.zine/default/programs, assigns         the settings (zine(1))
+    ~/.zine/default/SYS/Libs, SYS/Fonts       the shared folders
     /usr/share/zenith/apps/amiga.app          its line in the launcher
 
 NOTES

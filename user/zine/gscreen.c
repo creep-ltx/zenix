@@ -94,21 +94,9 @@ void gx_way_read(struct zs_rt *r)
 void gx_way_keep(int way)
 {
     static u8 said;
-    char *p = conf(), *l = malloc(strlen(G.name) + 8);
-    if (p && l) {
-        char *f = strrchr(p, '/');
-        *f = 0;
-        char *c = strrchr(p, '/');
-        *c = 0;
-        sys_mkdir(p);                   /* ~/.config */
-        *c = '/';
-        sys_mkdir(p);                   /* ~/.config/zine */
-        *f = '/';
-        snprintf(l, strlen(G.name) + 8, "%s %s", G.name, way == ZSW_FULL ? "full" : "window");
-        const char *k = G.name, *ln = l;
-        int r = cfg_set(p, &k, &ln, 1);
-        if (r < 0 && !said++)
-            gx_say("%s: %s", p, zstrerror(r) ? zstrerror(r) : "cannot be written");
-    }
-    free(p), free(l);
+    char *p = conf();
+    int r = p ? cfg_last(p, G.name, way == ZSW_FULL ? "full" : "window", 0, 0) : 0;
+    if (r < 0 && !said++)
+        gx_say("%s: %s", p, zstrerror(r) ? zstrerror(r) : "cannot be written");
+    free(p);
 }
