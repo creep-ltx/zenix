@@ -1630,6 +1630,37 @@ static void check_assign(void)
     if (!drawing)
         ok("own Libs and Fonts", there("LIBS:gcown.library") && there("FONTS:gcown.font") && there("FONTS:gcbeside.font"), 0, 0);
 }
+/* CreateDir (d29 16.33): a folder in RAM:, made once, a file in it found, listed and in the way of its deletion */
+static void check_mkdir(void)
+{
+    u32 r = 0, l = C(Dos, -120, _r[D1] = (u32)"RAM:gcdir");
+    static u8 fb[260 + 4];
+    u8 *fib = (u8 *)(((u32)fb + 3) & ~3u);
+    if (l && C(Dos, -102, _r[D1] = l, _r[D2] = (u32)fib) && *(s32 *)(fib + 4) == 2 && seq((char *)fib + 8, "gcdir"))
+        r |= 1;
+    if (l)
+        C(Dos, -90, _r[D1] = l);
+    r |= (!C(Dos, -120, _r[D1] = (u32)"RAM:gcdir") && C(Dos, -132) == 203) << 1;        /* ERROR_OBJECT_EXISTS */
+    r |= (!C(Dos, -30, _r[D1] = (u32)"RAM:gcdir", _r[D2] = 1006)) << 2;                 /* no file over it */
+    u32 f = C(Dos, -30, _r[D1] = (u32)"RAM:gcdir/one", _r[D2] = 1006);
+    if (f)
+        C(Dos, -36, _r[D1] = f);
+    r |= (f && there("ram:GCDIR/one")) << 3;
+    l = C(Dos, -84, _r[D1] = (u32)"RAM:gcdir", _r[D2] = (u32)-2);
+    if (l && C(Dos, -102, _r[D1] = l, _r[D2] = (u32)fib)) {
+        u32 a = C(Dos, -108, _r[D1] = l, _r[D2] = (u32)fib), is = a && seq((char *)fib + 8, "one");
+        r |= (is && !C(Dos, -108, _r[D1] = l, _r[D2] = (u32)fib)) << 4;
+        u32 was = C(Dos, -126, _r[D1] = l);                                             /* CurrentDir */
+        r |= there("one") << 5;
+        C(Dos, -126, _r[D1] = was);
+    }
+    if (l)
+        C(Dos, -90, _r[D1] = l);
+    r |= (!C(Dos, -72, _r[D1] = (u32)"RAM:gcdir") && C(Dos, -132) == 216) << 6;         /* ERROR_DIRECTORY_NOT_EMPTY */
+    C(Dos, -72, _r[D1] = (u32)"RAM:gcdir/one");
+    r |= (C(Dos, -72, _r[D1] = (u32)"RAM:gcdir") && !there("RAM:gcdir")) << 7;
+    ok("create dir", r == 0xFF, r, C(Dos, -132));
+}
 /* two screens of the program's own: each keeps its own colours, and one opened low does not hide the other (d29 16.32) */
 static void check_screens(void)
 {
@@ -1704,6 +1735,7 @@ int gmain(void)
         ok("own font", f1 == (u32)af && f2 != (u32)af, f1, f2);
         check_keeps();
         check_assign();
+        check_mkdir();
         check_gfx();
         check_layer();
         check_lines();
@@ -1753,6 +1785,7 @@ int gmain(void)
     }
     check_keeps();
     check_assign();
+    check_mkdir();
     check_exec();
     check_dates();
     check_items();

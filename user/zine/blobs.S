@@ -916,6 +916,7 @@ zs_ReleaseSemaphore:
     CF  zs_GetProgramName, c_GetProgramName, 2, %d1, %d2
     CFDD zs_GetProgramDir, c_GetProgramDir, 0
     CFDD zs_SetProgramDir, c_SetProgramDir, 1, %d1
+    CFDD zs_CreateDir, c_CreateDir, 1, %d1
     CF  zs_GetArgStr, c_GetArgStr, 0
     CF  zs_ReadArgs, c_ReadArgs, 3, %d1, %d2, %d3
     CF  zs_FreeArgs, c_FreeArgs, 1, %d1

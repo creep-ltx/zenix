@@ -2731,6 +2731,15 @@ shows its title and its menu. *Verified* in FS-UAE: `tools/zine-emu-test.sh` run
 screen", "window calls", "program dir") and `ggels sum`: the test program's 906 lines about GELs, compared by their sum with what AmigaOS 3.2.1 gave
 (`tools/tests/zine/ggels.txt`). Never on the A1200.
 
+### 16.33 CreateDir in the whole machine (2026-12-30)
+
+dos.library's `CreateDir` (and the packet `ACTION_CREATE_DIR`) makes a folder in memory, as the files a program writes are
+kept (16.9): gone with the session, nothing on a disk. `Lock`, `Examine`, `ExNext`, `CurrentDir`, `ParentDir` and
+`DeleteFile` (refused while something is in it) know such a folder; it takes one of the 32 places for written files. It is
+made whether or not the folder it lies in exists, as `Open` asks for none; a folder of the program's own disk does not list
+one made in it. *Seen* in FS-UAE: Loto 2.4 opens (it stopped at `CreateDir("ram:T")` before). *Verified* in FS-UAE:
+`gcalls create dir`, the same checks in the whole machine and in a window. zine.blob 160,680 bytes (159,696 before).
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

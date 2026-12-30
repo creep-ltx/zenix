@@ -359,7 +359,7 @@ static int slot_of(u32 fh)
 static void say3(const char *a, const char *b, const char *c);
 #define NRAM 32
 #define ZPATH 200                       /* bytes of a path with its assigns followed */
-static struct { char *name; u32 nlen, buf, cap, size, open, gone; } ramf[NRAM];  /* name (the key) 0: free */
+static struct { char *name; u32 nlen, buf, cap, size, open, gone, dir; } ramf[NRAM];     /* name (the key) 0: free; dir: a folder */
 static struct za_table assigns;
 
 static int ram_find(const char *n)
@@ -385,7 +385,7 @@ static int ram_new(const char *n)
                 break;
             zmemcpy(m, n, l + 1);
             ramf[i].name = m, ramf[i].nlen = l, ramf[i].buf = ramf[i].cap = ramf[i].size = ramf[i].open = 0;
-            ramf[i].gone = 0;
+            ramf[i].gone = ramf[i].dir = 0;
             return i;
         }
     say3("ZINE: the program's written files are full (ZINE keeps 32, in the program's memory): no room for ", n, "\n");
@@ -458,6 +458,7 @@ static int key_of(const char *path, char *k)
  * ("SYS:dir/sub/name", or "RAM:name") before anything else looks at it; 0 the volume's top, as ZINE starts. */
 static u32 cd_ent;                      /* the volume's directory entry, or CD_RAM */
 #define CD_RAM 0xFFFFFFFFu
+#define CD_DIR 0x80000000u              /* + ramf's index: a folder CreateDir made */
 static char cdbuf[ZPATH];
 static const char *cd_path(const char *name)
 {
@@ -471,6 +472,13 @@ static const char *cd_path(const char *name)
     if (cd_ent == CD_RAM) {
         zmemcpy(t, "RAM:", 4);
         n = 4;
+    } else if (cd_ent & CD_DIR) {
+        const char *d = ramf[cd_ent & (NRAM - 1)].name;
+        if (!d)
+            return name;                /* deleted since */
+        n = slen(d);
+        zmemcpy(t, d, n);
+        t[n++] = '/';
     } else {
         const void *vol = (const void *)Z.a.vol;
         u32 pos = ZPATH;                /* the directories' names from the back */
@@ -500,6 +508,25 @@ static const char *cd_path(const char *name)
  * *nodev 1 when every path it stands for lies on a device ZINE has not (NIL:, DH0:) and holds no memory file; *r a
  * memory file marked gone that hid the path (else -1) */
 static char hit[ZPATH];                 /* the path locate found its file as */
+/* memory file r lies directly in the folder d (its key; 0: RAM:'s top) */
+static int ram_in(int r, const char *d)
+{
+    const char *c = ramf[r].name;
+    if (!c || ramf[r].gone)
+        return 0;
+    if (!d) {
+        if (!(c = za_ram(c)))
+            return 0;
+    } else {
+        u32 n = slen(d);
+        if (slen(c) <= n + 1 || c[n] != '/' || !zv_same(c, n, d))
+            return 0;
+        c += n + 1;
+    }
+    while (*c && *c != '/')
+        c++;
+    return !*c;
+}
 static int locate1(const char *name, u32 *ent, int *r, int *nodev)
 {
     int dev = 0, seen = 0, g = -1;
@@ -808,6 +835,10 @@ u32 c_Open(const char *name, s32 mode)
     u32 ent = 0;
     int r = -1, nodev = 0;
     int w = locate(name, &ent, &r, &nodev);
+    if (w == 1 && ramf[r].dir) {
+        Z.ioerr = 212;                  /* ERROR_OBJECT_WRONG_TYPE: a folder */
+        return 0;
+    }
     if (mode == MODE_NEWFILE || (mode == MODE_READWRITE && w != 1)) {
         /* every path keeps what is written, in memory (16.9): a new file, an old one emptied, or (MODE_READWRITE) a
          * copy of the volume's file to change; at the path it was found as, else the name's first meaning */
@@ -833,7 +864,7 @@ u32 c_Open(const char *name, s32 mode)
             return 0;
         if (mode == MODE_NEWFILE || ramf[m].gone)
             ramf[m].size = 0;
-        ramf[m].gone = 0;
+        ramf[m].gone = ramf[m].dir = 0;
         if (w == 2 && mode == MODE_READWRITE) {
             const struct zv_ent *e = zv_ent((const void *)Z.a.vol, ent);
             ramf[m].size = 0;
@@ -963,6 +994,11 @@ u32 c_DeleteFile(const char *name)
             Z.ioerr = 202;              /* ERROR_OBJECT_IN_USE */
             return 0;
         }
+        for (int i = 0; ramf[r].dir && i < NRAM; i++)
+            if (ram_in(i, ramf[r].name)) {
+                Z.ioerr = 216;          /* ERROR_DIRECTORY_NOT_EMPTY */
+                return 0;
+            }
         u32 e;
         if (zv_find((const void *)Z.a.vol, 0, ramf[r].name, &e)) {
             ram_free(r);                /* nothing of the volume behind it */
@@ -970,7 +1006,7 @@ u32 c_DeleteFile(const char *name)
         }
         if (ramf[r].buf)                /* in front of a volume file: kept, marked gone */
             zx_FreeMem(ramf[r].buf, ramf[r].cap);
-        ramf[r].buf = ramf[r].cap = ramf[r].size = 0, ramf[r].gone = 1;
+        ramf[r].buf = ramf[r].cap = ramf[r].size = ramf[r].dir = 0, ramf[r].gone = 1;
         return (u32)-1;
     }
     if (w == 2) {
@@ -1009,7 +1045,7 @@ u32 c_SetAttr(const char *name)
  * ZINE's memory files and RAM:'s top (the autodocs; FileLock 20 bytes, FileInfoBlock 260, InfoData 36). A lock is a
  * FileLock in the program's memory, its BPTR given; ZINE keeps which are its own, so a lock it never gave is refused
  * (ERROR_INVALID_LOCK). ExNext lists a directory of the volume as it was at the start (a file written during the
- * session into it is not listed; RAM:'s top lists the memory files written there). ---- */
+ * session into it is not listed; RAM:'s top and a folder CreateDir made list the memory files written there). ---- */
 #define NLOCK 64
 #define LK_VOL 1                        /* a volume entry (a file or a directory) */
 #define LK_RAM 2                        /* a memory file */
@@ -1063,7 +1099,8 @@ u32 c_Lock(const char *name, s32 mode)
         return 0;
     }
     if (!*name)                         /* "": the current directory */
-        return cd_ent == CD_RAM ? lock_new(LK_RAMDIR, 0, mode) : lock_new(LK_VOL, cd_ent, mode);
+        return cd_ent == CD_RAM ? lock_new(LK_RAMDIR, 0, mode) :
+               cd_ent & CD_DIR ? lock_new(LK_RAM, cd_ent & (NRAM - 1), mode) : lock_new(LK_VOL, cd_ent, mode);
     if (is_ramdir(cd_path(name)))
         return lock_new(LK_RAMDIR, 0, mode);
     u32 ent = 0;
@@ -1075,6 +1112,35 @@ u32 c_Lock(const char *name, s32 mode)
         return lock_new(LK_VOL, ent, mode);
     Z.ioerr = ERROR_OBJECT_NOT_FOUND;
     return 0;
+}
+
+/* CreateDir(name d1) (-120): a folder in memory, as the files a program writes (16.9), an exclusive lock on it; the
+ * folder it lies in is not asked for, as Open asks for none */
+u32 c_CreateDir(const char *name)
+{
+    char p[ZPATH], k[ZPATH];
+    u32 ent;
+    int r = -1, nodev = 0, m = -1;
+    if (!name || !c_TypeOfMem((u32)name) || !*name) {
+        Z.ioerr = 210;                  /* ERROR_INVALID_COMPONENT_NAME */
+        return 0;
+    }
+    if (is_ramdir(cd_path(name)) || locate(name, &ent, &r, &nodev)) {
+        Z.ioerr = 203;                  /* ERROR_OBJECT_EXISTS */
+        return 0;
+    }
+    if (!za_expand(&assigns, cd_path(name), 0, p, sizeof p) || !key_of(p, k)) {
+        Z.ioerr = 210;
+        return 0;
+    }
+    if (stream_dev(p)) {
+        Z.ioerr = 209;                  /* ERROR_ACTION_NOT_KNOWN: no disk */
+        return 0;
+    }
+    if ((m = ram_find(k)) < 0 && (m = ram_new(k)) < 0)
+        return 0;
+    ramf[m].gone = 0, ramf[m].dir = 1;
+    return lock_new(LK_RAM, (u32)m, -1);
 }
 
 /* UnLock(lock d1) (-90) */
@@ -1128,13 +1194,14 @@ static void fib_fill(u8 *fib, u8 kind, u32 ent)
                 if (*c == ':' || *c == '/')
                     src = c + 1;
             size = ramf[ent].size;
+            type = ramf[ent].dir ? 2 : -3;      /* ST_USERDIR */
         } else
             type = 1;
         u32 n = slen(src) < 107 ? slen(src) : 107;
         zmemcpy(nm, src, n);
         c_DateStamp(date);
     }
-    *(u32 *)(fib + ZO_FileInfoBlock_fib_DiskKey) = kind == LK_RAMDIR ? 0 : ent;
+    *(u32 *)(fib + ZO_FileInfoBlock_fib_DiskKey) = kind == LK_RAMDIR || (kind == LK_RAM && ramf[ent].dir) ? 0 : ent;
     *(s32 *)(fib + ZO_FileInfoBlock_fib_DirEntryType) = type;
     *(s32 *)(fib + ZO_FileInfoBlock_fib_EntryType) = type;
     *(u32 *)(fib + ZO_FileInfoBlock_fib_Protection) = prot;
@@ -1178,20 +1245,16 @@ u32 c_ExNext(u32 lock, u8 *fib)
             fib_fill(fib, LK_VOL, n);
             return (u32)-1;
         }
-    } else if (kind == LK_RAMDIR) {     /* the memory files on RAM:'s top; the key their index + 1 */
-        for (u32 r = key < NRAM ? key : NRAM; r < NRAM; r++) {
-            const char *rest = ramf[r].name && !ramf[r].gone ? za_ram(ramf[r].name) : 0;
-            int top = rest != 0;
-            for (const char *c = rest; top && *c; c++)
-                if (*c == '/')
-                    top = 0;
-            if (top) {
+    } else if (kind == LK_RAM && !ramf[dir].dir) {
+        Z.ioerr = ERROR_OBJECT_WRONG_TYPE;
+        return 0;
+    } else                              /* the memory files on RAM:'s top or in a folder; the key their index + 1 */
+        for (u32 r = key; r < NRAM; r++)
+            if (ram_in((int)r, kind == LK_RAM ? ramf[dir].name : 0)) {
                 fib_fill(fib, LK_RAM, r);
                 *(u32 *)(fib + ZO_FileInfoBlock_fib_DiskKey) = r + 1;
                 return (u32)-1;
             }
-        }
-    }
     Z.ioerr = ERROR_NO_MORE_ENTRIES;
     return 0;
 }
@@ -1224,6 +1287,8 @@ u32 c_CurrentDir(u32 lock)
         cd_ent = CD_RAM;
     else if (i >= 0 && locks[i].kind == LK_VOL && zv_ent((const void *)Z.a.vol, locks[i].ent)->dir)
         cd_ent = locks[i].ent;
+    else if (i >= 0 && locks[i].kind == LK_RAM && ramf[locks[i].ent].dir)
+        cd_ent = CD_DIR | locks[i].ent;
     else
         return old;                     /* not a directory ZINE gave: nothing changes */
     *(u32 *)(Z.proc + ZO_Process_pr_CurrentDir) = lock;
@@ -1242,8 +1307,13 @@ u32 c_ParentDir(u32 lock)
     }
     if (locks[i].kind == LK_VOL)
         return locks[i].ent ? lock_new(LK_VOL, zv_ent((const void *)Z.a.vol, locks[i].ent)->parent, -2) : 0;
-    if (locks[i].kind == LK_RAM && za_ram(ramf[locks[i].ent].name))
-        return lock_new(LK_RAMDIR, 0, -2);
+    if (locks[i].kind == LK_RAM) {
+        for (int d = 0; d < NRAM; d++)  /* in a folder CreateDir made */
+            if (ramf[d].name && ramf[d].dir && ram_in((int)locks[i].ent, ramf[d].name))
+                return lock_new(LK_RAM, (u32)d, -2);
+        if (za_ram(ramf[locks[i].ent].name))
+            return lock_new(LK_RAMDIR, 0, -2);
+    }
     return locks[i].kind == LK_RAM ? lock_new(LK_VOL, 0, -2) : 0;
 }
 
@@ -1287,7 +1357,7 @@ u32 c_ExamineFH(u32 fh, u8 *fib)
 u32 c_OpenFromLock(u32 lock)
 {
     int i = lock_of(lock);
-    if (i < 0 || locks[i].kind == LK_RAMDIR ||
+    if (i < 0 || locks[i].kind == LK_RAMDIR || (locks[i].kind == LK_RAM && ramf[locks[i].ent].dir) ||
         (locks[i].kind == LK_VOL && zv_ent((const void *)Z.a.vol, locks[i].ent)->dir)) {
         Z.ioerr = i < 0 ? ERROR_INVALID_LOCK : ERROR_OBJECT_WRONG_TYPE;
         return 0;
@@ -3144,6 +3214,18 @@ static u32 pkt_do(s32 type, const u32 *a, u32 *res2)
     case 19:                            /* ACTION_COPY_DIR */
         r1 = c_DupLock(a[0]);
         break;
+    case 22: {                          /* ACTION_CREATE_DIR */
+        const u8 *b = (const u8 *)(a[1] << 2);
+        char nm[256];
+        u32 n = b && c_TypeOfMem((u32)b) ? b[0] : 0;
+        for (u32 i = 0; i < n; i++)
+            nm[i] = (char)b[1 + i];
+        nm[n] = 0;
+        u32 old = c_CurrentDir(a[0]);
+        r1 = c_CreateDir(nm);
+        c_CurrentDir(old);
+        break;
+    }
     case 23:                            /* ACTION_EXAMINE_OBJECT */
         r1 = c_Examine(a[0], (u8 *)(a[1] << 2));
         break;
@@ -3560,7 +3642,7 @@ F(GetColorMap); F(FreeColorMap); F(GetRGB4); F(SetRGB4CM); F(SetRGB32CM); F(GetR
 F(SumKickData); F(Fault); F(PrintFault); F(WaitBOVP); F(WritePixel); F(ReadPixel);
 F(AllocDBufInfo); F(FreeDBufInfo); F(ChangeVPBitMap); F(FilePart); F(PathPart); F(AddPart);
 F(CreateNewProc); F(CreateProc); F(AddTask); F(RemTask);
-F(DoPkt); F(AllocEntry); F(FreeEntry); F(GetProgramDir); F(SetProgramDir); F(SetAttr); F(FGetC); F(UnGetC); F(FGets); F(ChangeSprite); F(MoveSprite); F(GetExtSpriteA); F(AllocSpriteDataA); F(ChangeExtSpriteA); F(FreeSpriteData);
+F(DoPkt); F(AllocEntry); F(FreeEntry); F(GetProgramDir); F(SetProgramDir); F(CreateDir); F(SetAttr); F(FGetC); F(UnGetC); F(FGets); F(ChangeSprite); F(MoveSprite); F(GetExtSpriteA); F(AllocSpriteDataA); F(ChangeExtSpriteA); F(FreeSpriteData);
 
 /* the offsets: the RKRM's Function Offset Reference (V37), the pools and ColdReboot from the NDK 3.2's exec_lib.fd */
 static const u16 exec_lvo[] = { 30, 108, 114, 120, 126, 132, 138, 144, 162, 168, 174, 198, 204, 210, 216, 234, 240,
@@ -3607,7 +3689,7 @@ static const u16 dos_lvo[] = { 42, 48, 54, 60, 132, 144, 198, 312, 342, 354, 360
     156, 222, 72, 216, 324, 330, 576, 534, 798, 858, 228, 234,
     84, 90, 96, 102, 108, 114, 126, 210, 192, 372, 378, 384, 390, 402, 420, 870, 876, 882, 468, 474, 498, 138,
     738, 654, 660, 666, 690, 684, 642, 648, 174, 240, 186, 180, 396, 306, 318, 336,
-    612, 618, 624, 630, 636, 606, 600, 594 };
+    612, 618, 624, 630, 636, 606, 600, 594, 120 };
 static void (*const dos_fn[])(void) = { zs_Read, zs_Write, zs_Input, zs_Output, zs_IoErr, zx_Exit, zs_Delay,
     zs_FPutC, zs_FPuts, zs_VFPrintf, zs_Flush, zs_SetIoErr, zs_PutStr, zs_VPrintf, zs_Open, zs_Close, zs_Seek,
     zs_LoadSeg, zs_UnLoadSeg, zs_Execute, zs_DeleteFile, zs_IsInteractive, zs_FRead, zs_FWrite, zs_GetProgramName,
@@ -3618,7 +3700,7 @@ static void (*const dos_fn[])(void) = { zs_Read, zs_Write, zs_Input, zs_Output, 
     zs_UnLockDosList, zs_LockDosList, zs_NextDosEntry, zs_FindDosEntry, zs_GetDeviceProc, zs_FreeDeviceProc,
     zs_DeviceProc, zs_DoPkt, zs_SetAttr, zs_SetAttr, zs_SetAttr, zs_FGetC, zs_UnGetC, zs_FGets,
     zs_AssignLock, zs_AssignPath, zs_AssignPath, zs_AssignAdd, zs_RemAssignList, zs_SystemTagList,
-    zs_GetProgramDir, zs_SetProgramDir };
+    zs_GetProgramDir, zs_SetProgramDir, zs_CreateDir };
 static const u16 int_lvo[] = { 792, 78, 210, 612, 198, 66, 252, 246, 606, 204, 72, 150, 270, 60, 300,
     510, 516, 426, 768, 774, 780,
     474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294, 282, 348, 330, 264, 702, 54 };
