@@ -5192,4 +5192,14 @@ the window showed the upper left part, every line twice: the program's first req
 - **The math libraries keep A0, A1 and (where it is not half of a double) D1.** ZINE's destroyed them, as the rules allow; mCAD keeps its view in A1 across `SPSub` and `SPMul` and works on 3.2,
   but here its grid never ended and wrote over the memory. All six libraries, the whole-machine mode too. Checked by `zcalls` (mathffp).
 
+### 29.4 What AmigaOS lets through (2026-12-30)
+Three programs of one batch ended here and start on AmigaOS 3.2.
+
+- **A write to the last 4 KB of all addresses is dropped** under memory protection: a pointer of 0 less a few bytes. No Amiga has anything there.
+  UltimateSPY ends its arguments with a 0 in front of a NULL buffer, Catalog (a compiled BASIC program) patches a library whose base it reads as 0.
+  Not with `MMU=STRICT`. Checked by `gpeek`.
+- **From the Workbench a0 points at memory** (8 bytes of nothing, d0 0), not at 0, for startup codes of that kind.
+- **Hunks of size 0 that only the header lists** may be missing at the end of the file (Textra 1.16's third): they are allocated, empty. A file that ends
+  before a hunk with a size is still refused. Both modes. Checked by `tools/host/zine-test.sh`.
+
 ANSIEd's demo works on AmigaOS and not here: it calls dos 28 bytes under its base, a BCPL entry in the middle of a vector, to start a console handler of its own. It says "finddevice failed" in a requester.

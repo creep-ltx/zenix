@@ -258,7 +258,12 @@ static int walk1(struct walk *w, struct zh_info *inf)
     const struct zh_info *li = w->inf ? w->inf : inf;
     while (cur < n || body) {
         if (!get(w, &v)) {
-            if (body && cur + 1 == n) { /* the last HUNK_END missing: the node ends with the file */
+            zu32 memf;                  /* the last HUNK_END missing: the node ends with the file; so do hunks of size 0 that */
+            if (body)                   /* only the header lists (Textra 1.16; AmigaOS takes it, d57 29.4) */
+                cur++;
+            while (cur < n && !zh_hunk_size(w->f, li, cur, &memf))
+                cur++;
+            if (cur == n) {
                 if (inf)
                     inf->end = w->pos;
                 return 0;

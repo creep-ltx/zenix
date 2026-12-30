@@ -1938,7 +1938,9 @@ int main(int argc, char **argv)
     gx_vecs();
     trap0 = *(volatile u32 *)0x80u;
     sys3(103, GUEST_BLIT_OP, (u32)&gx_blits, 0);
-    u32 rc = gx_run((G.seglist << 2) + 4, top, wb ? 0 : (u32)args, wb ? 0 : k);
+    static u8 none[8];                  /* from the Workbench: no arguments, but a0 at memory: a startup code that ends "them"
+                                         * with a 0 before it looks (UltimateSPY) writes here */
+    u32 rc = gx_run((G.seglist << 2) + 4, top, wb ? (u32)none + 4 : (u32)args, wb ? 0 : k);
     gx_flush_all();
     if (getenv("ZINE_GDEBUG")) {
         extern void gx_mem_report(void);

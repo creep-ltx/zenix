@@ -255,10 +255,19 @@ static void test_hunk(void)
               "hunk: the cruncher's form loaded, its second hunk empty and relocated to");
         if (!r)
             free_all(s2, 2, &a);
+        memcpy(F, k2, dat);             /* ended by the file after its first hunk: the second, of size 0, is empty (Textra) */
+        FL = dat - 12;
+        r = zh_check(F, FL, "short", &inf, msg, sizeof msg);
+        CHECK(r == 0 && inf.nhunks == 2 && inf.end == FL, "hunk: an empty last hunk only in the header taken (%s)", msg);
+        r = r ? r : zh_load(F, FL, &inf, &ops, s2, &sl);
+        CHECK(r == 0 && a.live == 2 && zbe32(s2[1].p) == 8 && zbe32(s2[1].p + 4) == 0, "hunk: it is loaded, empty");
+        if (!r)
+            free_all(s2, 2, &a);
         /* a node's hunks still all come before its HUNK_BREAK: the same form inside a node is refused (zovl's
          * nodes), and a root ending with the file before its last hunk (Animotion) stays refused */
         memcpy(F, k2, dat);
         FL = dat - 12;
+        F[27] = 1;                      /* the second hunk one longword in the header */
         CHECK(zh_check(F, FL, "cut", &inf, msg, sizeof msg) == -ZE_NOEXEC && strstr(msg, "ends before its last hunk"),
               "hunk: the root cut after its first hunk refused (%s)", msg);
     }
