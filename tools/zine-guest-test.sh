@@ -1226,7 +1226,7 @@ e_checks() {    # $1 the part
     check "$1: BOOPSI loaded only when a program calls it (ghello: never)" $?
     has 'zine: gboopsi: boopsi.library 40.1 loaded from /lib/zine/libs/boopsi.library'
     check "$1: boopsi.library loaded on demand at gboopsi's first BOOPSI call" $?
-    for t in setfunction rootclass freeclass icclass modelclass disposed unknown tags iffparse matchix calls gadgets frameiclass sysiclass gadgetmethod drawn 'gadget rastport' freed; do
+    for t in setfunction rootclass freeclass icclass modelclass disposed unknown tags iffparse matchix calls gadgets frameiclass sysiclass "texts' pens" gadgetmethod drawn 'gadget rastport' freed; do
         has "^gboopsi: $t ok\$"; check "$1: gboopsi $t" $?
     done
     has '^gboopsi: update 1 ' && has '^gboopsi: up 1 1$'

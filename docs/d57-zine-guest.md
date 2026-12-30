@@ -4947,3 +4947,15 @@ screen), and drawing a gadget marks its place and a little around it as changed,
 Ishid-o-matic's archive has `narrowpenguin.font` and its folder beside the program, for its installer to copy to FONTS:. The program ended with
 "OpenFont failed!". The program's own folder is now the last one FONTS: looks in, after its `Fonts` (23.26). As there, AmigaOS does not do this; it can only
 find what nothing else has. **Checks:** `gcalls` ("own Libs and Fonts").
+
+### 25.9 A label's pens (2026-12-30)
+
+SoundPlayer's requests were empty: its IntuiTexts carry pen 0 and it leaves the colour to the class. Measured with a test program on AmigaOS 3.1:
+
+- **`itexticlass`** draws the whole chain of `IA_Data` in `IA_FGPen` and JAM1; the texts' own pens and mode are not looked at.
+- **`IA_FGPen`** is 0 in every image that was not given one (it was 1 here).
+- **`frbuttonclass`** draws a `GA_IntuiText` in TEXTPEN, selected in FILLTEXTPEN, and JAM1. **`buttongclass`** draws its image only, never a label.
+- **`IM_FRAMEBOX`** leaves 2, 4, 6 and 8 pixels at the sides and 2, 2, 3 and 4 above and below, for `FRAME_DEFAULT`, `FRAME_BUTTON`,
+  `FRAME_RIDGE` and `FRAME_ICONDROPBOX`: a button around "HI" is 24 x 12 (it was 20 x 10).
+
+**Checks:** `gboopsi` ("texts' pens").

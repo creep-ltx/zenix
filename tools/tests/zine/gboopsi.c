@@ -46,6 +46,10 @@ void *memcpy(void *d, const void *s, unsigned long n) { u8 *p = d; const u8 *q =
 #define GA_Height 0x80030007u
 #define GA_Image 0x8003000Au
 #define GA_ID 0x80030010u
+#define GA_IntuiText 0x80030022u
+#define GA_DrawInfo 0x80030021u
+#define IA_FGPen 0x80020005u
+#define IA_Data 0x80020007u
 #define GA_RelVerify 0x80030016u
 #define GA_Previous 0x8003001Fu
 #define PGA_Freedom 0x80031001u
@@ -241,6 +245,29 @@ static void check_images(u8 *w, u16 *pens)
     dispose(si);
 }
 
+/* an IntuiText in itexticlass and in frbuttonclass: IA_FGPen and TEXTPEN, JAM1, not its own pens (d57 25.9: as measured on 3.1) */
+static void check_texts(u8 *w, u16 *pens)
+{
+    void *dri = (void *)C(Int, -690, _r[A0] = *(u32 *)(w + 46));
+    static u32 it[5];
+    *(u8 *)it = 0, *((u8 *)it + 1) = 2, *((u8 *)it + 2) = 1, it[3] = (u32)"HH";    /* pens 0 and 2, JAM2 */
+    u32 xt[] = { IA_Data, (u32)it, IA_FGPen, 3, 0 }, ft[] = { IA_FrameType, 1, 0 };
+    u8 *im = new_obj(0, "itexticlass", xt), *fr = new_obj(0, "frameiclass", ft);
+    u32 bt[] = { GA_Left, 240, GA_Top, 110, GA_Image, (u32)fr, GA_IntuiText, (u32)it, GA_DrawInfo, (u32)dri, 0 };
+    u8 *g = new_obj(0, "frbuttonclass", bt);
+    if (!im || !g) {
+        ok("texts' pens", 0, (u32)im, (u32)g);
+        return;
+    }
+    C(Int, -114, _r[A0] = (u32)rp, _r[A1] = (u32)im, _r[D0] = 240, _r[D1] = 130);
+    C(Int, -438, _r[A0] = (u32)w, _r[A1] = (u32)g, _r[D0] = 0, _r[D1] = 1, _r[A2] = 0);
+    C(Int, -432, _r[A0] = (u32)g, _r[A1] = (u32)w, _r[A2] = 0, _r[D0] = 1);
+    u32 a = px(240, 130) << 8 | px(247, 130) << 4 | px(240, 130 + 3), b = px(244, 112) << 4 | px(251, 112);
+    ok("texts' pens", a == (3u << 8 | px(239, 130) << 4 | 3) && b == ((u32)pens[2] << 4 | pens[7]), a, b);
+    C(Int, -228, _r[A0] = (u32)w, _r[A1] = (u32)g);     /* RemoveGadget */
+    dispose(g), dispose(fr), dispose(im);
+}
+
 static void check_tags(void)
 {
     u32 tl[] = { TAG_USER + 1, 1, TAG_USER + 2, 2, TAG_USER + 3, 3, 0 }, keep[] = { TAG_USER + 1, TAG_USER + 3, 0 };
@@ -404,6 +431,7 @@ int gmain(void)
     void *dri = (void *)C(Int, -690, _r[A0] = *(u32 *)(w + 46));
     u16 *pens = *(u16 **)((u8 *)dri + 4);
     check_images(w, pens);
+    check_texts(w, pens);
     C(Int, -438, _r[A0] = (u32)w, _r[A1] = (u32)but, _r[D0] = (u32)-1, _r[D1] = (u32)-1, _r[A2] = 0);   /* AddGList */
     C(Int, -432, _r[A0] = (u32)but, _r[A1] = (u32)w, _r[A2] = 0, _r[D0] = (u32)-1);                     /* RefreshGList */
     u32 top20[] = { PGA_Top, 20, 0 }, dm[3] = { OM_SET, (u32)top20, 0 }, top40[] = { PGA_Top, 40, 0 };

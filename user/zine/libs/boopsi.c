@@ -306,6 +306,17 @@ static void erase(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1)
 static void drawimage(u8 *rp, u8 *im, s32 x, s32 y) { C(Int, -114, _r[A(0)] = (u32)rp, _r[A(1)] = (u32)im, _r[D(0)] = (u32)x, _r[D(1)] = (u32)y); }
 static void drawborder(u8 *rp, u8 *b, s32 x, s32 y) { C(Int, -108, _r[A(0)] = (u32)rp, _r[A(1)] = (u32)b, _r[D(0)] = (u32)x, _r[D(1)] = (u32)y); }
 static void printitext(u8 *rp, u8 *it, s32 x, s32 y) { C(Int, -216, _r[A(0)] = (u32)rp, _r[A(1)] = (u32)it, _r[D(0)] = (u32)x, _r[D(1)] = (u32)y); }
+/* an IntuiText chain in one pen, JAM1, whatever its own pens and mode say (25.9; the program's structures untouched) */
+static void itext_pen(u8 *rp, const u8 *it, u32 pn, s32 x, s32 y)
+{
+    for (int k = 0; it && k < 64; k++, it = (const u8 *)P32(it, 16)) {
+        u32 c[5];
+        for (int i = 0; i < 5; i++)
+            c[i] = P32(it, 4 * i);
+        ((u8 *)c)[0] = (u8)pn, ((u8 *)c)[2] = 0, c[4] = 0;
+        printitext(rp, (u8 *)c, x, y);
+    }
+}
 static u32 itextlen(u8 *it) { return C(Int, -330, _r[A(0)] = (u32)it); }
 static u32 textlen(u8 *rp, const char *s, u32 n) { return C(Gfx, -54, _r[A(1)] = (u32)rp, _r[A(0)] = (u32)s, _r[D(0)] = n); }
 static void text(u8 *rp, const char *s, u32 n) { C(Gfx, -60, _r[A(1)] = (u32)rp, _r[A(0)] = (u32)s, _r[D(0)] = n); }
@@ -716,7 +727,6 @@ static u32 image_d(u8 *cl, u8 *o, u32 *msg)
             return 0;
         P16(n, IM_Width) = 80, P16(n, IM_Height) = 40;    /* imageclass's own size when none is given */
         P16(n, IM_Depth) = CUSTOMIMAGEDEPTH;
-        P8(n, IM_PlanePick) = 1;
         im_set(n, (u32 *)msg[1]);
         return (u32)n;
     }
@@ -827,9 +837,7 @@ static u32 frame_d(u8 *cl, u8 *o, u32 *msg)
     }
     case IM_FRAMEBOX: {                 /* contents box -> frame box (msg[1] -> msg[2], IBoxes) */
         s16 *in = (s16 *)msg[1], *out = (s16 *)msg[2];
-        int mx = f->type == 2 || f->type == 3 ? 4 : 2, my = f->type == 2 || f->type == 3 ? 2 : 1;
-        if (f->type == 3)
-            mx = 6, my = 3;
+        int ty = f->type & 3, mx = 2 + 2 * ty, my = ty < 2 ? 2 : ty + 1;     /* (as 3.1 answers, 25.9) */
         if (!in || !out)
             return 0;
         if (msg[4] & FRAMEF_SPECIFY) {  /* make do with the frame's size: the contents centred */
@@ -1020,13 +1028,13 @@ static u32 fillrect_d(u8 *cl, u8 *o, u32 *msg)
     }
 }
 
-/* itexticlass: the IntuiText chain of IA_Data at the image's place */
+/* itexticlass: the IntuiText chain of IA_Data at the image's place, in IA_FGPen (0 when not given) */
 static u32 itext_d(u8 *cl, u8 *o, u32 *msg)
 {
     if (msg[0] == IM_DRAW || msg[0] == IM_DRAWFRAME) {
         u8 *rp = (u8 *)msg[1];
         if (rp && P32(o, IM_ImageData))
-            printitext(rp, (u8 *)P32(o, IM_ImageData), (s16)(msg[2] >> 16) + (s16)P16(o, IM_Left),
+            itext_pen(rp, (u8 *)P32(o, IM_ImageData), P8(o, IM_PlanePick), (s16)(msg[2] >> 16) + (s16)P16(o, IM_Left),
                        (s16)msg[2] + (s16)P16(o, IM_Top));
         return 1;
     }
@@ -1185,7 +1193,7 @@ static void label(u8 *g, u8 *rp, u8 *dri, s32 x, s32 y, s32 w, s32 h, int sel)
                          sel ? IDS_SELECTED : IDS_NORMAL, dri);
         break;
     default:
-        printitext(rp, t, x + (w - (s32)itextlen(t)) / 2, y + (h - 8) / 2);
+        itext_pen(rp, t, pen(dri, sel ? FILLTEXTPEN : TEXTPEN), x + (w - (s32)itextlen(t)) / 2, y + (h - 8) / 2);
         break;
     }
 }
@@ -1235,10 +1243,7 @@ static u32 button_d(u8 *cl, u8 *o, u32 *msg)
         u8 *rp = (u8 *)msg[2], *gi = (u8 *)msg[1];
         if (!rp)
             return 0;
-        int sel = (int)button_render(o, gi, rp);
-        s32 x, y, w, h;
-        gbox(o, gi, &x, &y, &w, &h);
-        label(o, rp, gdri(gi), x, y, w, h, sel);
+        button_render(o, gi, rp);       /* (its image alone: only frbuttonclass draws a label, 25.9) */
         return 1;
     }
     case GM_HITTEST:
