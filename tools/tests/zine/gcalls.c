@@ -1218,11 +1218,13 @@ __asm__("trapt: lea 0x84.w,%a0\n move.l (%a0),-(%sp)\n move.l 8(%a0),-(%sp)\n mo
         ".data\nthflag: .word 0\n.balign 4\n.text");
 /* (23.27) traps to the task's own handler (tc_TrapCode): the vector's number on the stack, then the frame. #0, which is a
  * Zenix call's too, with a text's address in d0 as Blitz Basic's programs give it, and #5 */
-void tc0(void), tcq(void), tch(void);
+void tc0(void), tcq(void), tch(void), tci(void), tcs(void);
 extern volatile u32 tcn[2];
 __asm__("tc0: move.l #tcn,%d0\n trap #0\n move.l %d0,tcn+4\n rts\n"
         "tcq: trap #5\n rts\n"
         "tch: move.l (%sp)+,%d1\n add.l %d1,tcn\n rte\n"
+        "tci: .short 0x4AFC\n .short 0xA123\n .short 0xFE3F\n rts\n"        /* illegal, a line-A, an Apollo 68080's */
+        "tcs: move.l (%sp)+,%d1\n lsl.l #8,%d0\n or.l %d1,%d0\n addq.l #2,2(%sp)\n rte\n"
         ".data\n.balign 4\ntcn: .long 0,0\n.text");
 static void check_traps(void)
 {
@@ -1236,7 +1238,12 @@ static void check_traps(void)
     *(u32 *)(t + 50) = 0;
     __asm__ volatile("addq.l #1,%0\n\ttrapv\n\taddq.l #1,%1" : "+d"(big), "+d"(z));
     ok("trapv", z == 1, z, 0);
+    *(u32 *)(t + 50) = (u32)tcs;
+    register u32 seen __asm__("d0") = 0;
+    __asm__ volatile("jbsr tci" : "+d"(seen) : : "d1", "cc", "memory");
+    u32 vs = seen;
     *(u32 *)(t + 50) = was;
+    ok("instructions the CPU lacks", vs == 0x040A0B, vs, 0);
     ok("a task's own traps", a == 32 && tcn[0] == 32 + 37 && tcn[1] == (u32)tcn, a, tcn[0]);
 }
 #define HI 0x5A7B0000u

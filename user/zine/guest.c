@@ -1295,10 +1295,11 @@ void gx_signal(int sig, u32 d1, u32 *f)
         f[17] = h;
         return;
     }
-    /* a trap with the task's own handler (tc_TrapCode, 23.23): exec gives it the vector's number, then the frame, on a
+    /* a trap, or an instruction this CPU lacks (GrafX2 looks for a 68080 so), with the task's own handler (tc_TrapCode,
+     * 23.23, 25.11): exec gives it the vector's number, then the frame, on a
      * supervisor stack; its rte comes back to the program's stack, which it may have moved (move An,usp) */
     static u32 *tstk;
-    h = (vec - 32 < 16 || vec - 5 < 3) && !tsp ? P32(EXEC(ZO_ExecBase_ThisTask), ZO_Task_tc_TrapCode) : 0;
+    h = (vec - 32 < 16 || vec - 4 < 4 || vec - 10 < 2) && !tsp ? P32(EXEC(ZO_ExecBase_ThisTask), ZO_Task_tc_TrapCode) : 0;
     if (h && !(h & 1) && (tstk || (tstk = (u32 *)gx_alloc(4096, MEMF_PUBLIC)))) {
         tsp = r[15];
         u32 sp = r[15] = (u32)tstk + 4096 - 12;

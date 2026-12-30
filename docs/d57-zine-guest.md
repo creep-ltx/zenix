@@ -4968,3 +4968,9 @@ SoundPlayer's requests were empty: its IntuiTexts carry pen 0 and it leaves the 
 `CreateNewProc` gives `NP_Arguments` to the new process in a0, their length in d0, as a copy of its own (SDL starts its threads so; it was 0).
 asl's screen mode window lists up to 48 modes (16 before), as a graphics card's come after the chips' (docs/d137-zine-rtg.md).
 **Checks:** `ghello` ("child's arguments"), `tools/zine-card-test.sh`.
+
+### 25.11 A program that asks the CPU what it can do (2026-12-30)
+
+GrafX2 runs an instruction only the Apollo 68080 has, with a handler in `tc_TrapCode` that notes the failure and steps over it. The task's handler
+now gets the vectors 4, 10 and 11 (an illegal instruction, line-A, line-F) as it got traps and divisions (23.23, 23.52); without a handler the
+program ends with its line, as before. **Checks:** `gcalls` ("instructions the CPU lacks").
