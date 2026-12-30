@@ -1742,8 +1742,11 @@ int gmain(void)
         pr("gcalls: end\n", 0, 0, 0);
         return 0;
     }
-    if (as && as[0] == 't') {           /* "take": its own interrupt handler, then waiting for it: ZINE ends it (23.19) */
-        C(Sys, -120);
+    if (as && as[0] == 't') {           /* "take", "take blitter": its own interrupt handler, then waiting for it: ZINE ends it (23.19, 29.4) */
+        if (as[4] == ' ')
+            C(Gfx, -456);               /* OwnBlitter */
+        else
+            C(Sys, -120);
         *(volatile u32 *)0x6C = (u32)vblank;
         for (;;)
             ;

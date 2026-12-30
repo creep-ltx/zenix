@@ -464,9 +464,12 @@ void g_RemICRVector(u8 *res, u32 bit, u8 *is)
 u32 g_AbleICR(void) { return tint ? 1u << tbit : 0; }
 u32 g_SetICR(void) { return 0; }
 
-/* OwnBlitter() (-456): the blit that runs has ended (DisownBlitter: nothing) */
+/* OwnBlitter() (-456): the blit that runs has ended (DisownBlitter: nothing). Also what a program that takes the machine over
+ * without a Disable calls first (Turbo Hockey, 29.4): looked at as after one */
 void g_OwnBlitter(void)
 {
+    if (!gx_watching)
+        gx_watch();
     if (!prot_full())
         for (u32 t = sys_hrtime(); (*(volatile u16 *)0xDFF002 & 0x4000) && sys_hrtime() - t < 70000;)
             ;

@@ -5201,5 +5201,7 @@ Three programs of one batch ended here and start on AmigaOS 3.2.
 - **From the Workbench a0 points at memory** (8 bytes of nothing, d0 0), not at 0, for startup codes of that kind.
 - **Hunks of size 0 that only the header lists** may be missing at the end of the file (Textra 1.16's third): they are allocated, empty. A file that ends
   before a hunk with a size is still refused. Both modes. Checked by `tools/host/zine-test.sh`.
+- **`OwnBlitter` starts the look for a takeover** (23.19), as `Disable` does. Turbo Hockey (Blitz Basic) calls no other function before it puts its own handlers
+  in the vectors and waits for them: it stood still with no window and no word, now `zine` says it needs the whole machine. Checked by `gcalls take blitter`.
 
 ANSIEd's demo works on AmigaOS and not here: it calls dos 28 bytes under its base, a BCPL entry in the middle of a vector, to start a console handler of its own. It says "finddevice failed" in a requester.
