@@ -3238,7 +3238,7 @@ Devices: audio.device), cia.resource's and exec's autodocs; HippoPlayer 2.67's o
 - **The chips.** Without memory protection they are open, as ever (D8). With it: the custom chips' page can be read
   (VPOSR, DMACONR), and written only while the program holds the channels (`GUEST_CHIPS`), only when root or a member
   of the group zine started it, never with `MMU=STRICT`: the blitter and the Copper reach all chip RAM, so this is the
-  trust that `zine -t` already asks for. The CIAs' addresses and the clock's show a page of the guest's own: LED,
+  trust that `zine -t` already asks for (`OwnBlitter` ends it: 29.28). The CIAs' addresses and the clock's show a page of the guest's own: LED,
   mouse button and timer writes do no harm, and the runtime reads timer B's period from it.
 - `OwnBlitter` waits for a running blit when there is no protection (the display server's own blits are not
   held off: 22.4), `BitMapScale` and `ScalerDiv`, `ClearEOL`, `VideoControl` (nothing), `InitRequester`, `Request`
@@ -5376,3 +5376,14 @@ While a program waits in a console read the desktop's events are now taken at ev
 copy of the clock (23.38), which the kernel writes only when it finds the program running: one asleep in the read got no more of them.
 
 **Checks:** `gcon win` (part k): a line typed and edited, an arrow in raw mode, the window gone after `Close`; VoiceTest.
+
+### 29.28 The blitter of a program that holds the sound channels (2026-12-31)
+
+MineRunner (a game on a screen of its own) takes audio.device's four channels and then draws its figures with the blitter's registers. Its title came without
+the logo and the figures. An open of audio.device gives the program the chips' page (22.1), so its writes never came to the runtime's blitter (23.21): they started
+the real one, with addresses the runtime had given it in fast RAM. The blitter knows only the chip RAM part of such an address, so the pictures went to
+places in chip RAM that were not the program's. Now `OwnBlitter` takes the page back when memory protection is on: Paula's registers are passed on one by one from then on (23.33), as
+for a player without audio.device, and the blits are done by the runtime, in the program's own memory. A program that holds the channels and starts the
+blitter without `OwnBlitter` is as before. Without memory protection nothing changes.
+
+**Checks:** `gblit a` (parts m and f): the six sums again with the channels held; MineRunner.

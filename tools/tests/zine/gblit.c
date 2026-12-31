@@ -148,6 +148,13 @@ int gmain(void)
         return 20;
     const u8 *as = (const u8 *)C(Dos, -534);
     A = (u16 *)m, B = A + WORDS, S = B + WORDS, D = S + WORDS;
+    static u8 io[68], port[36], all = 15;       /* "gblit a": audio.device's four channels held meanwhile (29.28) */
+    if (as && as[0] == 'a') {
+        port[14] = 2;                           /* (PA_IGNORE) */
+        *(u32 *)(port + 20) = (u32)(port + 24), *(u32 *)(port + 28) = (u32)(port + 20);
+        *(u32 *)(io + 14) = (u32)port, *(u32 *)(io + 34) = (u32)&all, *(u32 *)(io + 38) = 1;
+        pr("gblit: audio %ld\n", C(Sys, -444, _r[A0] = (u32)"audio.device", _r[A1] = (u32)io), 0);
+    }
     if (as && as[0] == 's')
         show();
     else {
@@ -161,6 +168,8 @@ int gmain(void)
         pr("gblit: forms %08lx\n", insns(), 0);
         C(Gfx, -462);
     }
+    if (io[20] | io[21] | io[22] | io[23])
+        C(Sys, -450, _r[A1] = (u32)io);
     C(Sys, -210, _r[A1] = (u32)m, _r[D0] = WORDS * 8);
     pr("gblit: end\n", 0, 0);
     return 0;

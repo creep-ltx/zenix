@@ -240,6 +240,15 @@ static s32 chip_on(int how)             /* ... had: 1 the chips' page, 2 Paula's
         gx_chip = (u8)how;
     return e;
 }
+/* (29.28) a program that takes the blitter too: with the chips' page its registers would start the real one, with addresses the
+ * runtime gave it in fast RAM. From here on it has Paula's registers alone, and its blits are done in gblit.c */
+static u8 blits;
+void gx_player_blits(void)
+{
+    blits = 1;
+    if (gx_chip == 1)
+        chip_on(2);
+}
 static void why_not(s32 e)
 {
     if (snd < 0)
@@ -329,8 +338,8 @@ static s32 allocate(u8 *io)
         u32 m = map[k] & 15;
         if ((m & used) || (!m && map[k]))
             continue;
-        if (m && gx_chip != 1 && !gx_audio_on) {        /* it may be a player: the chip too, when it can be had */
-            s32 e = chip_on(1);
+        if (m && gx_chip != (blits ? 2 : 1) && !gx_audio_on) {        /* it may be a player: the chip too, when it can be had */
+            s32 e = chip_on(blits ? 2 : 1);
             int all = m == 15 && n == 1;
             if (e < 0) {
                 if (all)

@@ -430,6 +430,7 @@ extern volatile u32 gx_tick;            /* gres.c: the clock without a system ca
 #define GUEST_PAULA_OP 7                /* ... one write to Paula's registers (23.33) */
 extern u8 gx_chip;                      /* gaudio.c: 1 the program has the chips' page, 2 its writes to Paula are passed on */
 void gx_player_off(void);
+void gx_player_blits(void);             /* ... it took the blitter: not 1 any more (29.28) */
 int gx_player(void);                    /* ... it writes Paula without audio.device: 2 from here on, when it can be had */
 extern u8 *gx_audio;                    /* gaudio.c: audio.device's base, made when first opened */
 extern u8 gx_audio_on;                  /* ... its CMD_WRITEs are playing */

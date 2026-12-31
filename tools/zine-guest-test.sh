@@ -1176,6 +1176,9 @@ blit_checks() {     # $1 the part: the sums are the real blitter's (gblit run on
         has "^gblit: $t\$"; check "$1: a program that owns the blitter: ${t% *} as the real one's" $?
     done
     has '^gblit-rc=0-73'; check "$1: gblit ends with status 0" $?
+    has '^gblit: audio 0$' && has '^gblit-a=0-75' && [ "$(grep -ac '^gblit: [a-z]* [0-9A-F]\{8\}' "$L")" = 12 ] &&
+        [ "$(grep -a '^gblit: [a-z]* [0-9A-F]\{8\}' "$L" | sort -u | wc -l)" = 6 ]
+    check "$1: ... the same sums while it holds audio.device's four channels (29.28)" $?
     has '^ggels-rc=0-74' && has "^$(sha256sum < tools/tests/zine/ggels.txt | cut -d' ' -f1)  /tmp/gg.txt"
     got=$?; check "$1: GELs (Bobs, collisions, AnimObs): ggels' $(wc -l < tools/tests/zine/ggels.txt) lines as AmigaOS 3.2.1 gives them (tools/tests/zine/ggels.txt)" $got
     [ "$1" = m ] || return
@@ -1714,6 +1717,8 @@ EOS
         { hello; desk; gblit_show; ggad; [ -z "${NOAMINET-}" ] && { cwsetup; m_c; m_d; }; [ -z "${NOMUI-}" ] && m_e; m_s; cat <<'EOS'
 send zine -g /tests/zine/gblit; echo gblit-rc=$?-$((40+33))\r
 wait -73 120
+send zine -g /tests/zine/gblit a; echo gblit-a=$?-$((40+35))\r
+wait gblit-a=[0-9]*-75 120
 send zine -g /tests/zine/ggels > /tmp/gg.txt; echo ggels-rc=$?-$((40+34)); sha256sum /tmp/gg.txt; tail -n 1 /tmp/gg.txt; echo gg-$((40+36))\r
 wait gg-76 120
 send zine -g /tests/zine/gpoke; echo gpoke-rc=$?-$((40+4))\r
@@ -1940,6 +1945,8 @@ send zine -g /tests/zine/gcalls; echo gcalls-rc=$?-$((40+39))\r
 wait -79 120
 send zine -g /tests/zine/gblit; echo gblit-rc=$?-$((40+33))\r
 wait -73 120
+send zine -g /tests/zine/gblit a; echo gblit-a=$?-$((40+35))\r
+wait gblit-a=[0-9]*-75 120
 send zine -g /tests/zine/gint; echo gint-rc=$?-$((40+34))\r
 wait gint-rc=[0-9]*-74 120
 send zine -g /tests/zine/gplay tracker; echo tracker-rc=$?-$((40+14))\r

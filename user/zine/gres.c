@@ -505,7 +505,9 @@ void g_OwnBlitter(void)
 {
     if (!gx_watching)
         gx_watch();
-    if (!prot_full())
+    if (prot_full())
+        gx_player_blits();
+    else
         for (u32 t = sys_hrtime(); (*(volatile u16 *)0xDFF002 & 0x4000) && sys_hrtime() - t < 70000;)
             ;
 }
