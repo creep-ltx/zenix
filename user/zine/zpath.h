@@ -10,7 +10,7 @@
 #include "zcore.h"
 
 #define ZA_MAX      8                   /* assigns */
-#define ZA_TGT      3                   /* directories of one assign (a multi-directory assign) */
+#define ZA_TGT      5                   /* directories of one assign (LIBS: starts with 3: room for a program to add its own) */
 #define ZA_NAMEMAX  30                  /* bytes of an assign's name, without its ':' */
 #define ZA_PATHMAX  95                  /* bytes of a directory's path */
 #define ZA_DEPTH    4                   /* assigns followed through other assigns */

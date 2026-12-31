@@ -1338,7 +1338,7 @@ MakeFunctions and the semaphores, the RKRM Devices manual for audio.device, the 
   (AllocMem, grown as written, up to 32 files, names without case as AmigaDOS's) and can be read back, sought, loaded
   with `LoadSeg`, opened as a library and deleted; it is gone with the session (owner answer 3). A write anywhere else
   still keeps nothing; the program's own files stay read-only (since 16.9 every path keeps what is written).
-- **Assigns** (`user/zine/zpath.c`, plain C with a host test): up to 8 names of up to 3 directories each, followed by
+- **Assigns** (`user/zine/zpath.c`, plain C with a host test): up to 8 names of up to 5 directories each (3 until 2026-12-31: LIBS: starts with 3, so `Assign LIBS: NAME ADD` had no room), followed by
   `Open`, `LoadSeg`, `DeleteFile` and `OpenLibrary` (each directory in turn when looking a file up; the first when
   creating one; an assign through another followed up to 4 times). At the start `LIBS:` is `SYS:LIBS` (the program's
   volume's `LIBS` directory), `PROGDIR:` and `RAM:`. **Execute of an Assign** ("Assign NAME: DIR...", with or without
@@ -2645,7 +2645,7 @@ zine.blob 156,060.
 ### 16.26 Assigns a program makes itself (2026-12-28)
 
 Liga3 (AMOS, a league table) stopped at dos `AssignLock` (-612). It, `AssignLate` and `AssignPath` (-618, -624), `AssignAdd`
-(-630) and `RemAssignList` (-636) now set the table that an executed `Assign` command sets (16.8): 8 names with 3 folders
+(-630) and `RemAssignList` (-636) now set the table that an executed `Assign` command sets (16.8): 8 names with 5 folders
 each, for the session. A path given to AssignLate or AssignPath is kept as written and followed when it is used. When there is
 no room, the call answers FALSE and the session says so; the lock then stays the caller's, as AmigaOS has it. RemAssignList
 never unlocks the lock it is given.

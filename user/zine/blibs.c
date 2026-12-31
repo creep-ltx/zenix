@@ -1661,7 +1661,7 @@ static u32 as_set(const char *name, const char *path, int add)
     if (e) {
         Z.ioerr = e == -ZE_NOSPC ? 103 : 120;   /* ERROR_NO_FREE_STORE */
         if (e == -ZE_NOSPC)
-            say3("ZINE: no room for the assign ", name, " (8 names, 3 directories each)\n");
+            say3("ZINE: no room for the assign ", name, " (8 names, 5 directories each)\n");
     }
     return e ? 0 : (u32)-1;
 }
@@ -2136,7 +2136,7 @@ static u32 exec_line(const char *line, u32 n, u32 out, int *stop, u32 *next)
         return (u32)-1;
     }
     if (a) {
-        say3(a > 0 ? ": an Assign ZINE has no room for (8 names, 3 directories each), answered as done\n"
+        say3(a > 0 ? ": an Assign ZINE has no room for (8 names, 5 directories each), answered as done\n"
                    : ": an Assign ZINE does not do (it does NAME: DIR..., ADD and REMOVE), answered as done\n", "", "");
         return (u32)-1;
     }

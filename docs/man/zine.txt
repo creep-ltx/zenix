@@ -134,7 +134,7 @@ DESCRIPTION
     "done". A name that is no file answers "failed". The output names
     each command and what was done. An Assign command ("Assign LIBS:
     Ram:", also as "C:Assign" or "Ram:Assign") ZINE does itself: up to
-    8 names of up to 3 directories each, those that the program sets
+    8 names of up to 5 directories each, those that the program sets
     with dos's own Assign calls included.
 
     A program may write files on any path (RAM:, T:, ENV:, its own

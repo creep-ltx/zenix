@@ -888,8 +888,8 @@ static void test_path(void)
     cmd = "Assign X:";
     CHECK(za_parse(cmd, strlen(cmd), &c) == 1 && za_apply(&t, &c) == 0 && za_expand(&t, "X:f", 0, o, sizeof o) &&
           !strcmp(o, "X:f"), "path: an assign removed");
-    cmd = "Assign A: B: C: D: E:";
-    CHECK(za_parse(cmd, strlen(cmd), &c) == -1, "path: four directories refused");
+    cmd = "Assign A: B: C: D: E: F: G:";
+    CHECK(za_parse(cmd, strlen(cmd), &c) == -1, "path: six directories refused");
     CHECK(za_parse("Assign", 6, &c) == -1 && za_parse("assign LIST", 11, &c) == -1 && za_parse("Assign X: DISMOUNT", 18, &c) == -1,
           "path: a listing and options ZINE does not do");
     CHECK(za_parse("run >nil: assign", 16, &c) == 0 && za_parse("setpatch", 8, &c) == 0 && za_parse("", 0, &c) == 0 &&
@@ -955,8 +955,10 @@ static void test_path(void)
         e |= za_set(&t, nm, strlen(nm), d, 1, 0);
     }
     CHECK(e == 0 && za_set(&t, "N9", 2, d, 1, 0) == -ZE_NOSPC, "path: 8 assigns, the ninth refused");
-    CHECK(za_set(&t, "N0", 2, d, 1, 1) == 0 && za_set(&t, "N0", 2, d, 1, 1) == 0 && za_set(&t, "N0", 2, d, 1, 1) == -ZE_NOSPC,
-          "path: 3 directories, the fourth refused");
+    for (int i = 0; i < 4; i++)
+        e |= za_set(&t, "N0", 2, d, 1, 1);
+    CHECK(e == 0 && za_set(&t, "N0", 2, d, 1, 1) == -ZE_NOSPC, "path: 5 directories, the sixth refused");
+    CHECK(za_set(&t, "libs", 4, d, 1, 1) == 0 && za_set(&t, "LIBS", 4, d, 1, 1) == 0, "path: LIBS: as it starts takes two more");
     char lp[300];
     memset(lp, 'a', 299);
     lp[299] = 0;
