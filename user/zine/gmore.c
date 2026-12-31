@@ -135,7 +135,7 @@ u32 g_VBeamPos(void)
 }
 /* BltPattern(rp a1, mask a0, xMin d0, yMin d1, xMax d2, yMax d3, maskBPR d4) (-312): an area fill through the mask.
  * Where the mask is clear nothing is drawn, in any mode (Chess 2.02's pieces keep their squares); the pattern of
- * SetAfPt (one plane) counts within it: its 1s in FgPen, its 0s in BgPen with JAM2 */
+ * SetAfPt counts within it: its 1s in FgPen, its 0s in BgPen with JAM2 */
 void g_BltPattern(u8 *rp, const u8 *mask, s16 x0, s16 y0, s16 x1, s16 y1, u16 bpr)
 {
     if (!rp_bm(rp) || x1 < x0 || y1 < y0)
@@ -154,24 +154,27 @@ void g_BltPattern(u8 *rp, const u8 *mask, s16 x0, s16 y0, s16 x1, s16 y1, u16 bp
         u32 mod = ((u32)w + 7) >> 3;
         u8 *t = (u8 *)gx_alloc(mod * (u32)h, MEMF_PUBLIC);
         s8 sz = (s8)P8(rp, 29);
-        u32 rows = 1u << ((sz < 0 ? -sz : sz) & 7);
+        u32 rows = 1u << ((sz < 0 ? -sz : sz) & 15), n = sz < 0 ? P8(rp_bm(rp), ZO_BitMap_Depth) : 1;
+        u8 wr = P8(rp, RP_Mask);
         zd_clip.fixed = 0;
         zd_enter(rp);                   /* (the pattern lies still in the bitmap, as in bdraw.c's fill) */
         u32 ox = (u32)(x0 + zd_clip.dx) & 15, oy = (u32)(y0 + zd_clip.dy);
-        for (u32 inv = 0; t && inv <= ((md & 3) == 1); inv++) {
+        for (u32 i = 0, both = (md & 3) == 1; t && i < (n > 8 ? 8 : n) << both; i++) {  /* (29.20: a size below 0, a pattern a plane) */
+            u32 inv = both & i, k0 = i >> both;
+            if (sz < 0)
+                P8(rp, RP_Mask) = wr & (u8)(1u << k0);
             for (u32 y = 0; y < (u32)h; y++) {
-                u32 pw = pat[(oy + y) & (rows - 1)];
+                u32 pw = pat[k0 * rows + ((oy + y) & (rows - 1))];
                 pw = (pw << 16 | pw) >> (16 - ox) & 0xFFFF;     /* bit 15 the mask's first pixel */
                 if (inv)
                     pw = ~pw;
                 for (u32 k = 0; k < mod; k++)
                     t[y * mod + k] = mask[y * bpr + k] & (u8)(k & 1 ? pw : pw >> 8);
             }
-            if (inv)
-                P8(rp, RP_FgPen) = P8(rp, RP_BgPen);
+            P8(rp, RP_FgPen) = inv ? P8(rp, RP_BgPen) : fg;
             g_BltTemplate(t, 0, (s16)mod, rp, x0, y0, w, h);
         }
-        P8(rp, RP_FgPen) = fg;
+        P8(rp, RP_FgPen) = fg, P8(rp, RP_Mask) = wr;
         if (t)
             zx_FreeMem((u32)t, mod * (u32)h);
     }

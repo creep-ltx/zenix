@@ -74,6 +74,9 @@ static void scene(u8 *rp, int xor)      /* what is drawn on both: pens 0 to 15 *
     P32(rp, 8) = (u32)patt, P8(rp, 29) = 2;             /* AreaPtrn, AreaPtSz */
     pen(rp, 10), bpen(rp, 11), mode(rp, 1), fill(rp, 101, 60, 170, 100);
     pen(rp, 12), mode(rp, 0), fill(rp, 120, 50, 150, 80);
+    static const u16 multi[8 * 2] = { 0xFF00, 0xFF00, 0xF0F0, 0x0F0F, 0xCCCC, 0xCCCC, 0xAAAA, 0x5555 };      /* a pattern a plane (29.20) */
+    P32(rp, 8) = (u32)multi, P8(rp, 29) = (u8)-1;
+    pen(rp, 255), bpen(rp, 0), mode(rp, 1), fill(rp, 3, 80, 39, 98);
     P32(rp, 8) = 0, P8(rp, 29) = 0;
     pen(rp, 13), C(Gfx, -180, _r[A1] = (u32)rp, _r[D0] = 40, _r[D1] = 70, _r[D2] = 30, _r[D3] = 20);     /* DrawEllipse */
     pen(rp, 14);

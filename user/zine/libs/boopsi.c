@@ -1004,7 +1004,7 @@ static u32 fillrect_d(u8 *cl, u8 *o, u32 *msg)
             f = (struct fillr *)INST(cl, n);
             f->pat = (u16 *)get_tag(IA_APattern, 0, (u32 *)msg[1]);
             f->patsize = (u8)get_tag(IA_APatSize, 0, (u32 *)msg[1]);
-            if (f->patsize > 8)             /* 2^n lines of pattern: at most 256 (the program's array) */
+            if (f->patsize > 8 && f->patsize < 0xF8)    /* 2^n lines of pattern: at most 256 (the program's array); -n: a plane each */
                 f->patsize = 8;
             f->mode = (u8)get_tag(IA_Mode, 1, (u32 *)msg[1]);
         }

@@ -198,11 +198,30 @@ static void o_bits(u8 *bm, int x, int y, int w, int h, const u8 *src, int mod, i
     for (; x < x1 && y < y1; y++, src = src ? src + mod : 0)
         bitrow(at(bm, f, x, y), f, src, (u32)bit, x1 - x, mode & 4 ? 255 : 0, v1, v0, mode, mask);
 }
+static u32 o_get(const u8 *bm, int x, int y);
 static void o_pat(u8 *bm, int x0, int y0, int x1, int y1, const u8 *rp, u32 pen, u32 mode)
 {
     int f = cx_fmt(bm) - 1, sz = (s8)rp[29];
     const u16 *pat = (const u16 *)P32(rp, 8);
-    u32 rows = 1u << ((sz < 0 ? -sz : sz) & 7), v1 = pixel_of(bm, f, pen), v0 = pixel_of(bm, f, rp[26]);
+    u32 rows = 1u << ((sz < 0 ? -sz : sz) & 15), v1 = pixel_of(bm, f, pen), v0 = pixel_of(bm, f, rp[26]);
+    if (sz < 0) {                       /* (29.20) a pattern for each plane: each column's own pen */
+        u32 n = P8(bm, 5) > 8 ? 8 : P8(bm, 5), all = (1u << n) - 1;
+        for (int y = y0; y <= y1; y++)
+            for (int i = 0; i < 16 && x0 + i <= x1; i++) {
+                u32 m = 0, b = 15 - ((u32)(x0 + i) & 15);
+                for (u32 k = 0; k < n; k++)
+                    m |= (u32)(pat[k * rows + ((u32)y & (rows - 1))] >> b & 1) << k;
+                u32 v = pixel_of(bm, f, ((pen & m) | (rp[26] & ~m)) & all);
+                for (int x = x0 + i; x <= x1; x += 16) {
+                    if ((mode & 3) != 1) {
+                        u32 o = o_get(bm, x, y);
+                        v = pixel_of(bm, f, mode & 2 ? o ^ m : ((pen & m) | (o & ~m)) & 255);
+                    }
+                    put1(at(bm, f, x, y), f, v, rp[24]);
+                }
+            }
+        return;
+    }
     for (int y = y0; y <= y1; y++) {
         u32 pw = pat[(u32)y & (rows - 1)], two = pw << 16 | pw;
         for (int x = x0; x <= x1; ) {   /* (32 pixels of it, from a column that is the pattern's first) */

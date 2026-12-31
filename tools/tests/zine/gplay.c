@@ -138,13 +138,14 @@ static u32 tracker(void)
         if (!(r = C(Cia, -6, _r[D0] = 1, _r[A1] = (u32)tis)))
             break;
     }
+    int node = P32(Cia, 84) == (u32)tis;                        /* (the resource's own word for timer B: StopWatch looks there) */
     u32 other = C(Cia, -6, _r[D0] = 0, _r[A1] = (u32)tis);      /* (one at a time) */
     P8(at, 0x600) = (PERIOD / 2 - 1) & 255, P8(at, 0x700) = (PERIOD / 2 - 1) >> 8, P8(at, 0xF00) = 0x11;
     Delay(20);                          /* (the new period is seen after the first) */
     u32 n0 = tn;
     Delay(100);
     n0 = tn - n0;
-    say("tracker timer", !r && other && n0 >= 190 && n0 <= 206, n0, k);
+    say("tracker timer", !r && other && node && n0 >= 190 && n0 <= 206, n0, k);
     u8 *smp = (u8 *)C(Sys, -198, _r[D0] = 128, _r[D1] = 0x10002);
     CHIP(0x96) = 1, CHIP(0x9C) = 0x80;
     *(volatile u32 *)0xDFF0A0 = (u32)smp;
@@ -165,7 +166,7 @@ static u32 tracker(void)
     C(Cia, -12, _r[D0] = 1, _r[A1] = (u32)tis);
     n0 = tn;
     Delay(10);
-    say("tracker stop", tn == n0, tn - n0, 0);
+    say("tracker stop", tn == n0 && !P32(Cia, 84), tn - n0, 0);
     if (!k)                             /* (without protection it had CIA-A's timer, and this would reach the chip) */
         CHIP(0x80) = 0;
     return 0;

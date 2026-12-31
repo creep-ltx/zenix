@@ -388,9 +388,10 @@ static void fill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode)
     if (pat && (mode & 0x40)) {         /* SetAfPt's pattern (18: MUI's ghosting of a disabled object), for a program's
                                          * own RectFill and Area fills only (c_RectFillPat): each row the
                                          * pattern's word for the bitmap's row, bit 15 its column 0 modulo 16; JAM1 sets
-                                         * the 1s, JAM2 the 0s in BgPen too, COMPLEMENT flips the 1s */
+                                         * the 1s, JAM2 the 0s in BgPen too, COMPLEMENT flips the 1s. A size below 0: a
+                                         * pattern for each plane, one after another (the RKM's multi-coloured patterns, 29.20) */
         signed char sz = (signed char)rp[RP_AreaPtSz];
-        u32 rows = 1u << ((sz < 0 ? -sz : sz) & 7);
+        u32 rows = 1u << ((sz < 0 ? -sz : sz) & 15), multi = sz < 0 ? rows : 0;
         for (u32 pl = 0; pl < bm[ZO_BitMap_Depth] && pl < 8; pl++) {
             u8 *p = *(u8 **)(bm + ZO_BitMap_Planes + 4 * pl);
             if (!p || p == (u8 *)-1 || !(rp[RP_Mask] & (1u << pl)))
@@ -398,7 +399,7 @@ static void fill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode)
             int on = (pen >> pl) & 1, off = (rp[RP_BgPen] >> pl) & 1;
             for (s32 y = y0; y <= y1; y++) {
                 u8 *r = p + (u32)y * bpr;
-                u16 pw = pat[(u32)y & (rows - 1)];
+                u16 pw = pat[pl * multi + ((u32)y & (rows - 1))];
                 for (u32 b = b0; b <= b1; b++) {
                     u8 m = b == b0 ? lm : b == b1 ? rm : 0xFF, pb = (u8)(b & 1 ? pw : pw >> 8);
                     u8 m1 = m & pb, m0 = m & (u8)~pb;

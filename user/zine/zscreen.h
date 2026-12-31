@@ -12,7 +12,8 @@
 
 #define ZSR_DIRECT 101                  /* (req, private, 22.13) a1 1: the window is known to the runtime (it may draw on the
                                          * screen's planes from now on), 0: its own canvas again, 2: it is open
-                                         * and has its port (it may become the active one) */
+                                         * and has its port (it may become the active one), 3: the program draws through
+                                         * its RastPort into the BitMap a2 (1: one of the screen's, 29.20) */
 #define ZSR_ACTIVE 102                  /* (req, private, 25.1) the window gets the keys: ActivateWindow */
 
 struct zs_canvas {                      /* a window's canvas: plane after plane */

@@ -549,7 +549,7 @@ u8 gx_drawn;
 static void mark_all(void)
 {
     for (int i = 0; i < NWIN; i++)
-        if (wins[i].w)
+        if (wins[i].w && !wins[i].thru)
             dirty(&wins[i], 0, 0, wins[i].cw, wins[i].ch);
 }
 
@@ -1492,6 +1492,17 @@ void gx_drew(u8 *rp, int x0, int y0, int x1, int y1)
     }
     if (gx_layer_ok(ly))                /* (a layer of the program's own there too, 22.18) */
         dx = LY_X0(ly), dy = LY_Y0(ly);
+    u8 *bm = (u8 *)P32(rp, RP_BitMap);  /* (29.20) the window's RastPort with another BitMap in it (HelmDemo: its screen's buffers) */
+    if (bm && bm != g->bm && P32(bm, ZO_BitMap_Planes) - (u32)g->planes >= g->psize * g->np) {
+        if (g->scr) {
+            if (!g->thru && gx_wreq(g, ZSR_DIRECT, 3, (u32)bm, 0) == 1)
+                g->thru = 1;
+            gx_zs->bmdirty(bm, x0 + dx, y0 + dy, x1 + dx, y1 + dy);
+        }
+        if (!gx_watching)
+            gx_watch();
+        return;
+    }
     (rp == own_rp ? gx_gdirty : gx_dirty)(g, x0 + dx, y0 + dy, x1 + dx, y1 + dy);
 }
 /* (23.37) one pixel in a window with no clip region and nothing lying over it: programs plot whole pictures so, and the general

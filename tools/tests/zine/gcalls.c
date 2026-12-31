@@ -573,6 +573,14 @@ static void check_gfx(void)
     *(const u16 **)(rp + 8) = apt, rp[29] = 1, rp[26] = 4;
     C(Gfx, -312, _r[A1] = (u32)rp, _r[A0] = (u32)full, _r[D0] = 5, _r[D1] = 4, _r[D2] = 20, _r[D3] = 5, _r[D4] = 4);
     ok("bltpattern pattern", px(5, 4) == 4 && px(6, 4) == 3 && px(5, 5) == 3 && px(6, 5) == 4 && px(12, 4) == 3 && px(14, 4) == 2, (u32)px(5, 4), (u32)px(6, 4));
+    /* a size below 0: a pattern for each plane (29.20), as the RKM has it: APen 255, BPen 0, JAM2 */
+    static const u16 mpt[2 * 8] = { 0xFF00, 0x00FF, 0xF0F0, 0xF0F0, 0xCCCC, 0xCCCC };
+    *(const u16 **)(rp + 8) = mpt, rp[29] = 0xFF, rp[26] = 0, rp[25] = 255;
+    rect(0, 12, 31, 15);
+    C(Gfx, -312, _r[A1] = (u32)rp, _r[A0] = (u32)full, _r[D0] = 0, _r[D1] = 4, _r[D2] = 15, _r[D3] = 5, _r[D4] = 4);
+    ok("pattern in colours", px(0, 12) == 7 && px(2, 12) == 3 && px(4, 12) == 5 && px(6, 12) == 1 && px(8, 12) == 6 && px(14, 12) == 0 &&
+       px(17, 12) == 7 && px(0, 13) == 6 && px(8, 13) == 7 && px(2, 4) == 3 && px(4, 5) == 4 && px(14, 4) == 2 && rp[24] == 255,
+       (u32)px(4, 12) << 4 | (u32)px(8, 12), (u32)px(2, 4) << 4 | (u32)px(4, 5));
     *(const u16 **)(rp + 8) = 0, rp[29] = 0, rp[26] = 0;
     C(Gfx, -354, _r[A1] = (u32)rp, _r[D0] = 0);
     /* a masked picture over another: pen 6 where the mask is, pen 1 kept elsewhere */
@@ -1134,6 +1142,38 @@ static void check_onepic(void)
     if (w)
         C(Int, -72, _r[A0] = w);
     C(Int, -66, _r[A0] = s);
+}
+/* the window's RastPort with a buffer of the screen in it (29.20): what is drawn there stays, a menu's worth of windows over it too */
+static void __attribute__((noinline)) check_through(void)
+{
+    u32 st[] = { 0x80000023, 320, 0x80000024, 200, 0x80000025, 2, 0 }, s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st);
+    u32 wt[] = { 0x80000064, 0, 0x80000065, 0, 0x80000066, 320, 0x80000067, 200, 0x80000070, s, 0x8000006B, 0x800, 0 };
+    u32 w = s ? C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt) : 0;
+    u32 b0 = w ? C(Int, -768, _r[A0] = s, _r[D0] = 1) : 0, b1 = b0 ? C(Int, -768, _r[A0] = s, _r[D0] = 2) : 0;
+    if (!b1) {
+        ok("a window on a buffer", 0, w, b0);
+        return;
+    }
+    u32 sr = s + 84, wr = *(u32 *)(w + 50), own = *(u32 *)(wr + 4);
+    *(u32 *)(wr + 4) = *(u32 *)b1;
+    rbox(wr, 2, 40, 40);
+    C(Dos, -198, _r[D1] = 10);
+    u32 before = rpx(sr, 41, 41);       /* (not on the glass yet) */
+    C(Int, -780, _r[A0] = s, _r[A1] = b1);      /* ChangeScreenBuffer */
+    rbox(wr, 1, 60, 40);
+    C(Dos, -198, _r[D1] = 10);          /* (painted at the program's next wait: the window's own canvas over it, once) */
+    u32 on = rpx(sr, 41, 41) << 4 | rpx(sr, 61, 41);
+    u32 w2t[] = { 0x80000064, 30, 0x80000065, 30, 0x80000066, 100, 0x80000067, 60, 0x80000070, s, 0 };
+    u32 w2 = C(Int, -606, _r[A0] = 0, _r[A1] = (u32)w2t);
+    C(Dos, -198, _r[D1] = 10);
+    if (w2)
+        C(Int, -72, _r[A0] = w2);
+    C(Dos, -198, _r[D1] = 10);
+    u32 after = rpx(sr, 41, 41) << 4 | rpx(sr, 61, 41);
+    ok("a window on a buffer", before != 2 && on == 0x21 && w2 && after == 0x21, on, after);
+    *(u32 *)(wr + 4) = own;
+    C(Int, -774, _r[A0] = s, _r[A1] = b1), C(Int, -774, _r[A0] = s, _r[A1] = b0);
+    C(Int, -72, _r[A0] = w), C(Int, -66, _r[A0] = s);
 }
 /* a window on a BitMap of the program's own, larger than it (29.1): what is in it shown, what is drawn past the window's edge kept,
  * a gadget's picture in it too, another part shown by ScrollLayer, the program's own bytes by CopySBitMap */
@@ -2041,7 +2081,7 @@ int gmain(void)
     check_oldprop();
     check_small();
     check_colours();
-    check_insert(), check_onepic(), check_super(), check_old_look(), check_box(), check_bar();
+    check_insert(), check_onepic(), check_through(), check_super(), check_old_look(), check_box(), check_bar();
     check_registers();
     check_traps();
     check_input();

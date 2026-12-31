@@ -3230,6 +3230,7 @@ Devices: audio.device), cia.resource's and exec's autodocs; HippoPlayer 2.67's o
 - **The vertical blank** (`AddIntServer` on interrupt 5; other numbers are said once and never called), **`Cause`** (run
   at once), **`OpenResource`** for ciaa.resource and ciab.resource. `AddICRVector` gives CIA-A's timer B (any
   one of the four under memory protection: 23.33); the others are answered as taken, as on a busy Amiga: a player then tries the next.
+  The resource's own IntVectors (64 bytes in) name who has a bit: StopWatch looks there, not at the call's answer.
 - **audio.device**: an open with a channel map has all four channels: the runtime opens a frames stream at the sound
   server and gives it no frame, so sndd leaves Paula alone and every other Zenix program finds the sound busy; the
   program then writes Paula itself. A second opener gets ADIOERR_ALLOCFAILED. `CMD_WRITE` (the device playing by
@@ -5303,3 +5304,13 @@ values in D0, D1, A0 and A1. The same on both, and ZINE keeps at least these: `S
 `NameFromLock` (and what uses it: `NameFromFH`, `GetCurrentDirName`) gave the longest assign's name, so the program's own folder was `PROGDIR:`. AS-UpDown and
 AS-Montana II put `/data/standard.iff` behind it, which then means the folder above, found no picture and stayed empty. AmigaOS never answers with an assign: it is
 the volume and the whole way now, `Zenix:games/AS-UpDown`, or `RAM:` for what lies there. Checked by `gcalls program dir's name`.
+
+### 29.20 A window that draws in the screen's buffers, and patterns in colours (2026-12-31)
+HelmDemo, a presentation program, buffers its screen (`AllocScreenBuffer`) and puts the buffer it draws in into its window's own RastPort. ZINE counted that as
+drawing in the window and showed the window's canvas, still empty, over the finished page: all grey. Drawing through a window's RastPort with another BitMap in it is
+no change of the window now; when the BitMap is one of the screen's buffers, the screen is what is shown, and the window's canvas takes the picture before a menu
+or another window comes over it. Checked by `gcalls a window on a buffer`.
+
+Its background is a pattern in several colours: an `AreaPtSz` below 0 means one pattern for each plane, one after another (the ROM Kernel Manual, "Multi-Colored
+Patterns"). `RectFill`, area fills and `BltPattern` drew the first plane's in all of them. Now right on planar and graphics card BitMaps, and in `fillrectclass`; a
+pattern of 256 lines (size 8) no longer counts as one line. Checked by `gcalls pattern in colours` and the card test's scene. The page is AmigaOS 3.2's.

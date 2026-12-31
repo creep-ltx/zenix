@@ -310,6 +310,7 @@ struct gw {
     u16 cx;                             /* (D137) a graphics card's canvas: its BitMap's mark, else 0 */
     struct dpyptr *ptr;                 /* its own pointer (SetPointer, WA_BusyPointer: 21.3), 0 the default */
     u16 top;                            /* (23.51) ... but for its first lines, under the title bar: in oplanes */
+    u8 thru;                            /* (29.20) its RastPort had a buffer of the screen: the canvas is not what is seen */
     u8 *oplanes;                        /* (22.13) its own canvas while planes, psize and bpr are the screen's, else 0 */
     u32 opsize;
     u16 obpr;

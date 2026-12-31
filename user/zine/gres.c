@@ -13,6 +13,8 @@ extern void gs_AddICRVector(void), gs_RemICRVector(void), gs_AbleICR(void), gs_S
 struct zlist gx_vbl;                /* the servers, by priority */
 static u32 vbnext;                      /* when they are due, in ticks */
 static u8 *cia[2];                      /* ciaa.resource, ciab.resource: made when first opened */
+#define CIA_NODE 72                     /* ... the iv_Node of its first IntVector, 12 bytes each: who has the bit. StopWatch looks there, not
+                                         * at AddICRVector's answer (as the whole machine's: CIA_IVS in blibs.c) */
 static u8 *tint;                        /* the interrupt a program put on a CIA's timer (its struct Interrupt), ... */
 static u8 tcia, tbit;                   /* ... and which: 0 CIA-A, 1 CIA-B; bit 0 timer A, 1 timer B */
 static u32 tbper;                       /* the timer's period as told to the kernel (1: the program's own timer runs) */
@@ -448,7 +450,7 @@ u32 g_OpenResource(const char *name)
         if (!cia[i]) {
             static const u16 lvo[] = { 6, 12, 18, 24 };
             static void (*const fn[])(void) = { gs_AddICRVector, gs_RemICRVector, gs_AbleICR, gs_SetICR };
-            cia[i] = gx_base_new(cname[i], NT_RESOURCE, 4, 64, lvo, fn, 4);
+            cia[i] = gx_base_new(cname[i], NT_RESOURCE, 4, CIA_NODE + 5 * 12, lvo, fn, 4);
             if (!i && !prot_full())     /* (it sets the real timer, then asks for its interrupt: not the wheel's from here on) */
                 sys3(103, GUEST_TIMER_OP, 2, 0);
         }
@@ -462,6 +464,7 @@ u32 g_OpenResource(const char *name)
  * it may be any of the four: the registers are the guest's own page, and the kernel has the real timer. Without, only
  * CIA-A's timer B: the others are Zenix's clocks (kernel/main.c), and are answered as taken */
 static u8 taken[22];
+#define cia_node(c, bit) P32(cia[c], CIA_NODE + 12 * (bit))
 u32 g_AddICRVector(u8 *res, u32 bit, u8 *is)
 {
     u8 c = res == cia[1];
@@ -481,12 +484,13 @@ u32 g_AddICRVector(u8 *res, u32 bit, u8 *is)
         tint = 0;
         return (u32)taken;
     }
+    cia_node(c, bit) = (u32)is;
     return 0;
 }
 void g_RemICRVector(u8 *res, u32 bit, u8 *is)
 {
     if (res == cia[tcia] && bit == tbit && tint && tint == is) {
-        tint = 0;
+        tint = 0, cia_node(tcia, bit) = 0;
         sys3(103, GUEST_TIMER_OP, 0, 0);
         if (!gx_async)
             gx_player_off();

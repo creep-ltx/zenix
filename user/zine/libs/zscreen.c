@@ -135,6 +135,7 @@ struct zw {                             /* a window on a custom screen, or a scr
     s16 hx0, hy0, hx1, hy1;             /* its changes held while a drag or a menu is on the screen (window's own) */
     u8 held;
     u8 known;                           /* (22.13) the runtime has its id: ZSR_DIRECT */
+    u8 thru;                            /* (29.20) the program draws on the screen's buffers through its RastPort */
     u8 pend;                            /* activated at its first request, or (ZSR_DIRECT 2) when it is open */
     struct dpyptr *ptr;                 /* (21.3) its own pointer (WS_POINTER from the runtime, a copy), 0 none */
     u32 turn;                           /* (25.1) the count when it became the active one last, 0 never */
@@ -509,8 +510,15 @@ static void c_uncover(int id)
 static void direct_off(struct zs *s, int keep)
 {
     struct zw *w = s->direct;
-    if (!w)
+    if (!w) {                           /* (29.20: what is seen of a window drawn on around its canvas, into it) */
+        for (int i = 0; keep && i < s->nl; i++)
+            if (s->L[i]->thru) {
+                bmove = 2;
+                show(s->L[i], rect(0, 0, s->L[i]->w, s->L[i]->h));
+                bmove = 0;
+            }
         return;
+    }
     cover(s);
     if (keep) {
         bmove = 2;
@@ -522,7 +530,7 @@ static void direct_off(struct zs *s, int keep)
     s->direct = 0, s->over = 0;
     rt->canvas(w->id, 0, 0, 0, 0);
 }
-static int has_buffers(const struct zs *s);
+static int has_buffers(const struct zs *s), is_buffer(const struct zs *s, u32 bm);
 static int barred(const struct zs *s, const struct zw *w)     /* the title bar in front of w: over how many of its lines */
 {
     return w->backdrop && s->showtitle && !s->quiet && w->y <= s->barh ? s->barh + 1 - w->y : 0;
@@ -2064,6 +2072,8 @@ static int c_req(int id, int type, u32 a1, u32 a2, u32 a3)
         w->known = 1;
         if (a1 == 2)
             return 0;
+        if (a1 == 3)
+            return w->thru = (u8)is_buffer(w->s, a2);
         if (a1)
             direct_on(w->s);
         else
@@ -2854,6 +2864,13 @@ static int has_buffers(const struct zs *s)
         if (sbs[k] && sbs[k]->s == s)
             return 1;
     return s->nslot > 1;
+}
+static int is_buffer(const struct zs *s, u32 bm)
+{
+    for (int k = 0; k < NSCR * NSB; k++)
+        if (sbs[k] && sbs[k]->s == s && sbs[k]->bm == bm)
+            return 1;
+    return bm == (u32)s->sc + SC_BitMap || bm == (u32)s->curbm;
 }
 static void reply(u8 *dbi)              /* its SafeMessage, then its DispMessage, each to its port if it has one */
 {
