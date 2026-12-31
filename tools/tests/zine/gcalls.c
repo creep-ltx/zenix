@@ -735,6 +735,15 @@ static void check_d1(void)
                      : "=&d"(a), "=&d"(b) : "d"((u32)"SYS:"), "a"(d) : "d0", "d1", "d2", "a0", "a1", "cc", "memory");
     ok("dos answers in d1", a && a == b, a, b);
 }
+/* the program's folder by its name, though it was started as ./gcalls: no "." and no / at the end */
+static void check_dirname(void)
+{
+    char nm[128] = "";
+    u32 r = C(Dos, -402, _r[D1] = C(Dos, -600), _r[D2] = (u32)nm, _r[D3] = sizeof nm), n = len(nm), bad = 0;     /* NameFromLock */
+    for (u32 i = 0; i + 1 < n; i++)
+        bad |= nm[i] == '/' && (nm[i + 1] == '.' || nm[i + 1] == '/');
+    ok("program dir's name", r && n > 1 && !bad && nm[n - 1] != '/' && nm[n - 1] != '.', n, bad);
+}
 /* potgo.resource: the mouse port's bits are the system's, the others free once (the same on 3.1 and 3.2) */
 static void check_pot(void)
 {
@@ -1972,6 +1981,7 @@ int gmain(void)
     check_readargs();
     check_sprites();
     check_pot();
+    check_dirname();
     check_intserver();
     if (!drawing)
         check_cutcopy();

@@ -274,11 +274,13 @@ const char *gx_tdir(void) { return tdir; }        /* T:'s folder, checked ("/non
 static void nocase(char *path);
 /* the program's folder: PROGDIR:, and its Libs and Fonts as the last folders of LIBS: and FONTS: (23.26): an archive
  * brings there what its reader was to copy to the system's own */
-void gx_progdir(const char *dir)
+void gx_progdir(const char *d)
 {
     static const char *const own[][2] = { { "LIBS", "Libs" }, { "FONTS", "Fonts" } };
     struct ustat st;
-    char p[PMAX];
+    char p[PMAX], dir[PMAX];
+    if (zrealpath(d, dir, sizeof dir) < 0)      /* ("./" and ".." say nothing in an Amiga path; 29.15) */
+        snprintf(dir, sizeof dir, "%s", d);
     assign("PROGDIR", dir, 0);
     snprintf(progdir, sizeof progdir, "%s", dir);
     for (u32 i = 0; i < 2; i++) {

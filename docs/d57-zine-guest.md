@@ -5269,3 +5269,7 @@ known from the start now. Checked by `ggad`.
 Solar System Wars also asks `potgo.resource` for the second button's bits. Window mode has it now: `AllocPotBits`, `FreePotBits`, and `WritePotgo`, which does nothing, since the
 kernel keeps POTGO as the buttons need it. The mouse port's bits ($0F00) are the system's and never given (measured on 3.1 and 3.2, the same); `zine -t` gave them, and does not
 any more. Checked by `gcalls button bits`.
+
+### 29.15 The program's folder by its full name (2026-12-31)
+Started as `./Program`, PROGDIR: and the lock of `GetProgramDir` had the name `Zenix:folder/./`, which means nothing on an Amiga: Phone-Price put its own name behind it and did not
+find its icon. The folder is its full name from the top now, whichever way the program was started. Checked by `gcalls program dir's name`.
