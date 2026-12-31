@@ -241,7 +241,7 @@ static int scrcmd(char **w, int n)
         sd.ncop = (u16)atoi(w[5]);
         sd.bpr = (u16)(sd.w / 8 * sd.depth);
         sd.pstride = sd.w / 8u;
-        sbytes = 2u * sd.bpr * sd.h;
+        sbytes = 2u * sd.bpr * sd.h + (sd.flags & DPYSF_SPRITES ? 2048 : 0);
         static u32 shave;
         if (smem && sbytes > shave) {   /* a bigger screen: a bigger region (the old one is no screen's now) */
             sys_memfree(smem);
@@ -254,7 +254,7 @@ static int scrcmd(char **w, int n)
             pal[i] = spal(i);
         sd.planes = (u32)smem;
         sd.bytes = sbytes;
-        sd.ncol = (u16)(sd.depth >= 5 ? 32 : 1 << sd.depth);
+        sd.ncol = (u16)(sd.depth >= 5 || (sd.flags & DPYSF_SPRITES) ? 32 : 1 << sd.depth);
         sd.palette = (u32)pal;
         say("dpytest: scr %d\n", dpy_screen(&sd));
         return 1;
@@ -310,6 +310,37 @@ static int scrcmd(char **w, int n)
     }
     if (!strcmp(w[0], "scrplanes") && n >= 2) {
         say("dpytest: scrplanes %d\n", dpy_scr_set(SS_PLANES, (u32)atoi(w[1]) * sd.bpr * sd.h, 0, 0) >= 0);
+        return 1;
+    }
+    if (!strcmp(w[0], "sprites") && n >= 2) {   /* D139: two sets of eight after the pictures: sprite k 16 x 16, its left half
+                                                 * the first colour of its pair's, its right half the second */
+        int set = !strcmp(w[1], "1"), last = n >= 3 ? atoi(w[2]) : 8;
+        u32 t[8], base = 2u * sd.bpr * sd.h;
+        for (int q = 0; q < 2; q++)
+            for (int k = 0; k < 8; k++) {
+                u32 at = base + (u32)(q * 8 + k) * 80;
+                u32 *l = (u32 *)(smem + at);
+                *l++ = dpy_sprite_at(q ? 300 - 39 * k : 16 + 36 * k, q ? 100 + 10 * k : 200 + 4 * k, 16);
+                for (int y = 0; y < 16; y++)
+                    *l++ = 0xFF0000FF;
+                *l = 0;
+                if (q == set)
+                    t[k] = k < last ? at : ~0u;
+            }
+        if (!strcmp(w[1], "bad")) {
+            static const u32 no[4] = { 2049, 0xFFFFFFF0u, 0, 4 };       /* odd; far outside; just at the end; by 4 (AGA: 8) */
+            int r[4];
+            for (int i = 0; i < 4; i++) {
+                for (int k = 0; k < 8; k++) t[k] = ~0u;
+                t[3] = i == 2 ? sd.bytes : base * (i != 1) + no[i];
+                r[i] = dpy_scr_set(SS_SPRITES, (u32)t, 0, 0);
+            }
+            t[3] = ~0u;
+            say("dpytest: sprbad %d %d %d %d a2 %d\n", r[0], r[1], r[2], r[3], dpy_scr_set(SS_SPRITES, (u32)t, 1, 0));
+            return 1;
+        }
+        int r = set ? dpy_scr_set(SS_PLANES, (u32)sd.bpr * sd.h, (u32)t, 0) : dpy_scr_set(SS_SPRITES, (u32)t, 0, 0);
+        say("dpytest: sprites %s %d\n", w[1], r < 0 ? r : 0);
         return 1;
     }
     if (!strcmp(w[0], "scrfront") && n >= 2) { say("dpytest: scrfront %d\n", dpy_scr_set(SS_FRONT, (u32)atoi(w[1]), 0, 0)); return 1; }
@@ -603,6 +634,19 @@ static void command(char *line)
         u8 r[3] = { (u8)atoi(w[1]), (u8)atoi(w[2]), (u8)(n > 3 ? atoi(w[3]) : 0) };
         say("dpytest: mouse %d\n", sys_coninput(0, CONI_MOUSE, r, 3));
         sys_sleep(3);
+        return;
+    }
+    if (!strcmp(w[0], "joyset") && n >= 2) {    /* (DESIGN D139: the pretend joystick, root's) */
+        u8 b = (u8)strtol(w[1], 0, 16);
+        say("dpytest: joyset %d\n", sys_coninput(0, CONI_JOY, &b, 1));
+        sys_sleep(3);
+        return;
+    }
+    if (!strcmp(w[0], "joyget")) {       /* (the answer before it too: that one's line may have gone to a hidden console) */
+        static int was;
+        int v = dpy_joy();
+        say("dpytest: joy %s %d (before %d)\n", n > 1 ? w[1] : "", v, was);
+        was = v;
         return;
     }
     if (i < 0) { say("dpytest: no window %s\n", n > 1 ? w[1] : ""); return; }

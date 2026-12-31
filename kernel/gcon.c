@@ -63,6 +63,7 @@ struct gcon {
     volatile u16 btn;           /* its buttons, as GQ_*BUTTON bits (the tick) */
     volatile u16 bdown, bup;    /* buttons pressed, released since kwork last looked (the tick latches them) */
     u8 forced;                  /* switched away without the server's answer: the kernel draws with the CPU */
+    const volatile u32 *busy;   /* D139 3: not 0 there: the server is writing the blitter's registers itself (0: none named) */
     u8 chk;                     /* D69: a checked grab (no chips' page: CON_BLIT, CON_COPPER; cop is stub 0) */
     short lx, ly;                 /* what the ring was last told */
     u16 lbtn;
@@ -239,6 +240,9 @@ long gcon_grab(int con, u32 a2)
     int topaz = u->size >= UCONGRAB_TOPAZ && user_ok_rd(current, a2, UCONGRAB_TOPAZ) && u->topaz;
     if (topaz && !user_ok_wr(current, u->topaz, 224 * 8))
         return -EFAULT;
+    u32 busy = u->size >= UCONGRAB_BUSY && user_ok_rd(current, a2, UCONGRAB_BUSY) ? u->busy : 0;
+    if (busy && ((busy & 3) || busy < current->base || busy - current->base > current->span - 4))
+        return -EFAULT;                 /* (in its data block: that lives as long as it does) */
     /* the Copper list: the caller's chip RAM up to its end (0xFFFF 0xFFFE), at most 4,096 instructions */
     u32 n = 0;
     for (; !chk; n++) {
@@ -285,6 +289,7 @@ long gcon_grab(int con, u32 a2)
     g->target = (u8)con;
     g->cop = chk ? (u32)st : u->cop;
     g->chk = (u8)chk;
+    g->busy = (const volatile u32 *)busy;
     g->spr = (volatile u16 *)u->sprite;
     g->sprh = u->sprh;
     g->m.hotx = u->hotx;
@@ -488,9 +493,28 @@ long gcon_chips(struct file *f, u32 op, u32 a2, u32 a3)
     struct gcon *g = gc;
     if (f->type != FT_GCON || !g || g->file != f || g->pid != current->pid)
         return -EBADF;
+    if (op == CON_JOY)
+        return g->state == G_AWAY ? 0 : (long)input_joy();
     if (!g->chk)
         return mmu_on ? -EBADF : -EOPNOTSUPP;
+    if (op == CON_BLIT)
+        return cblit(a2, a3, 1);
     return mmu_ops->chips(op, a2, a3);
+}
+
+/* D139 3: may an ordinary program's blit start now (process context, the last look before it: nothing else runs until
+ * the registers are written)? 0 yes; 1 the display server is in the middle of writing them itself: wait a tick; -errno: a
+ * server that does not say when it does, one that never let go, or a guest of ZINE's that may write them */
+int gcon_blits(void)
+{
+    const struct gcon *g = gc;
+    if (!mmu_on && nguest)
+        return -EBUSY;
+    if (!g || g->chk)
+        return 0;
+    if (mmu_on || !g->busy)
+        return -EOPNOTSUPP;
+    return g->forced ? -EBUSY : *g->busy != 0;
 }
 
 /* read: whole records (a buffer under one record: -EINVAL); waits for one unless O_NONBLOCK */

@@ -90,7 +90,8 @@
 #define DPY_SCR_CLOSE   20  /* -> 0: the screen goes (the desktop in front if it was) */
 #define SS_PALETTE      1   /* a[1] first | count << 16, a[2] the colours (0x00RRGGBB): in place */
 #define SS_COPPER       2   /* a[1] struct dpycop[], a[2] their count (0 .. ncop): a flip; -EINVAL with the index in a[3] */
-#define SS_PLANES       3   /* a[1] plane 0's offset in the planes' memory: a flip */
+#define SS_PLANES       3   /* a[1] plane 0's offset in the planes' memory: a flip; (D139) a[2], on a screen with
+                             * DPYSF_SPRITES: SS_SPRITES' table, both from the same frame on; 0: the sprites as they are */
 #define SS_FRONT        4   /* a[1] 1 in front, 0 behind (-EBUSY during a drag) */
 #define SS_COLOURS      5   /* a[1] first instruction | count << 16, a[2] count colours: the next count CO_COLOURs from
                              * that instruction on (other instructions passed over) get them, in place; -EINVAL with
@@ -98,6 +99,13 @@
 #define SS_POINTER      6   /* (D57 21.3) a[1] a struct dpyptr * (the client's memory) or 0: the pointer's picture
                              * while this screen is in front (its colours 17-19 the struct's), 0 the desktop's again
                              * -> 0; -EINVAL (a screen without DPYSF_POINTER, a hot spot out of range), -EFAULT */
+#define SS_SPRITES      7   /* (D139, docs/d139-chips-for-programs.md 4) a[1] eight longs: where in the planes' memory each
+                             * sprite's data is (the chips' own layout: two control words, two words a line, 16 pixels
+                             * wide, two words of 0; even, on AGA a multiple of 8), ~0: none; a[2] 0: a flip. -EINVAL: a
+                             * screen without DPYSF_SPRITES, a place outside the memory, sprite 0 with DPYSF_POINTER, or one the
+                             * planes' fetch takes the time of (DPYSF_SCROLL leaves sprites 0-6 on OCS/ECS lores, all in
+                             * hires; on AGA 0 alone in lores, 0-4 in hires). The data may be changed at any time by the
+                             * program itself: at line 25 (NTSC 20) the chips read the first control words */
 #define DPYSCR_COPMAX   1024
 struct dpyptr {              /* SS_POINTER, WS_POINTER (D57 21.3): a pointer of the client's own (first size
                               * DPYPTR_FIRST 76) */
@@ -108,6 +116,15 @@ struct dpyptr {              /* SS_POINTER, WS_POINTER (D57 21.3): a pointer of 
     unsigned short image[32];   /* its picture: 16 rows of two words, sprite 0's own layout (as struct dpymouse) */
 };
 #define DPYPTR_FIRST    76
+#define DPY_JOY         55  /* (D139 5) a[0] 1: the joystick's port -> DPYJ_* bits: what it does now, for the client in front
+                             * (its screen, or its window with the keyboard), 0 for every other; asked once a frame. An older
+                             * server: -EINVAL */
+#define DPYJ_UP         1
+#define DPYJ_DOWN       2
+#define DPYJ_LEFT       4
+#define DPYJ_RIGHT      8
+#define DPYJ_FIRE       16
+#define DPYJ_FIRE2      32
 /* DESIGN D61 (docs/d61-mouse.md 5): the mouse's setting. Any client of the desktop's session, as DPY_MODE */
 #define DPY_MOUSE       21  /* a[0] struct dpymouse * (the client's memory), a[1] DPYMO_SET or DPYMO_GET -> 0, -EINVAL
                              * (a value out of range: nothing changes), -EFAULT */
@@ -690,6 +707,9 @@ struct dpyscr {
 #define DPYSF_MOTION    32       /* EV_MOTION also without a button held */
 #define DPYSF_POINTER   64       /* (D57 (f)) the desktop's pointer as sprite 0 (its colours 17-19); an older server: -EINVAL */
 #define DPYSF_HAMTOP   128      /* (D57 22.17) HAM8 whose control planes are the client's top two, as AmigaOS's BitMaps are; an
+                                 * older server: -EINVAL */
+#define DPYSF_SPRITES  256      /* (D139) the eight sprites are the client's (SS_SPRITES), none at first; the palette has at
+                                 * least 32 colours: the sprites' are 16-31 (17-19 the pointer's too, with DPYSF_POINTER); an
                                  * older server: -EINVAL */
 struct dpycop { unsigned short op, a, b, c; };  /* SS_COPPER's instructions, in screen order */
 #define CO_WAIT         1        /* a the line (interlaced: frame line a / 2), b the lores (hires) pixel across, 0 the start */

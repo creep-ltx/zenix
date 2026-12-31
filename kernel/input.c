@@ -46,6 +46,7 @@ volatile u16 *fake_reg(u32 a);
 static u16 last0, last1;
 static s32 dx, dy;                       /* mouse in port 1 (JOY0DAT) accumulated since the last read */
 static u32 buttons, joy;
+static u8 ijoy;                          /* ... and its joystick (D139's tests), the same way */
 static u32 ibtn;                         /* CON_INPUT's buttons (D38's tests): held until the next record */
 static int inited;
 enum { WH_IDLE, WH_ASKED, WH_AFTER };    /* the wheel: asked, the lines not the movement's; just let go of */
@@ -94,7 +95,8 @@ void input_poll(void)
     if (j1 & 0x0200) j |= 4;                     /* left */
     if (j1 & 0x0002) j |= 8;                     /* right */
     if (!(pra & 0x80)) j |= 16;                  /* fire */
-    joy = j;
+    if (!(pot & 0x4000)) j |= 32;                /* the second button (pin 9) */
+    joy = j | ijoy;
 }
 
 /* the question ends: the pin high again, the timer free */
@@ -173,7 +175,7 @@ void input_tick(void)
 
 /* state for the SYS_input call: out[0] = mouse dx, out[1] = mouse dy (both since the last call, cleared),
  * out[2] = mouse buttons (bit 0 left, 1 right, 2 middle), out[3] = joystick in port 2 (bit 0 up, 1 down,
- * 2 left, 3 right, 4 fire) */
+ * 2 left, 3 right, 4 fire, 5 the second button) */
 void input_read(s32 *out)
 {
     u16 sv = irq_save();                 /* gcon's vertical blank (level 3) takes them too */
@@ -192,6 +194,9 @@ void input_take(s32 *mx, s32 *my, u32 *b)
 
 /* SYS_console CON_INPUT's mouse (DESIGN D38: the desktop's tests, root only): records of dx, dy, buttons, added as the
  * counters would move; the buttons stand until the next record (a record with 0 lets them go) */
+u32 input_joy(void) { return joy; }     /* DESIGN D139 5: the joystick alone: the mouse's movement stays */
+void input_joyset(u8 bits) { ijoy = bits & 63; }        /* CONI_JOY */
+
 int input_inject(const u8 *r, int n)
 {
     if (n % 3)

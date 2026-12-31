@@ -320,6 +320,7 @@ static inline int sys_conrules(int fd, u32 bits, u32 mask) { return sys3(89, CON
 #define CONI_RAW 0
 #define CONI_TEXT 1
 #define CONI_MOUSE 2            /* D38: mouse records of 3 bytes: dx, dy (signed counts), the buttons (held until the next) */
+#define CONI_JOY 3              /* D139: the joystick's bits, a byte (held until the next) */
 #define CONI_MAX 256            /* bytes a call -> how many were taken */
 struct uconread {            /* cells: rows x cols of 3 bytes, row by row */
     u32 size, cells, ncells;
@@ -353,6 +354,8 @@ static inline int sys_conread4(int fd, struct uconread *r) { return sys3(89, CON
 static inline int sys_conline(int fd, int line, struct uconline *d) { return sys3(89, CON_LINE | (u32)(fd + 1) << 8, (u32)line, (u32)d); }
 /* DESIGN D69 (kernel/chipsproto.h): a checked grab's blits and Copper lists, through the kernel (full memory protection) */
 static inline int sys_conblit(int gfd, const void *b, u32 n) { return sys3(89, 15 | (u32)(gfd + 1) << 8, (u32)b, n); }
+/* D139: the caller's own chip RAM, any process: n records | CONB_WAIT -> 0, k > 0 (only the first k started) or -errno */
+static inline int sys_blit(const void *b, u32 n) { return sys3(89, 15, (u32)b, n); }
 static inline int sys_concopper(int gfd, u32 req, u32 arg) { return sys3(89, 16 | (u32)(gfd + 1) << 8, req, arg); }
 static inline int sys_coninput(int fd, int kind, const void *b, u32 n) { return sys3(89, CON_INPUT | (u32)(fd + 1) << 8, (u32)b, n | (u32)kind << 16); }
 /* DESIGN D38 step 2: a console in graphics mode for the display server (root; kernel/kernel.h has the whole contract).
@@ -366,9 +369,11 @@ struct ucongrab {
     signed char hotx, hoty;     /* its hot spot */
     unsigned short width, height, depth, chips;     /* back: the screen, the text console's planes, GCHIP_* */
     u32 topaz;                  /* (size 28 or more) a 1,792-byte buffer for the console's Topaz 8, Latin-1 32-255 */
+    u32 busy;                   /* (size 32) a long of the caller's, not 0 while it writes the blitter's registers itself */
 };
 #define UCONGRAB_FIRST 24
 #define UCONGRAB_TOPAZ 28
+#define UCONGRAB_BUSY 32
 #define GCHIP_AGA 1
 _Static_assert(__builtin_offsetof(struct ucongrab, topaz) == UCONGRAB_FIRST, "ucongrab's first size");
 struct ugevent {
@@ -397,6 +402,7 @@ _Static_assert(sizeof(struct ugevent) == 16, "ugevent is 16 bytes");
 #define GQ_RBUTTON 0x2000
 #define GQ_LBUTTON 0x4000
 static inline int sys_congrab(int fd, struct ucongrab *g) { return sys3(89, CON_GRAB | (u32)(fd + 1) << 8, (u32)g, 0); }
+static inline int sys_conjoy(int gfd) { return sys3(89, 18 | (u32)(gfd + 1) << 8, 0, 0); }   /* D139: CON_JOY */
 static inline int sys_congack(int gfd, u32 seq) { return sys3(89, CON_GACK | (u32)(gfd + 1) << 8, seq, 0); }
 #define CON_MOUSE 10            /* the grab's descriptor: the mouse's acceleration, THRESHOLD | MULTIPLIER << 8 */
 static inline int sys_conmouse(int gfd, u32 acc) { return sys3(89, CON_MOUSE | (u32)(gfd + 1) << 8, acc, 0); }

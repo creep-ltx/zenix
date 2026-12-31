@@ -306,6 +306,7 @@ extern u16 *scr_tramp;          /* 4 screens x 2 buffers x 2 fields x TRAMPW wor
  * which displayd cannot write: it writes a shadow of each (SH) and hands what changed to the kernel (cw_flush, which
  * waits for the next frame's start); without protection SH is the list itself and cw_flush nothing */
 extern int chk_chips;           /* draw.c: the kernel's checked grab (blits, the beam, the Copper through it) */
+extern volatile u32 blit_busy;   /* draw.c: D139 3 */
 extern u32 cop1[2];             /* COP1LC's two values: copl[0], copl[1], or the kernel's stubs */
 extern int cop_wline;           /* the stubs' WAIT line (0 without): the server's lists run from it */
 extern int trampw;              /* a trampoline's words: 6, or 8 (a jump pair at a multiple of 8, its NOOP after) */
@@ -331,6 +332,7 @@ static inline int scr_req(struct umsg *m, int cl) { (void)m; (void)cl; return -E
 static inline void scr_drop(int cl) { (void)cl; }
 static inline void scr_gone(u32 base) { (void)base; }
 static inline int scr_shown(void) { return 0; }
+static inline int scr_mine(int cl) { (void)cl; return 0; }
 static inline void scr_focus(int in) { (void)in; }
 static inline int scr_key(const struct ugevent *e) { (void)e; return 0; }
 static inline int scr_pointer(const struct ugevent *e, u16 old, u16 now, int moved)
@@ -343,6 +345,7 @@ int scr_req(struct umsg *m, int cl);    /* DPY_SCREEN, DPY_SCR_SET, DPY_SCR_CLOS
 void scr_drop(int cl);
 void scr_gone(u32 base);        /* GEV_GONE */
 int scr_shown(void);            /* a screen is in front */
+int scr_mine(int cl);           /* ... this client's */
 int scr_owing(void);            /* D69 17: a screen's front buffer owes colours (the main loop wakes within 2 ticks) */
 void scr_owe_due(void);         /* ... paid when due */
 extern u32 pass_ticks;          /* the main loop's pass began at this tick (sys_ticks) */

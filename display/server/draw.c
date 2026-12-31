@@ -43,6 +43,7 @@ u32 npush, npushr;                      /* (D70 29) pixels and rectangles pushed
  * each blit a record handed to the kernel (CON_BLIT), queued and sent UBLIT_MAX at a time or at blit_idle, which every
  * drawing by the CPU and every wait for the beam calls first; the beam read through the kernel too */
 int chk_chips;
+volatile u32 blit_busy;                 /* D139 3: named to the kernel at the grab */
 u32 ncopw;
 static void bptr(u32 reg, const void *p)
 {
@@ -116,6 +117,7 @@ static inline __attribute__((always_inline)) void blit_go(const struct ublit *b)
         blit_q(b);
         return;
     }
+    blit_busy = 1;                      /* D139 3: no program's blit starts from here to the start of ours */
     blit_wait_direct();
     BLTCON0 = b->con0;
     BLTCON1 = b->con1;
@@ -131,6 +133,7 @@ static inline __attribute__((always_inline)) void blit_go(const struct ublit *b)
     bptr(0x048, (const void *)b->cpt);
     bptr(0x054, (const void *)b->dpt);
     BLTSIZE = b->size;
+    blit_busy = 0;
 }
 /* D69: what is gathered for the kernel sent now, not waited for (the main loop, before it sleeps: a request's last
  * blits never wait in our own memory for the next request) */

@@ -339,7 +339,7 @@ $(BUILD)/kernel.elf $(KMODS) &: $(KOBJS) $(KPARTS) $(BUILD)/dbgmod-keep.ld link/
 # 606 since D57 23.33 (2026-12-28, a guest's writes to Paula's registers done for it: 0.4 KB).
 # 605 since 2026-12-29 (DESIGN D135, the mouse's wheel: 450 bytes of kernel.bin),
 # 604 for the memory copies eight long words a round and the names fsd remembers (930 bytes).
-RAMDISK_K := 604
+RAMDISK_K := 603
 # 637 since DESIGN D72 (2026-12-15, the kit as a shared library: ZEXL programs bound to a ZLB1 library at load, and
 # the per-process CPU count: 1.5 KB of kernel.bin; the RAM floppy had 284 bytes left).
 # 639 since DESIGN D57 (2026-12-07, ZINE's guest mode: K1-K3 and SYS_guest, 1.2 KB of kernel.bin).
@@ -462,8 +462,8 @@ $(BUILD)/zenix-ram.adf: $(BUILD)/bootblock.bin $(BUILD)/kernel.bin $(BUILD)/root
 # are not on it, nor since 2026-12-31 echo, which the shell has itself (mkdir is: the way back, zinstall --undo, asks for it). mke2fs needs 12 KB free while it fills the image.
 INSTALLAPPS := init login sh ls cat sync mount umount mkdir mkfs_ext2 mkfs_zenixfs fsck_ext2 fsck_zenixfs fdisk reboot zfsd zinstall
 # 606 since 2026-12-27 (dmesg left out: the kernel had outgrown disk 1 again, seen only by the nightly's zinstall-test).
-# 605 since 2026-12-28 (D57 23.33), 604 and then 603 since 2026-12-29 (D135, lcopy.h). Always smaller than RAMDISK_K: then a kernel that fits the RAM floppy (every build checks that) fits disk 1 too.
-RAMDISK_INSTALL_K := 603
+# 605 since 2026-12-28 (D57 23.33), 604 and then 603 since 2026-12-29 (D135, lcopy.h), 602 since 2026-12-31 (D139). Always smaller than RAMDISK_K: then a kernel that fits the RAM floppy (every build checks that) fits disk 1 too.
+RAMDISK_INSTALL_K := 602
 ifneq ($(shell [ $(RAMDISK_INSTALL_K) -lt $(RAMDISK_K) ] && echo y),y)
 $(error RAMDISK_INSTALL_K ($(RAMDISK_INSTALL_K)) must be below RAMDISK_K ($(RAMDISK_K)): the install floppy holds the same kernel)
 endif
@@ -752,7 +752,7 @@ $(BUILD)/gfxcard.uelf: $(BUILD)/gfxcard.uo $(BUILD)/screenfile.no $(BUILD)/crt0.
 $(BUILD)/screenfile.no: display/lib/screenfile.c display/screenfile.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
 $(BUILD)/dpytest.uo: display/test/dpytest.c display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
-	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
+	$(CC) $(UCFLAGS) -Iuser -DDIW_V=$(DIWV) -Os -c $< -o $@
 $(BUILD)/dpytest.uelf: $(BUILD)/dpytest.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/dpytest.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 # DESIGN D70: Zenith's proof client (display/test/zenproof.c) and the PNG decoder it links (display/img/png.c, built
@@ -900,7 +900,7 @@ $(BUILD)/zdev-zdebug.no: display/dev/zdebug.c display/zt/zt.h display/keys.h dis
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
 $(BUILD)/zenith-debug.uelf: $(BUILD)/zdev-zdebug.no $(ZLDEPS)
 	$(ZLLINK)
-ZDEVFILES := $(shell find display/dev -type f) docs/zenith-dev-guide.md user/libz.h user/usys.h display/zt/zt.h display/display.h display/proto.h display/keys.h
+ZDEVFILES := $(shell find display/dev -type f) docs/zenith-dev-guide.md user/libz.h user/usys.h display/zt/zt.h display/display.h display/proto.h display/keys.h display/dblit.h display/lib/dblit.c kernel/chipsproto.h
 $(BUILD)/zenith-dev.staged: $(ZDEVFILES) $(BUILD)/crt0-zl.o $(ZLIMP) tools/mkzenithdev.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/mkzenithdev.sh $(BUILD)
 # DESIGN D70 stage 12: zenith-settings, Zenith's settings (display/settings/), over libzt; the files the system's own

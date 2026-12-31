@@ -50,6 +50,8 @@ struct scrn {
     u16 nowed[2];
     u32 owed_t;                         /* the tick of the front's first debt */
     u16 palat[256][2];
+    u32 spr[8];                         /* D139 4 (DPYSF_SPRITES): each sprite's place in the planes' memory, ~0 none */
+    u16 sprat;                          /* the first one's pointer in the list (its high word), the others 4 words on */
     struct dpyptr ptr;                  /* D57 21.3: its own pointer (SS_POINTER) when hasptr */
     u8 hasptr;
 };
@@ -59,6 +61,7 @@ static u32 chip_lists;
 static int nofocus = 1;                 /* the console is not shown (GEV_RELEASE) */
 
 int scr_shown(void) { return front >= 0; }
+int scr_mine(int cl) { return front >= 0 && scrs[front]->cl == cl; }
 const struct dpyptr *scr_ptr(void) { return front >= 0 && scrs[front]->hasptr ? &scrs[front]->ptr : 0; }
 
 static struct scrn *of(int cl)
@@ -108,6 +111,16 @@ static int ddf_start(const struct scrn *s)
     return s->hires ? (sc ? 0x38 : 0x3C) : (sc ? 0x30 : 0x38);
 }
 static int ddf_stop(const struct scrn *s) { return aga ? (s->hires ? 0xC0 : F3L_DDFSTOP) : (s->hires ? 0xD4 : 0xD0); }
+/* D139 4: the sprites whose slots the planes' early fetch leaves (sprite n's at $14 + 4n) */
+static int sprites(const struct scrn *s)
+{
+    int n = (ddf_start(s) - 0x14 + 3) / 4;
+    return n < 8 ? n : 8;
+}
+static u32 spr_at(const struct scrn *s, int k)
+{
+    return !k && (s->flags & DPYSF_POINTER) ? (u32)ptr_spr : s->spr[k] == ~0u ? (u32)scr_zero : s->planes + s->spr[k];
+}
 static u16 con0(const struct scrn *s)
 {
     u16 v = (u16)(0x0200 | (s->hires ? 0x8000 : 0) | (s->flags & DPYSF_HAM ? 0x0800 : 0) | (s->slace ? 4 : 0));
@@ -269,7 +282,7 @@ static int check(const struct scrn *s, const struct dpycop *l, int n, s32 *lo, s
 /* the base part's and the tail's instructions (section 4) */
 static int base_moves(const struct scrn *s)
 {
-    int n = (aga ? 3 : 0) + 7 + 2 + 2 * s->depth;
+    int n = (aga ? 3 : 0) + 7 + (s->flags & DPYSF_SPRITES ? 16 : 2) + 2 * s->depth;
     n += aga ? ((s->npal + 31) / 32) * 2 + 2 * s->npal + 1 : s->npal;
     return n;
 }
@@ -312,9 +325,13 @@ static void build(struct scrn *s, int b, int f, int rec)
     MOVE(0x10A, hwmod(s, s->mod0));
     MOVE(0x092, ddf_start(s));
     MOVE(0x094, ddf_stop(s));
-    u32 z = s->flags & DPYSF_POINTER ? (u32)ptr_spr : (u32)scr_zero;
-    MOVE(0x120, z >> 16);               /* sprite 0: the desktop's pointer (DPYSF_POINTER, D57 (f)), else empty */
-    MOVE(0x122, z);
+    if (rec)
+        s->sprat = (u16)(c - c0 + 1);   /* (before the colours: sprite DMA starts at line 25, NTSC's 20) */
+    for (int k = 0; k < (s->flags & DPYSF_SPRITES ? 8 : 1); k++) {
+        u32 z = spr_at(s, k);
+        MOVE(0x120 + 4 * k, z >> 16);   /* sprite 0: the desktop's pointer (DPYSF_POINTER, D57 (f)), else empty */
+        MOVE(0x122 + 4 * k, z);
+    }
     if (aga) {
         for (int bk = 0; bk * 32 < s->npal; bk++) {
             int e = bk * 32 + 32 < s->npal ? bk * 32 + 32 : s->npal;
@@ -545,6 +562,14 @@ static void points(struct scrn *s, int b)
         }
         if (s->nptr)
             cdirty(s->buf[b][f] + lo, (u32)(hi - lo + 1));
+        if (s->flags & DPYSF_SPRITES) {
+            for (int k = 0; k < 8; k++) {
+                u32 a = spr_at(s, k);
+                c[s->sprat + 4 * k] = (u16)(a >> 16);
+                c[s->sprat + 4 * k + 2] = (u16)a;
+            }
+            cdirty(s->buf[b][f] + s->sprat, 31);
+        }
     }
 }
 static void show_buf(struct scrn *s, int b)
@@ -666,7 +691,7 @@ static int scr_open(struct umsg *m, int cl)
     int hires = q.w == 640, slace = (q.flags & DPYSF_LACE) != 0, ham = (q.flags & DPYSF_HAM) != 0;
     int ehb = (q.flags & DPYSF_EHB) != 0;
     if ((q.w != 320 && q.w != 640) || !q.h || q.h > (u32)(base_h << slace) || (slace && (q.h & 1)) ||
-        q.depth < 1 || q.depth > 8 || (q.flags & ~255u) || (ham && ehb) || (ham && q.depth != 6 && q.depth != 8) ||
+        q.depth < 1 || q.depth > 8 || (q.flags & ~511u) || (ham && ehb) || (ham && q.depth != 6 && q.depth != 8) ||
         (ehb && q.depth != 6) || ((q.flags & DPYSF_HAMTOP) && !(ham && q.depth == 8)) || q.ncop > DPYSCR_COPMAX || q.ncol > 256)
         return -EINVAL;
     if (!aga && (q.ncol > 32 || q.depth > (hires ? 4 : 6) || (ham && q.depth == 8)))
@@ -709,6 +734,9 @@ static int scr_make(struct umsg *m, struct scrn *s, const struct dpyscr *qp, int
     s->npal = (u16)(ham ? (q.depth == 8 ? 64 : 16) : ehb ? 32 : 1 << q.depth);
     if (s->npal > (aga ? 256 : 32))
         s->npal = aga ? 256 : 32;
+    if ((q.flags & DPYSF_SPRITES) && s->npal < 32)
+        s->npal = 32;                   /* (the sprites' colours are 16-31) */
+    memset(s->spr, 0xFF, sizeof s->spr);
     if (q.bpr < s->fetch || !hold_ok(hwmod(s, s->mod0)))
         return -EINVAL;
     int r = pal_in(m, s, 0, q.ncol < s->npal ? q.ncol : s->npal, q.palette);
@@ -783,6 +811,23 @@ static int scr_make(struct umsg *m, struct scrn *s, const struct dpyscr *qp, int
     return 0;
 }
 
+/* D139 4: the client's eight sprite places into s->spr -> 0; nothing changes when one is refused */
+static int spr_in(struct umsg *m, struct scrn *s, u32 addr)
+{
+    if (!(s->flags & DPYSF_SPRITES))
+        return -EINVAL;
+    if ((addr & 1) || dpy_peer(m, PEER_RD, addr, 32) < 0)
+        return -EFAULT;
+    u32 v[8];
+    memcpy(v, (const void *)addr, 32);
+    for (int k = 0; k < 8; k++)
+        if (v[k] != ~0u && ((v[k] & align()) || v[k] >= s->bytes || s->bytes - v[k] < 4 || k >= sprites(s) ||
+                            (!k && (s->flags & DPYSF_POINTER))))
+            return -EINVAL;
+    memcpy(s->spr, v, 32);
+    return 0;
+}
+
 static int scr_set(struct umsg *m, struct scrn *s)
 {
     u32 *a = m->a;
@@ -828,7 +873,19 @@ static int scr_set(struct umsg *m, struct scrn *s)
         u32 off = a[1];
         if ((off & align()) || off > s->bytes || (s32)off + s->lo < 0 || (u32)((s32)off + s->hi) > s->bytes)
             return -EINVAL;
+        if (a[2] && (s->flags & DPYSF_SPRITES)) {      /* (the sprites with it: one flip, the same frame) */
+            int r = spr_in(m, s, a[2]);
+            if (r < 0)
+                return r;
+        }
         s->off = off;
+        flip(s);
+        return when();
+    }
+    case SS_SPRITES: {
+        int r = a[2] ? -EINVAL : spr_in(m, s, a[1]);
+        if (r < 0)
+            return r;
         flip(s);
         return when();
     }

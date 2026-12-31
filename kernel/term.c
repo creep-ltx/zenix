@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "kernel.h"
+#include "mmu.h"
 #ifndef WCOLS
 #define WCOLS COLS                      /* the columns in use: COLS on the console; term's model (D38) sets its window's */
 #endif
@@ -1849,10 +1850,14 @@ long term_conop(u32 op, u32 a2, u32 a3)
 {
     u32 fd = (op >> CON_FD_SHIFT) - 1;
     op &= (1u << CON_FD_SHIFT) - 1;
-    if (op != CON_FONT && op != CON_RULES && op != CON_HOLD && op != CON_BLIT && op != CON_COPPER &&
+    if (op == CON_BLIT && fd == ~0u)    /* D139 3: no descriptor: any process, in its own chip RAM */
+        return cblit(a2, a3, 0);
+    if (cbl_usr)
+        cblit_own();
+    if (op != CON_FONT && op != CON_RULES && op != CON_HOLD && op != CON_BLIT && op != CON_COPPER && op != CON_JOY &&
         (op < CON_READ || op > CON_MOUSE))
         return -EINVAL;
-    if (op == CON_GACK || op == CON_MOUSE || op == CON_HOLD || op == CON_BLIT || op == CON_COPPER) {
+    if (op == CON_GACK || op == CON_MOUSE || op == CON_HOLD || op == CON_BLIT || op == CON_COPPER || op == CON_JOY) {
         struct file *g = fd < NFD ? current->fd[fd] : 0;        /* D38, D55, D69: the grab's own descriptor */
         return !g ? -EBADF : op == CON_HOLD ? gcon_hold(g, a2, a3) : op >= CON_BLIT ? gcon_chips(g, op, a2, a3) :
                gcon_ack(g, op, a2, a3);
@@ -1871,12 +1876,18 @@ long term_conop(u32 op, u32 a2, u32 a3)
     if (d24) {
         if (op == CON_INPUT) {
             u32 n = a3 & 0xFFFF, kind = a3 >> 16;
-            if (kind > CONI_MOUSE || n > CONI_MAX)
+            if (kind > CONI_JOY || n > CONI_MAX)
                 return -EINVAL;
             if (n && !user_ok_rd(current, a2, n))
                 return -EFAULT;
             if (kind == CONI_RAW)                       /* the keyboard: the shown console's (any console names it) */
                 return kbd_inject((const u8 *)a2, (int)n);
+            if (kind == CONI_JOY) {
+                if (n != 1)
+                    return -EINVAL;
+                input_joyset(*(const u8 *)a2);
+                return 1;
+            }
             if (kind == CONI_MOUSE)                     /* D38: the mouse, as the port's counters would move */
                 return input_inject((const u8 *)a2, (int)n);
             return wsp[con] ? tty_type(con, (const u8 *)a2, (int)n) : -ENXIO;

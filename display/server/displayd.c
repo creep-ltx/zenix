@@ -1525,6 +1525,7 @@ static int screen_up(int con, const char *who)
     memset(&g, 0, sizeof g);
     g.size = sizeof g;
     g.topaz = (u32)topaz;
+    g.busy = (u32)&blit_busy;
     g.sprite = (u32)ptr_spr;
     g.cop = (u32)copl[0];
     g.sprh = 16;
@@ -3703,6 +3704,10 @@ static int req(struct umsg *m)
     case DPY_SCR_SET:
     case DPY_SCR_CLOSE:
         return scr_req(m, cl);
+    case DPY_JOY:                       /* D139 5: for the client in front alone, as the keys are */
+        if (a[0] != 1)
+            return -EINVAL;
+        return shown_on && (scr_shown() ? scr_mine(cl) : focus >= 0 && wins[focus].cl == cl) ? sys_conjoy(gfd) : 0;
     case DPY_MOUSE: {                   /* D61: the same clients: the mouse's setting */
         if (peer(m, a[1] == DPYMO_GET ? PEER_WR : PEER_RD, a[0], DPYMOUSE_FIRST) < 0)
             return -EFAULT;

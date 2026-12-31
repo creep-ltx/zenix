@@ -196,3 +196,19 @@ ones are added at the end), the structs you reach into (`zt_w`, `zt_win`, `zt_th
 `dpyev` ...) only grow at their end, and a change that cannot keep that would come as `/lib/libzt.2` beside `.1`. A
 program built today runs on every later Zenix; one built against a newer kit is refused by an older one with
 "library too old", never run half bound.
+
+## 10. Games: a screen of your own and the machine's chips
+
+A program may open a screen beside the desktop (`display/display.h`: `dpy_screen`, docs/d55-screens.md) and use the
+chips on it, without root (DESIGN D139, docs/d139-chips-for-programs.md):
+
+- **The blitter:** `dpy_blit(records, n, wait)` from `display/dblit.h`. A record is the blitter's own registers; the
+  memory is your own chip RAM (`sys_memalloc_chip`), the screen's planes included. Send small records many at a time.
+  Compile `/usr/include/zenith/display/lib/dblit.c` with your program: only programs that blit carry it.
+- **Sprites:** open the screen with `DPYSF_SPRITES`, put the sprites' data in the planes' memory and name the places
+  with `SS_SPRITES`, or with `SS_PLANES`' a[2] for planes and sprites in one flip. A sprite moves when you write its
+  control long, `dpy_sprite_at(x, y, lines)`; that is no call at all.
+- **The joystick:** `dpy_joy()` once a frame: `DPYJ_*`, 0 while your program is not in front.
+- **The frame:** `dpy_vwait`.
+
+The desktop must be on the Amiga's own chips: on a graphics card `dpy_screen` answers -ENODEV.

@@ -122,6 +122,42 @@ send d scrclose\r
 wait dpytest: scrclose 30
 sleep 2
 shot unlace
+send d scr 320 256 4 256 0\r
+wait dpytest: scr 30
+send d sprites 0\r
+wait dpytest: sprites 0 30
+send sleep 2; echo spr0-$((40+2))\r
+wait spr0-42 30
+shot spr0
+send d sprites 1\r
+wait dpytest: sprites 1 30
+send sleep 2; echo spr1-$((40+2))\r
+wait spr1-42 30
+shot spr1
+send d sprites bad\r
+wait dpytest: sprbad 30
+send d scrclose\r
+wait dpytest: scrclose 30
+send sleep 2; echo unspr-$((40+2))\r
+wait unspr-42 30
+shot unspr
+send d scr 320 256 4 264 0\r
+wait dpytest: scr 30
+send d sprites 0 1\r
+wait dpytest: sprites 0 30
+send d sprites 0 2\r
+wait dpytest: sprites 0 30
+send sleep 2; echo spr2-$((40+2))\r
+wait spr2-42 30
+shot spr2
+send d scrclose\r
+wait dpytest: scrclose 30
+send d scr 320 256 4 0 0\r
+wait dpytest: scr 30
+send d sprites 0\r
+wait dpytest: sprites 0 30
+send d scrclose\r
+wait dpytest: scrclose 30
 send dpytest -f /tmp/c2 &\r
 sleep 4
 send e win B 160 64 9\r
@@ -132,10 +168,25 @@ send d scr 320 256 4 0 0\r
 wait dpytest: scr 30
 sleep 2
 shot killme
+send d joyset 15\r
+wait dpytest: joyset 30
+send e joyget behind\r
+wait dpytest: joy behind 30
+send d joyget front\r
+wait dpytest: joy front 30
+send gcontest keys 66 51 d1 e6; sleep 3; echo joyget away >> /tmp/c; sleep 2; gcontest keys 66 50 d0 e6; sleep 1; echo away-$((40+2))\r
+wait away-42 40
+send d joyget back\r
+wait dpytest: joy back 30
 send kill -9 $(pgrep dpytest | head -1); sleep 1; echo killed-$((40+2))\r
 wait killed-42 30
 sleep 3
 shot killed
+send e wm\r
+send e focus B; sleep 1; echo focus-$((40+2))\r
+wait focus-42 30
+send e joyget window\r
+wait dpytest: joy window 30
 send e mem\r
 sleep 2
 send e quit\r
@@ -151,7 +202,7 @@ if [ -z "$SCR_RECHECK" ]; then
     ZOOMOUT=0 SHOT_LIMIT=600 timeout -k 20 900 python3 tools/shot.py "$OUT/run.fs-uae" "$OUT/script.txt" "$OUT/s" >/dev/null 2>&1
 fi
 L=$OUT/serial.txt; tr -d '\r' < "$OUT/s.serial.log" > "$L"
-for s in columns desk blocks bars green pic1 mirror behind again console closed fetch fetchh lace unlace killme killed; do
+for s in columns desk blocks bars green pic1 mirror behind again console closed fetch fetchh lace unlace spr0 spr1 unspr spr2 killme killed; do
     [ -f "$OUT/s-$s.png" ] || { echo "FAIL no screenshot $s (see $OUT/s.serial.log)"; exit 1; }
 done
 python3 tools/colour-test.py columns "$OUT/s-columns.png" > "$OUT/geom"; rc=$?; check "the text console's geometry ($(head -1 "$OUT/geom"))" $rc
@@ -185,11 +236,33 @@ T fetch fetch 320 > "$OUT/q10"; rc=$?; check "the fetch, lores at 64 bits: every
 T fetch fetchh 640 > "$OUT/q11"; rc=$?; check "... hires ($(cat "$OUT/q11"))" $rc
 DPY_LINES=256 T blocks lace 320 4 0 0 0 > /dev/null; same desk unlace > "$OUT/q12"
 rc=$?; check "an interlaced screen over the hires desktop, then the desktop as it was ($(cat "$OUT/q12"))" $rc
+spr() {     # spr SHOT SET N: the N first sprites of the set in their colours (left, right), and the picture just beside them
+    local k x y p=; for ((k = 0; k < $3; k++)); do
+        if [ "$2" = 0 ]; then x=$((16 + 36 * k)) y=$((200 + 4 * k)); else x=$((300 - 39 * k)) y=$((100 + 10 * k)); fi
+        p="$p $((x + 4)),$((y + 8)),$(spal $((17 + k / 2 * 4))) $((x + 12)),$((y + 8)),$(spal $((18 + k / 2 * 4)))"
+        p="$p $((x + 1)),$((y + 1)),$(spal $((17 + k / 2 * 4))) $((x + 14)),$((y + 14)),$(spal $((18 + k / 2 * 4)))"
+        [ "$3" = 1 ] && continue        # (the scrolling screen's picture is another)
+        p="$p $((x - 2)),$((y + 8)),$(pen $((x - 2)) $((y + 8)) $2) $((x + 17)),$((y + 8)),$(pen $((x + 17)) $((y + 8)) $2)"
+    done
+    T px "$1" 320 $p; }
+spal() { printf '%02X%02X%02X' $((($1 * 7 & 15) * 17)) $((($1 * 11 + 5 & 15) * 17)) $((($1 * 13 + 9 & 15) * 17)); }
+pen() { spal $((($1 / 40 + $2 / 32 * 8 + $3) % 16)); }
+spr spr0 0 8 > "$OUT/q14"; rc=$?; check "DPYSF_SPRITES, SS_SPRITES: eight sprites at their places in colours 17-30 on a 4-plane screen ($(cat "$OUT/q14"))" $rc
+spr spr1 1 8 > "$OUT/q15"; T blocks spr1 320 4 1 0 90 >> "$OUT/q15"; rc=$?
+[ $rc = 0 ] && ! grep -q 'e\.g\.' "$OUT/q15"; rc=$?; check "SS_PLANES with a table: the other picture and the other eight ($(tr '\n' ' ' < "$OUT/q15"))" $rc
+grep -aq 'dpytest: sprbad -22 -22 -22 -22 a2 -22' "$L"; check "wrong places refused ($(grep -ao -m1 'dpytest: sprbad.*' "$L"))" $?
+same desk unspr > "$OUT/q16"; rc=$?; check "... closed: the desktop as it was, no sprite left ($(cat "$OUT/q16"))" $rc
+[ "$(grep -ao 'dpytest: sprites 0 [-0-9]*' "$L" | awk '{print $NF}' | tr '\n' ' ')" = "0 0 -22 -22 " ]; r1=$?
+spr spr2 0 1 > "$OUT/q17"; r2=$?; [ $r1 = 0 ] && [ $r2 = 0 ]
+check "DPYSF_SCROLL on AGA: sprite 0 shows, sprite 1 (its time is the planes') refused; without the flag none ($(cat "$OUT/q17"))" $?
 T blocks killme 320 4 0 > "$OUT/q13"; rc=$?; check "a screen in front of a second client's window ($(cat "$OUT/q13"))" $rc
 grep -aq 'displayd: a screen.s program ended' "$L"; r1=$?
 python3 tools/screen-test.py blocks "$OUT/s-killed.png" "$OUT/geom" 320 4 0 > /dev/null; r2=$?
 [ $r1 = 0 ] && [ $r2 != 0 ]; check "its program killed: displayd told at once (GEV_GONE), the screen off the glass" $?
 c0=$(grep -ao 'dpytest: mem chip [0-9]*' "$L" | sed -n 1p | awk '{print $4}'); c1=$(grep -ao 'dpytest: mem chip [0-9]*' "$L" | sed -n 2p | awk '{print $4}')
 [ -n "$c0" ] && [ -n "$c1" ] && [ "$c1" -ge "$c0" ]; check "... its chip RAM back: $c0 KB free before its screen, $c1 KB after it was killed" $?
+j=$(grep -ao 'dpytest: joy [a-z]* [-0-9]*' "$L" | awk '{ printf "%s:%s ", $3, $4 }')
+[ "$j" = "behind:0 front:21 back:21 window:21 " ] && grep -aq 'dpytest: joy back 21 (before 0)' "$L"
+check "DPY_JOY: the joystick for the screen in front, then for the window with the keyboard; 0 for others and while another console shows ($j)" $?
 grep -ao "dpytest: mem .*" "$L" | sed 's/^/  /'
 exit $((1 - pass))

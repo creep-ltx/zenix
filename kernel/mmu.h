@@ -96,7 +96,7 @@ struct mmu_ops {
     long (*drv)(u32, void *, u32);      /* D60 stage 4: drv.c's DRV_AUDIO and DRV_PARXFER (op, the caller's claim, b) */
     void (*mark)(struct proc *, int);   /* D60 stage 5: 0 MMU=D41's system process (D41 7), 1 the bundle asked for */
     void (*unkeep)(void);               /* D60 stage 6: ipc_replyrecv returns: the pages kept at its reply out */
-    long (*chips)(u32, u32, u32);       /* D69: chips.c's CON_BLIT, CON_COPPER (op, a2, a3), CHIPS_GRAB, CHIPS_END */
+    long (*chips)(u32, u32, u32);       /* D69: chips.c's CON_COPPER (op, a2, a3), CHIPS_GRAB, CHIPS_END */
     u32 (*phys)(u32, int);              /* D105 5.6: where current's own access (int: a write) to this address goes, 0 nowhere */
 };
 long chips_span_(u32 op, u32 a2, u32 a3);
@@ -105,7 +105,10 @@ long chips_span_(u32 op, u32 a2, u32 a3);
 #define CHIPS_END  0x101                /* gcon.c: it ends (also with interrupts masked) */
 #define CHIPS_POLICY 0x103              /* gcon.c's CON_GRAB (a2 1: a checked one) -> 0, -EINVAL, -EPERM (D69 7)
                                          * */
-extern u8 cbl_on;                       /* chips.c (resident): a blit of the display server's may be running */
+extern u8 cbl_on, cbl_usr;              /* chips.c (resident): a blit may be running; ... an ordinary program's (D139) */
+void cblit_own(void);                   /* the caller's own last blit ends first */
+long cblit(u32 a2, u32 a3, int srv);    /* CON_BLIT: the checked grab's (srv 1), or any process's own (D139) */
+int gcon_blits(void);                   /* gcon.c: 0: a program's blit may start now, 1: not at this moment, -errno */
 void cblit_freed(u32 lo, u32 hi);       /* chips.c (resident): mem.c's hook while cbl_on */
 long drv_span_(u32 op, void *claim, u32 a);
 /* D60 stage 3, SYS_callv: the declaration of the call being made (syscall.c sets it, mmu_rec takes it; resident) */

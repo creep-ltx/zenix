@@ -82,6 +82,16 @@ DESCRIPTION
         scrcol             the ramp green in place (SS_COLOURS), then one
                            colour too many
         scrplanes N        picture N shown (SS_PLANES)
+        sprites 0|1|bad [N]
+                           (a screen with flag 256) eight sprites, or
+                           the first N of them, at their places: set 0
+                           alone (SS_SPRITES), set 1 with picture 1
+                           (SS_PLANES); places that must be refused
+        joyset HEX         the pretend joystick's bits (CON_INPUT's
+                           CONI_JOY, root's), held until the next
+        joyget [LABEL]     what DPY_JOY gives this client: "dpytest: joy
+                           LABEL BITS (before BITS)", the second the
+                           answer before this one
         scrfront 0|1       behind the desktop, in front
         scrclose           the screen closed
         scrfree            memfree of the planes (refused while shown)

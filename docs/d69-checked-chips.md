@@ -331,6 +331,9 @@ the root half may have failed). An **old grab** (`cop` not 0) with protection on
 
 ## 8. Machines without an MMU
 
+(Since DESIGN D139, 2026-12-31, `CON_BLIT` without a descriptor works here too, for ordinary programs, and its code is
+resident; displayd's own blits stay as below.)
+
 Nothing changes: no checked grab (`cop` 0 is -EINVAL there, displayd never asks), `CON_BLIT` and `CON_COPPER` answer
 -EOPNOTSUPP, displayd writes the chips itself exactly as today. The kernel code of sections 4-5 lies in the protection
 span (`.zhwmmu`, through `mmu_ops`), given back at the boot. Resident: the checked grab's tests and the old-grab rule

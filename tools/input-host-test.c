@@ -132,6 +132,16 @@ int main(void)
     pot &= (u16)~0x0400;
     frame(-1, 0);
     check(!asked && !input_wheel(), "input: not asked while the right button is held (an ordinary mouse's would pass for an answer)");
+    pot = 0xFFFF;
+    pot &= (u16)~0x4000; pra = 0x7F; joy1 = 0;
+    vhpos += 100 << 8;
+    input_poll();
+    check(input_joy() == 48, "input: the joystick's two buttons (D139)");
+    pot = 0xFFFF; pra = 0xFF;
+    input_joyset(5);
+    input_poll();
+    check(input_joy() == 5, "input: a pretend joystick's bits (CONI_JOY)");
+    input_joyset(0);
     pot = 0xFFFF; pra = 0xBF;
     frame(-1, 0);
     check(!asked, "input: nor while the left one is");

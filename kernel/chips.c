@@ -2,9 +2,10 @@
 /* DESIGN D69 (docs/d69-checked-chips.md; D60 stage 7): the checked blitter and Copper. With memory protection on, the
  * display server holds no register page: it hands the kernel each blit (CON_BLIT), whose whole reach is checked
  * against its own chip RAM, and its Copper lists live in kernel-owned chip RAM ("arenas") it changes only through
- * CON_COPPER, which checks every instruction (section 5.3's rules). Everything here but cblit_freed (mem.c's hook) is
- * in the memory protection span (KMMU, D45 13), reached through mmu_ops->chips: a machine without an MMU gives it back
- * at the boot and its display server writes the chips itself, as before. */
+ * CON_COPPER, which checks every instruction (section 5.3's rules). The Copper's part is in the memory protection span
+ * (KMMU, D45 13), reached through mmu_ops->chips: a machine without an MMU gives it back at the boot and its display
+ * server writes the chips itself, as before. The blits are resident: since DESIGN D139 (docs/d139-chips-for-programs.md)
+ * every process may ask for one in its own chip RAM, on every machine. */
 #include "kernel.h"
 #include "hw.h"
 #include "mmu.h"
@@ -15,40 +16,56 @@
 
 /* ---- the blitter (section 4): each checked record started by the kernel when the blitter is free ---- */
 
-/* resident (mem.c's and gfx.c's hooks read them; set only with protection on): a record of the display server's may
- * be running (the last one started), and its reach */
-u8 cbl_on;
+/* (mem.c's and gfx.c's hooks read them): a record may be running (the last one started), its reach and whose it is;
+ * cbl_usr: it is an ordinary program's (syscall_c looks) */
+u8 cbl_on, cbl_usr;
 static u32 cbl_lo, cbl_hi;
+static int cbl_pid;
+static u32 bl_seq;                      /* the records started */
 static u8 bl_stuck;
 
-/* until the blitter is free: -> 0, or -ETIMEDOUT after 500 ms (said once). With interrupts masked if the caller had
+/* until the blitter is free: -> 0, or -ETIMEDOUT after 500 ms (said once), or with t (the wait's start, 0 at first) 1
+ * when another process may be due: the caller lets it run and comes back. With interrupts masked if the caller had
  * them so; the E-clock read only every 64 looks (it costs as much as many of them) */
-static int bfree(void)
+static int bfree(u32 *t)
 {
-    u32 t0 = 0, n = 0;
-    while ((CUST16(0x002), CUST16(0x002) & BUSY))
+    u32 t0 = t ? *t : 0, n = 0;
+    while ((CUST16(0x002), CUST16(0x002) & BUSY)) {
+        if (t && need_resched)
+            return 1;
         if (!(++n & 63)) {
-            if (!t0)
-                t0 = hr_time();
-            else if ((u32)(hr_time() - t0) > eclock_hz / 2) {
+            if (!t0) {
+                t0 = hr_time() | 1;
+                if (t)
+                    *t = t0;
+            } else if ((s32)(hr_time() - t0) > (s32)(eclock_hz / 2)) {
                 if (!bl_stuck++)
                     kprintf("display: the blitter did not finish in 500 ms (DMACONR %x)\n", (u32)CUST16(0x002));
                 return -ETIMEDOUT;
             }
         }
-    cbl_on = 0;
+    }
+    cbl_on = cbl_usr = 0;
     return 0;
 }
 
 /* mem.c, gfx.c, proc_exit (resident): the block [lo, hi) is freed or handed to another process (or the kernel draws
- * itself) while the display server's last blit may run: if it may touch it, it ends first, so a blit never writes into
+ * itself) while the last blit started here may run: if it may touch it, it ends first, so a blit never writes into
  * (or reads from) memory that changed hands. May run with interrupts masked; bounded */
 void cblit_freed(u32 lo, u32 hi)
 {
     if (cbl_on && (hi == ~0u || (cbl_lo < hi && lo < cbl_hi)))
-        bfree();
+        bfree(0);
 }
 
+/* D139 3: the caller's own last blit ends first: at its end, and before every other system call of a program's, so
+ * nothing it hands to the kernel or to a server (its arguments, a list of orders) changes under them, and what it sends
+ * is whole */
+void cblit_own(void)
+{
+    if (cbl_on && cbl_pid == current->pid)
+        bfree(0);
+}
 
 #define NOK 4                           /* reach()'s last blocks (D69 9: a copy's source and target are two bitmaps) */
 static int okpid;                       /* the process they are of */
@@ -59,7 +76,7 @@ static u8 okn;
  * line r covers [P + rS, P + rS + 2W), descending (P the last word) [P - rS - 2W + 2, P - rS + 2): the ends of the first
  * and the last line bound it all. It must lie in one block of the caller's own memory (readable, or writable for D)
  * and in chip RAM -> 0 and the span in *lo, *hi, or -EINVAL, -EFAULT */
-KMMU static int reach(u32 p, short mod, u32 w, u32 h, int desc, int wr, u32 *lo, u32 *hi)
+static int reach(u32 p, short mod, u32 w, u32 h, int desc, int wr, u32 *lo, u32 *hi)
 {
     if ((p | (u32)(u16)mod) & 1)
         return -EINVAL;
@@ -111,28 +128,42 @@ KMMU static int reach(u32 p, short mod, u32 w, u32 h, int desc, int wr, u32 *lo,
 
 /* CON_BLIT: a2 the records, a3 their count | CONB_WAIT. Each record is read once into the kernel's copy, checked, and
  * started from it when the blitter is free (D69 9, as the server did itself before: no queue, no interrupt); the
- * last one runs on after the call (cbl_on, its reach: memory that changes hands waits for it) */
-KMMU static long blit(u32 a2, u32 a3)
+ * last one runs on after the call (cbl_on, its reach: memory that changes hands waits for it).
+ * srv 0 (D139 3): any process, without a descriptor: records of UBLIT_USER words at most, so that no one waits long for
+ * the blitter; -> the records started when one after the first is refused. While it waits others run: the record is
+ * checked again after every switch */
+long cblit(u32 a2, u32 a3, int srv)
 {
     u32 n = a3 & 0xFF;
+    if (!srv && (!gfx_present() || bl_stuck))
+        return -ENODEV;                 /* (no display: the blitter's DMA is off; or it hung once) */
     if ((a3 & ~(0xFFu | CONB_WAIT)) || n > UBLIT_MAX)
         return -EINVAL;
     if (n && !user_ok_rd(current, a2, n * (u32)sizeof(struct ublit)))
         return -EFAULT;
     long r = 0;
-    for (u32 i = 0; i < n; i++) {       /* (in order; a refused one ends the call, those before it ran) */
+    u32 i = 0, t = 0, sq = bl_seq, held = 0;
+#define BAD(e) return !srv && i ? (long)i : (long)(e)
+    while (i < n) {                     /* (in order; a refused one ends the call, those before it ran) */
         if (need_resched)
             resched();                  /* (a better process first, before the check: what it finds holds until the
-                                         * start, the wait for the blitter being no switch) */
+                                         * start: any switch comes back here) */
         if (current->killed)
             return -EINTR;
+        if (!srv && (r = gcon_blits()) != 0) {  /* (a server without the kernel's checks is writing the registers) */
+            if (r < 0 || ++held > 50)
+                BAD(r < 0 ? r : -ETIMEDOUT);
+            sleep_until(ticks + 1);
+            schedule();
+            continue;
+        }
         struct ublit k;
         memcpy(&k, (const void *)(a2 + i * sizeof k), sizeof k);
         if (k.con1 & 1)
-            return -EINVAL;             /* line mode: the pointers and modulos are slope terms */
+            BAD(-EINVAL);               /* line mode: the pointers and modulos are slope terms */
         u32 w = (k.size & 63) ? (u32)(k.size & 63) : 64, h = (k.size >> 6) ? (u32)(k.size >> 6) : 1024;
-        if (w * h > UBLIT_AREA)
-            return -EINVAL;             /* (a blitter starved by the display ends well within the timeouts) */
+        if (w * h > (srv ? UBLIT_AREA : UBLIT_USER))
+            BAD(-EINVAL);               /* (a blitter starved by the display ends well within the timeouts) */
         u32 lo = ~0u, hi = 0;           /* (the record's reach, all channels) */
         for (int c = 0; c < 4; c++)
             if ((k.con0 & (0x800u >> c)) && !(c == 2 && (k.con0 & 0x100) && k.cpt == k.dpt && k.cmod == k.dmod)) {
@@ -140,19 +171,30 @@ KMMU static long blit(u32 a2, u32 a3)
                 u32 l, e;
                 int x = reach((&k.apt)[c], (&k.amod)[c], w, h, k.con1 & 2, c == 3, &l, &e);
                 if (x)
-                    return x;
+                    BAD(x);
                 lo = l < lo ? l : lo;
                 hi = e > hi ? e : hi;
             }
         u16 sr;
+        if (sq != bl_seq)               /* (another's record ran since: the blitter is not stuck) */
+            sq = bl_seq, t = 0;
         do {                            /* (waited for with interrupts open; started with them masked) */
-            if ((r = bfree()) != 0)
-                return r;
+            if ((r = bfree(&t)) < 0)
+                BAD(r);
+            if (r)
+                break;
             sr = irq_save();
         } while ((CUST16(0x002) & BUSY) && (irq_restore(sr), 1));      /* (long after any start: one read) */
+        if (r)
+            continue;
         cbl_lo = lo;
         cbl_hi = hi;
+        cbl_pid = current->pid;
         cbl_on = 1;
+        cbl_usr = !srv;
+        sq = ++bl_seq;
+        t = held = 0;
+        i++;
         CUST16(0x040) = k.con0;         /* (a channel on: its pointer and modulo; off: its data register, the
                                          * constant it gives: each chip write is a bus cycle) */
         CUST16(0x042) = k.con1;
@@ -180,9 +222,17 @@ KMMU static long blit(u32 a2, u32 a3)
         CUST16(0x058) = k.size;         /* it starts */
         irq_restore(sr);
     }
-    if (a3 & CONB_WAIT || !n)
-        r = bfree();
+    if (a3 & CONB_WAIT || !n) {
+        sq = bl_seq;                    /* (another's started since: the caller's had ended) */
+        for (t = 0; (r = bfree(&t)) == 1 && sq == bl_seq; ) {
+            resched();
+            if (current->killed)
+                return -EINTR;
+        }
+        r = r > 0 ? 0 : r;
+    }
     return r;
+#undef BAD
 }
 
 /* ---- the Copper (section 5): stubs, arenas, the rules, writes at once or in the stubs' window ---- */
@@ -424,7 +474,7 @@ KMMU static long cwrite(u32 a3)
     for (u32 i = 0; i < w.n; i++)
         if (cbl_on && w.seg[i].src < cbl_hi && cbl_lo < w.seg[i].src + 2 * w.seg[i].words)
             bw = 1;
-    if (bw && bfree())
+    if (bw && bfree(0))
         return -ETIMEDOUT;
     for (u32 i = 0, at = 0; i < w.n; i++) {     /* (read once: from here on only the copy) */
         memcpy(ck->cbuf + at, (const void *)w.seg[i].src, 2 * w.seg[i].words);
@@ -785,7 +835,7 @@ KMMU static void cend(void)
     kfree(k);
 }
 
-/* mmu_ops->chips: CON_BLIT, CON_COPPER (a2 the request), and gcon.c's CHIPS_GRAB, CHIPS_END; the caller is the
+/* mmu_ops->chips: CON_COPPER (a2 the request), and gcon.c's CHIPS_GRAB, CHIPS_END; the caller is the
  * checked grab's own process (gcon.c) */
 KMMU long chips_span_(u32 op, u32 a2, u32 a3)
 {
@@ -817,8 +867,6 @@ KMMU long chips_span_(u32 op, u32 a2, u32 a3)
     }
     if (!ck)
         return -EBADF;
-    if (op == CON_BLIT)
-        return blit(a2, a3);
     if (a2 == COPA_INFO) {               /* (no switch: a jump table's computed jump in the span, check-init.py) */
         if (!user_ok_wr(current, a3, sizeof(struct ucopinfo)))
             return -EFAULT;

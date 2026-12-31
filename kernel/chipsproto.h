@@ -9,9 +9,15 @@
  * than UBLIT_AREA words; -EFAULT a channel reaching outside one block of the caller's own chip RAM: A, B, C readable, D
  * writable; a refused record ends the call, the ones before it run); each starts when the blitter is free. Returns when the last has started, or with CONB_WAIT when it has ended -> 0, -ETIMEDOUT (the
  * blitter stuck for 500 ms), -EINTR (killed while waiting). The bits of a3 above CONB_WAIT: 0 (-EINVAL else) */
+/* DESIGN D139 (docs/d139-chips-for-programs.md): the same without a descriptor (the op word 15), for every process, on
+ * every machine: the channels in the caller's own chip RAM, a record at most UBLIT_USER words. -> 0; k > 0: only the first k
+ * records started, the next was refused (asked for alone it says why); -errno at the first: as above, or -ENODEV (no
+ * display), -EOPNOTSUPP (a display server older than this), -EBUSY (someone else writes the blitter's registers: an AmigaOS
+ * program in ZINE without memory protection). The caller's next system call of another kind waits for its last blit */
 #define CON_BLIT        15
 #define UBLIT_MAX       32
 #define CONB_WAIT       0x100
+#define UBLIT_USER      4096    /* ... a program's record (about 5 ms with all four channels) */
 #define UBLIT_AREA      32768   /* the most words (width x lines) a record may blit */
 struct ublit {               /* 40 bytes, fixed */
     unsigned short con0, con1;          /* BLTCON0, BLTCON1 (its LINE bit refused) */

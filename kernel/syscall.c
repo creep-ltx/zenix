@@ -317,6 +317,8 @@ void syscall_c(u32 *rb)
         rb[0] = (u32)-EBUSY;            /* D57 22: a guest's interrupt inside a server call: nothing that could wait */
         return;
     }
+    if (__builtin_expect(cbl_usr, 0) && nr != SYS_console)
+        cblit_own();                    /* D139 3: its last blit ends before the kernel or a server sees its memory */
     current->sig_intr = 0;              /* set only by a blocking site of this call that gave up for a handler (D16) */
     switch (nr) {
     case SYS_exit:                      /* a2 (D18): a child handed to the parent first (login stepping aside) */

@@ -1442,6 +1442,7 @@ void proc_kill(struct proc *p)
     if (p->wait_msg)
         ipc_cancel_mark(p);             /* D23 5.1: its server may answer -EINTR (a call taken back above is done) */
 }
+u16 nguest;                             /* the guests there are (D139 3: without protection they write the blitter themselves) */
 static u8 gt_held;                      /* guests that write the timer's registers themselves (GUEST_TIMER 2) */
 
 static __attribute__((noinline)) void gtimer_off(struct proc *p);
@@ -1453,8 +1454,9 @@ void proc_exit(int code)
         up_leave(current->upsp);
     }
     if (cbl_on)
-        cblit_freed(0, ~0u);            /* D69 4: a blit started for the display server ends first (its memory may be
-                                         * freed below) */
+        cblit_own();                    /* D69 4: a blit of its own ends first (its memory is freed below) */
+    if (current->g4)
+        nguest--;
     /* Interrupts stay on (audit 2026-12-24 K-01, DRV-04; until then this whole function ran at level 7: the walk of
      * every memory block below, a driver's quiesce wait of up to 20 ms and the log lines of a released claim, long
      * enough on a 68020 to lose received serial bytes, Paula holding one, and ticks). Nothing here needs the mask: the
@@ -2045,6 +2047,7 @@ long guest_call(u32 op, u32 a, u32 b)
     }
     u16 s = irq_save();
     c->g4 = a;
+    nguest++;
     guest_put4(c->g0 ? 0 : a);
     if (f)
         fpu_adopt(c, f);                /* the FPU taken last, when nothing can fail any more (review A) */

@@ -280,7 +280,7 @@ mem       6800    252
 ide       5050    560
 emmc      5350    640
 floppy    4950    160
-input     1050     32
+input     1100     33
 audio      700     36
 a3000     2400    100
 blk        460     16
@@ -317,9 +317,9 @@ zine      2440     16
 gfpu        300      0
 crashlog    400      0
 cache     1800     32
-gcon      5500     17
+gcon      5750     17
 # 2026-12-27: chips + 50, the busy machine's wait for the next frame (D69 5.4).
-chips     7050     80
+chips     7550     92
 card      4000     96
 # 2026-12-24 (the file-system audit's fixes, branch fixfs: FS-01 the checks of block and inode numbers against the
 # volume's own tables and read-only after damage, FS-06 the blocks held back in the cache, FS-08 long names, FS-09,
@@ -361,5 +361,8 @@ embed    55250      0
 # 1,440, bss 24 -> 44 (the loader for three parts, a pin of 36 bytes each), proc 20,450 -> 20,600 (FPU_LOAD), mmu 26,150 ->
 # 26,300 (where a program's own access goes: in the protection span); kernel.bin 280,720, TOTAL 280,230 -> 280,750.
 # 2026-12-31 (D135: no question to the mouse's wheel while a guest runs): proc 20,600 -> 20,650, kernel.bin 280,756, TOTAL 280,750 -> 280,800.
-TOTAL   280800
+# 2026-12-31 (D139, the blitter for every process: the blits resident on a machine without protection too, programs let
+# others run while they wait, the display server's word): gcon 5,500 -> 5,750, chips 7,050 -> 7,550 (7,491) and bss 80 -> 92, kernel.bin
+# 281,544, TOTAL 280,800 -> 281,850; the joystick asked for alone and its second button: input 1,050 -> 1,100, bss 32 -> 33; the RAM floppy's RAM disk 604 -> 603 KB for its ROOM.
+TOTAL   281850
 ROOM       800

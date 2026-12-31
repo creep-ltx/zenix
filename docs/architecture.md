@@ -427,7 +427,7 @@ stale.
 
 Polled from the 100 Hz tick: JOY0DAT's two 8-bit counters give mouse movement (accumulated until read, so nothing is
 lost between reads), CIA-A port A bits 6 and 7 the left button and the joystick fire button, POTGOR the right and
-middle buttons; a joystick in port 2 is decoded from JOY1DAT. `SYS_input` (74) copies out
+middle buttons, POTGOR also the joystick's second button; a joystick in port 2 is decoded from JOY1DAT. `SYS_input` (74) copies out
 {dx, dy, buttons, joystick} and clears the movement (for root and the shown console's foreground; anybody else reads zeros); `input` prints it. While a console is in graphics mode and shown
 (section 11, "Graphics mode") the tick takes the movement for the pointer instead (`input_take`): `SYS_input` then
 sees none.
@@ -1006,7 +1006,9 @@ pattern (section 6).
   grab** (D69, D60 stage 7, `kernel/chips.c` in the protection span): no register page; its blits are records the
   kernel checks against its own chip RAM and starts when the blitter is free (`CON_BLIT`), its
   Copper lists live in kernel-owned chip RAM ("arenas") it changes through `CON_COPPER`, every instruction checked
-  (docs/d69-checked-chips.md 5.3) and written while the Copper waits in a kernel stub. So no process reaches chip RAM
+  (docs/d69-checked-chips.md 5.3) and written while the Copper waits in a kernel stub. An ordinary program may blit too, with
+  or without protection (DESIGN D139: `CON_BLIT` without a descriptor, the same checks, records of at most 4,096 words, others run
+  while it waits; a display server that writes the registers itself names a word it sets around them). So no process reaches chip RAM
   it does not own through the chips' DMA, the screen's reach aside (limits.md).
   The kernel trusts nothing in chip RAM (stage 4, d60 6.3): it reads the bootinfo and the hardware table from its own
   copies (`kboot`, `khw`, made first in `kmain`), keeps the kernel log's indices in its own memory, checks a block's

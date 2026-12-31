@@ -53,7 +53,7 @@ the kernel's checks (emulator figures, d69 section 17.3, against before D69: a w
 68040 and 2% longer on its 68030, a raise 3% and 4% longer; zintro, its screen changed every frame and its music on, at
 46 frames a second against 50 on FS-UAE's 68040); a screen's colours reach its shown buffer up to two ticks after
 `SS_COLOURS` unless a flip shows the other buffer first (d69 17.3); a
-record blits at most 32,768 words and a call carries at most 32; a Copper list change the Copper may see half done
+record blits at most 32,768 words (an ordinary program's, DESIGN D139, 4,096) and a call carries at most 32; a Copper list change the Copper may see half done
 waits for the next frame's first lines (0.8 ms of window a frame: a big list in a reachable arena takes some frames,
 and on a busy machine a missed window stops the Copper once, the picture restarting mid-frame); 6 arenas a grab, 256 KB in all; the display server's bitmaps have
 8 bytes of padding on each side under a checked grab. The kernel itself trusts nothing in chip RAM. `CON_GRAB` is the display service's alone with protection on, but root can name the program of the `display`

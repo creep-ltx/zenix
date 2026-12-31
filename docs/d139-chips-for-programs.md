@@ -1,7 +1,8 @@
 # D139: the blitter, sprites and the joystick for ordinary programs
 
 **Status: approved by the partner on 2026-12-31 ("Obviously programs should be allowed to use the hardware, in a safe
-way."). Design; nothing built yet; one independent review before building.**
+way."). Steps 1 to 3 built 2026-12-31, after one independent review (fifteen findings, section 11); what was built is
+section 12, and where it differs from sections 3 to 5, section 12 holds. Steps 4 and 5 are not built.**
 
 ## 1. In plain words
 
@@ -113,3 +114,58 @@ steps 1 to 4.
 
 Growths only: op 15 without a descriptor, a word at `struct ucongrab`'s end, `SS_SPRITES` 7, `DPYSF_SPRITES` 256,
 `DPY_JOY` 55. To be claimed in claims.md and frozen-interfaces.md when built.
+
+
+## 11. The review (one, independent, 2026-12-31)
+
+| # | Finding | What was done |
+|---|---|---|
+| 1 | 32 records of 32,768 words stop everybody else for a second and more | a program's record is at most 4,096 words (`UBLIT_USER`), and others run while it waits for the blitter |
+| 2 | the display server's word: who clears it when the server is killed, how long a program waits | it goes with the grab; a program sleeps a tick between looks, at most 50, then -ETIMEDOUT |
+| 3 | with protection on, a grab without checks (an update's old server) could be mixed with | refused, -EOPNOTSUPP |
+| 4 | a ZINE guest without memory protection writes the blitter's registers itself | -EBUSY while one runs; `dpy_blit()` then does the record with the CPU |
+| 5 | planes and sprites in two flips are a frame apart | `SS_PLANES`' a[2] takes the sprites' table: one flip |
+| 6 | a screen of 8 or 16 colours has no colours for sprites | with `DPYSF_SPRITES` the palette has at least 32 |
+| 7 | which sprites the early fetch of `DPYSF_SCROLL` takes | a table from the slots, checked when the places are set |
+| 8 | control words written in two halves show a torn sprite | `dpy_sprite_at()` gives both as one long |
+| 9 | the pointers must be loaded before sprite DMA's first line | they stand before the palette in the list |
+| 10 | memory handed to the display server or read by a system call while the program's blit still runs | the program's next system call waits for its own last blit |
+| 11 | without a display (a machine at its serial line) | -ENODEV; `dpy_blit()` uses the CPU |
+| 12 | the second fire button; the joystick while a text console is shown | read (POTGOR); 0 then |
+| 13 | tests missing from section 9 | section 12's: the largest records beside a sleeper, the server stopped, a guest, `kill -9`, the joystick while a console is shown. Not tested: a root program at a better nice than displayd, `MMU=D41`, a `memfree` straight after a blit nobody waited for, planes and sprites flipped at every frame, sprites on NTSC |
+| 14 | an interlaced screen shows the same sprite pointers in both fields, so a sprite moves in steps of two frame lines | written down as a limit; `SS_SPRITES`' a[2], kept for a second field's table, is refused when not 0 |
+| 15 | simpler: one mechanism for the word and `blit_cpu`; the joystick as a call without a descriptor; section 6 out of this note | not taken: the first two work as they are and are small, section 6 stays as the pointer to step 5 |
+
+## 12. As built (steps 1 to 3)
+
+**The blitter.** `console` op 15 without a descriptor (`sys_blit`, user/usys.h; `kernel/chips.c` `cblit`), for every
+process on every machine, no root. The answers: 0; k > 0: only the first k records started, the next one was refused (asked for
+alone it says why); -EINVAL (line mode, an odd pointer or modulo, over 4,096 words), -EFAULT (a channel outside one
+block of the caller's own chip RAM), -ENODEV, -EOPNOTSUPP, -EBUSY (section 11), -ETIMEDOUT, -EINTR. The code is resident,
+no longer in the part given back at the boot; with the joystick the kernel grew by 0.9 KB (tools/ksize-budget).
+
+`dpy_blit(records, n, wait)` (display/dblit.h, display/lib/dblit.c, a separate object: only a program that blits carries it)
+cuts records over the limit into whole lines, sends 32 at a time and does a record with the CPU where the kernel
+says -ENODEV, -EOPNOTSUPP or -EBUSY, so a program needs no second way of its own. Its limits are the header's: no line mode, no
+shift of a constant B, and a fill reads at least one channel. With none,
+FS-UAE's blitter gives another picture than the CPU's version; which of them a real chip gives has not been looked at.
+
+**Sprites.** `DPYSF_SPRITES` 256 at `DPY_SCREEN`; `SS_SPRITES` 7: eight longs, the places in the screen's own memory or ~0. All eight
+can be used without `DPYSF_SCROLL`. With it: OCS/ECS lores 0-6, hires all; AGA lores 0 alone, hires 0-4. The program moves
+a sprite by writing its control long (`dpy_sprite_at(x, y, lines)`); for a picture without a torn frame it keeps two sets and flips
+them with the planes.
+
+**The joystick.** `DPY_JOY` 55 (`dpy_joy()`), `DPYJ_*`. The kernel's `CON_JOY` 18 gives it to the display server alone, without
+touching the mouse. `SYS_input`'s fourth word has the second button as bit 5 now. `CONI_JOY` 3 is the tests' joystick (root).
+
+**What stays.** The limit of section 4: a sprite with a wrong last line shows chip RAM that is not the program's; it reads,
+never writes, and no process gets the bytes. On an interlaced screen a sprite moves in steps of two frame lines. Two programs that blit all the time share the blitter record by record, and
+the display server waits in the same line: a record of theirs is about 5 ms with all four channels. Without memory
+protection the checks catch mistakes, they are no wall.
+
+**Tests.** tools/blit-test.sh (a stock A1200 with fast RAM, a 68030 and a 68040 with protection): copies, masks, shifts, both directions
+and fills against the CPU's result, 63 checks on the first, 43 on the others; every wrong record refused with nothing changed; three
+programs blitting while windows are raised and moved; the largest records and a sleeper's wake-up; the display server stopped;
+a program killed in its blits and its chip RAM back; with a guest running the CPU's way. tools/screen-test.sh: eight sprites
+at their places, a second set by a flip, sprite 0 beside a scrolling screen, bad tables refused; the joystick for the program
+in front and nobody else. Not yet on a real Amiga.

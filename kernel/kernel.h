@@ -385,6 +385,8 @@ void fd_tick(void);                     /* from the 100 Hz tick: motors off when
 /* input.c: mouse (port 1) and joystick (port 2), polled from the 100 Hz tick */
 void input_init(void);
 void input_poll(void);
+u32 input_joy(void);
+void input_joyset(u8 bits);
 void input_tick(void);
 void input_read(s32 *out);
 int input_inject(const u8 *rec, int n); /* CON_INPUT's mouse records -> n (a part record: -EINVAL) */
@@ -1104,7 +1106,7 @@ void tty_proc_gone(struct proc *p);     /* p is a zombie: its leadership ends, a
 #define SYS_geteuid     67
 #define SYS_fd_info     76   /* drive -> bit 0 drive present, 1 disk inserted, 2 write protected; sectors << 8 (disk server only) */
 #define SYS_fd_rw       77   /* lba | drive << 28 | write << 27, count, buffer -> 0 or -1 (disk server only) */
-#define SYS_input       74   /* s32[4] <- mouse dx, dy (since the last call), mouse buttons, joystick bits */
+#define SYS_input       74   /* s32[4] <- mouse dx, dy (since the last call), mouse buttons, joystick bits (0 up, 1 down, 2 left, 3 right, 4 fire, 5 second button) */
 #define SYS_klog        73   /* offset, buffer, length -> characters of the kernel log copied (0 = nothing more) */
 #define SYS_blk_ram     42   /* where the boot ramdisk is: u32[2] = address, size (disk server only); D60 stage 3, a2 not 0:
                               * a2 sectors from sector a1 (bit 31: write) to or from buffer a3, copied by the kernel (with
@@ -1164,6 +1166,8 @@ void tty_proc_gone(struct proc *p);     /* p is a zombie: its leadership ends, a
 #define CONI_TEXT       1    /* text into that console's tty, as the serial line's bytes */
 #define CONI_MOUSE      2    /* DESIGN D38: the mouse: records of 3 bytes, dx and dy (signed counts), the buttons (bit
                               * 0 left, 1 right, 2 middle; held until the next record) -> the bytes taken */
+#define CONI_JOY        3    /* DESIGN D139: the joystick in port 2: a byte, CON_JOY's bits, held (beside the real one's)
+                              * until the next -> 1 */
 #define CONI_MAX        256
 struct uconread {            /* CON_READ: the caller fills size, cells, ncells; the kernel the rest */
     u32 size;                /* the caller's size of this struct (0: the first size); back: the bytes filled */
@@ -1224,6 +1228,8 @@ _Static_assert(sizeof(struct umouse) == UMOUSE_FIRST, "umouse is 20 bytes");
  * 25 NTSC) or CONM_LACE (interlaced: 64 and 50), CONM_ASK asks -> the mode shown now. -EBUSY while a display server
  * has the screen, -ENOMEM (the screen's chip RAM or the consoles' grids), the display as it was. Each console's
  * foreground gets SIGWINCH. */
+#define CON_JOY         18   /* DESIGN D139 5: the grab's descriptor: the joystick in port 2 as SYS_input's fourth word; 0 while
+                              * another console is shown */
 #define CON_MODE        11
 #define CONM_HIRES      0
 #define CONM_LACE       1
@@ -1264,10 +1270,13 @@ struct ucongrab {            /* CON_GRAB: the caller fills size .. hoty; the ker
     u16 depth;               /* back: the planes the text console uses (D14's choice for this machine) */
     u16 chips;               /* back: GCHIP_* */
     u32 topaz;               /* (UCONGRAB_TOPAZ) where the Topaz glyphs go: the caller's memory, 1,792 bytes; 0 none */
+    u32 busy;                /* (UCONGRAB_BUSY) a long in the caller's data block, not 0 while it writes the blitter's
+                              * registers itself (a grab with a list of its own); 0 none */
 };
 #define UCONGRAB_FIRST  24
 #define UCONGRAB_TOPAZ  28           /* D38 step 3: a size of 28 or more adds `topaz`, a buffer of 1,792 bytes the kernel
                                       * fills with the console's Topaz 8 (Latin-1 32-255, 8 bytes each, bit 7 left) */
+#define UCONGRAB_BUSY   32           /* D139: a size of 32 or more adds `busy` */
 #define GCHIP_AGA       1
 struct ugevent {             /* a record of the grab's ring (16 bytes, frozen) */
     u8 type;                 /* GEV_* */
@@ -1317,6 +1326,7 @@ void gcon_vblank(void);                 /* the vertical-blank interrupt: the poi
 void gcon_proc_exit(int pid);           /* the server ends: the grab with it */
 int gcon_uses(u32 base, u32 size);      /* SYS_memfree: the grab's Copper list or sprite lies in this region */
 long gcon_chips(struct file *f, u32 op, u32 a2, u32 a3);   /* D69: CON_BLIT, CON_COPPER (chips.c through mmu_ops) */
+extern u16 nguest;                      /* proc.c: ZINE's guests running */
 void gfx_blit_cpu(int on);              /* the kernel copies and fills with the CPU (a forced switch) */
 int gfx_present(void);                  /* the display is up (also while a server has it: a panic takes it back) */
 int gfx_server_shown(void);             /* D69: the chipset's Copper runs a display server's list now */

@@ -90,6 +90,16 @@ int dpy_fontset(const char *name, int size);    /* the desktop's font now: name 
 int dpy_screen(struct dpyscr *s);       /* -> the count, -errno */
 int dpy_scr_set(int what, unsigned a1, unsigned a2, int *bad);  /* SS_*: -> the count (SS_FRONT 0), -errno (bad: a[3]) */
 int dpy_scr_close(void);
+/* (D139) a sprite's two control words as one long, for a sprite whose first pixel is the screen's lores pixel x, line y
+ * (interlaced: y / 2), h lines tall: written with one instruction, so that the chips never read half of it */
+#ifndef DIW_V
+#define DIW_V 0x2C                      /* the picture's first line in the frame (test builds: DIWV) */
+#endif
+static inline unsigned dpy_sprite_at(int x, int y, int h)
+{
+    unsigned c = (unsigned)(x + 0x80), v = (unsigned)(y + DIW_V), e = v + (unsigned)h;
+    return (v & 255) << 24 | (c >> 1 & 255) << 16 | (e & 255) << 8 | (v >> 8 & 1) << 2 | (e >> 8 & 1) << 1 | (c & 1);
+}
 int dpy_vwait(unsigned n);              /* until the vertical-blank count is n (at most 100 ms) -> the count now */
 int dpy_vcount(void);                   /* the count now */
 
@@ -100,3 +110,4 @@ int dpy_lost(void);                     /* the ring was full and events were dro
 
 /* the window manager's (display/proto.h DPY_WM_*) */
 int dpy_call(int type, unsigned a0, unsigned a1, unsigned a2, unsigned a3);
+static inline int dpy_joy(void) { return dpy_call(DPY_JOY, 1, 0, 0, 0); }       /* (D139) DPYJ_*, or -errno */

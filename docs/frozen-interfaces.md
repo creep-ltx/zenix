@@ -1364,3 +1364,11 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `-l` lines `zdesk-card auto [*]` and `zdesk-card off [*]`, and `, zdesk-card off` at the end of `-q`.
 - **D134 (the icon and font editor, 2026-12-27; docs/d134-pixel.md):** the keys file's action names of zenith-pixel, its setting `grid`
   (yes, no), and D127 22's and 23's files and `autosave` for it too. A font it saves is AmigaOS's own format, nothing of ours in it.
+- **D139 (the chips for programs, 2026-12-31; docs/d139-chips-for-programs.md 12):** `SYS_console` op 15 with fd part 0 (was
+  -EBADF): `struct ublit` x n as D69's, a record at most `UBLIT_USER` 4,096 words, for every process; -> 0, k > 0 (the first k started,
+  the next refused), -EINVAL, -EFAULT, -ENODEV, -EOPNOTSUPP, -EBUSY, -ETIMEDOUT, -EINTR. Op 18 `CON_JOY` (the grab's descriptor).
+  `CON_INPUT`'s kind `CONI_JOY` 3. `struct ucongrab` grown to 32 bytes (`UCONGRAB_BUSY`: `busy`, a long in the caller's data block,
+  0 none). `SYS_input`'s fourth word: bit 5 the second button. Display: `DPY_JOY` 55 (a[0] 1) -> `DPYJ_*`; `DPYSF_SPRITES` 256 (an older
+  server: -EINVAL; the palette at least 32 colours); `SS_SPRITES` 7 (a[1] eight longs, a[2] 0); `SS_PLANES`' a[2] on such a screen the same
+  table, 0 none (on every other screen it is passed over, as before). `dpy_blit`, `dpy_sprite_at` and `dpy_joy` are source interfaces.
+  `ZENIX_ABI` is 13.
