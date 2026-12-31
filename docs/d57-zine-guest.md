@@ -5327,3 +5327,8 @@ counted. Chip RAM goes back at once. Checked by `gcalls reads past the end` and 
 A game may bring a font of 100 lines for its title. diskfont.library read fonts by the desktop's limits (64 lines, 64 pixels a
 letter, 256 KB), which are there for its own memory, and answered "no such font" (Forgotten Empires: "Can't Open Font"). For the guest's own
 fonts the limits are 1,024 lines, 1,024 pixels a letter and a 1 MB file; the desktop's stay. Checked by tools/amifont-host-test.c.
+
+### 29.23 GT_ReplyIMsg given something else (2026-12-31)
+PhoneWizard, a voice mail program with gtlayout.library, answers its messages with the library's handle instead of the message. AmigaOS lets
+that pass; ZINE took a reply port out of the handle and the program ended by a fault. gadtools' `GT_ReplyIMsg` now answers only what is marked as
+a message (`NT_MESSAGE`, as every message taken from a port is). Checked by `gcalls` "GT_ReplyIMsg no message".

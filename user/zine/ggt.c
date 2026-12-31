@@ -1067,7 +1067,11 @@ u32 g_GT_GetGadgetAttrsA(u8 *gad, u8 *w, u8 *req, const u32 *tags)
 }
 
 u32 g_GT_GetIMsg(u8 *port) { return c_GetMsg(port); }
-void g_GT_ReplyIMsg(u8 *m) { if (m) c_ReplyMsg(m); }
+void g_GT_ReplyIMsg(u8 *m)
+{
+    if (m && P8(m, ZO_Node_ln_Type) == NT_MESSAGE)      /* (PhoneWizard hands over its gtlayout handle: not a message) */
+        c_ReplyMsg(m);
+}
 u32 g_GT_FilterIMsg(u8 *m) { return (u32)m; }
 u32 g_GT_PostFilterIMsg(u8 *m) { return (u32)m; }
 void g_GT_RefreshWindow(u8 *w, u8 *req)

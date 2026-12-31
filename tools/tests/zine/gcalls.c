@@ -2222,6 +2222,18 @@ int gmain(void)
     static const char want[] = "9,600 -1,234,567 999";
     u32 gbad = 0;
     for (int i = 0; i < (int)sizeof want; i++) gbad |= fb[i] != want[i];
+    u8 nomsg[64];                       /* (a program answering what is not a message: left alone, d57 29.23) */
+    int nmbad = 0;
+    void *Gt = (void *)C(Sys, -552, _r[A1] = (u32)"gadtools.library", _r[D0] = 0);
+    for (int i = 0; i < 64; i++)
+        nomsg[i] = 0xEE;
+    if (Gt)
+        C(Gt, -78, _r[A1] = (u32)nomsg);
+    for (int i = 0; i < 64; i++)
+        nmbad += nomsg[i] != 0xEE;
+    if (Gt)
+        C(Sys, -414, _r[A1] = (u32)Gt);
+    ok("GT_ReplyIMsg no message", Gt && !nmbad, nmbad, 0);
     ok("grouped numbers", !gbad, gbad, *(u32 *)fb);
     u32 kr = C(Sys, -498, _r[A1] = (u32)"keymap.resource"), kn = kr ? *(u32 *)(kr + 14) : 0;
     ok("keymap resource", kn && *(u32 *)kn && *(u32 *)*(u32 *)*(u32 *)kn == 0 && ((const u8 *)*(u32 *)(*(u32 *)kn + 10))[3] == '1' && *(u8 *)(*(u32 *)(kn + 10)) == 'u' &&
