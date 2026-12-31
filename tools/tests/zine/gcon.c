@@ -120,6 +120,42 @@ static int print_mode(void)
     return 0;
 }
 
+/* "gcon win": CON: on a window of the program's own, WINDOW0xADDR (29.27) */
+static int win_mode(void)
+{
+    void *in = lib("intuition.library");
+    static unsigned short nw[24] = { 30, 40, 300, 100, 0x0001, 0, 0, 0, 0x100F };          /* all the gadgets, active */
+    *(const char **)(nw + 13) = "own window", nw[23] = 15;
+    u32 w = C(in, -204, _r[A0] = (u32)nw);
+    char spec[48], *d = spec;
+    for (const char *s = "CON:0/0/300/100//NOSIZE/WINDOW0X"; *s; ) *d++ = *s++;
+    for (int i = 28; i >= 0; i -= 4) *d++ = "0123456789ABCDEF"[w >> i & 15];
+    *d = 0;
+    u32 bad = Open("CON://///WINDOW0x1234", 1006), fh = w ? Open(spec, 1006) : 0;
+    pr("gcon: own window %ld %ld\n", fh ? 1 : 0, bad ? 1 : 0, 0, 0);
+    if (!fh)
+        return 20;
+    Puts(fh, "\2333;33mBlue\2330m\nName: ");
+    pr("gcon: own type\n", 0, 0, 0, 0);
+    char b[80];
+    s32 n = Read(fh, b, sizeof b - 1);
+    b[n > 0 ? n - (b[n - 1] == '\n') : 0] = 0;
+    pr("gcon: own line %s (%ld)\n", (u32)b, (u32)n, 0, 0);
+    pr("gcon: own quiet %ld\n", WaitForChar(fh, 200000) ? 1 : 0, 0, 0, 0);
+    SetMode(fh, 1);
+    pr("gcon: own raw\n", 0, 0, 0, 0);
+    u8 k[4] = { 0 };
+    n = Read(fh, k, 1);
+    s32 m = Read(fh, k + 1, 1);
+    pr("gcon: own key %ld %ld (%ld)\n", (u32)k[0], (u32)k[1], (u32)(n + m), 0);
+    u32 sc = *(u32 *)(w + 46), left = 0;                /* wd_WScreen; Close closes the window too */
+    Close(fh);
+    for (u32 x = *(u32 *)(sc + 4); x; x = *(u32 *)x)
+        left += x == w;
+    pr("gcon: own closed %ld\n", left, 0, 0, 0);
+    return 0;
+}
+
 int gmain(void)
 {
     __asm__ volatile("move.l 4.w,%0" : "=a"(Sys));
@@ -127,6 +163,8 @@ int gmain(void)
     const char *args = (const char *)C(Dos, -534, (void)0);
     if (args && args[0] == 'p')
         return print_mode();
+    if (args && args[0] == 'w')
+        return win_mode();
     u32 fh = Open("CON:20/30/400/120/gcon test/CLOSE", 1006);
     if (!fh) {
         pr("gcon: open BAD %ld\n", C(Dos, -132, (void)0), 0, 0, 0);

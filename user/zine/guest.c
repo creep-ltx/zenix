@@ -866,11 +866,21 @@ void gx_boopsi_need(int fatal)
     done = 1;
 }
 /* ---- console windows on demand (19.4): zcon.library loaded at the first CON:/RAW:, given the runtime's half ---- */
-#define ZC_ABI 3                        /* (as zcon.c's: they ship together) */
+#define ZC_ABI 4                        /* (as zcon.c's: they ship together) */
 static void zc_brk(u32 m) { gx_brk |= m; }
 static void zc_say(const char *s) { gx_say("%s", s); }
-static const struct { u32 abi; void (*pump)(void); int (*dpy_port)(void); void (*brk)(u32); void (*say)(const char *); }
-    zc_rt = { ZC_ABI, gx_pump, gx_dpy_port, zc_brk, zc_say };
+void g_CloseWindow(u8 *w);
+static int zc_win(u32 w, int close)     /* (29.27) */
+{
+    if (!gx_gw_of((u8 *)w))
+        return 0;
+    if (close)
+        g_CloseWindow((u8 *)w);
+    return 1;
+}
+static const struct { u32 abi; void (*pump)(void); int (*dpy_port)(void); void (*brk)(u32); void (*say)(const char *);
+                      int (*win)(u32, int); }
+    zc_rt = { ZC_ABI, gx_pump_now, gx_dpy_port, zc_brk, zc_say, zc_win };
 const struct zc_ops *gx_zc;
 const struct zc_ops *gx_zcon(void)
 {

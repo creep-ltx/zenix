@@ -2628,8 +2628,8 @@ opens no console never loads it.
 - **The spec**: `CON:x/y/w/h/title/options` and `RAW:`; empty fields allowed (`CON:////T`), missing ones the
   window manager's choice; the title up to 63 bytes; the size in pixels, as AmigaOS's, inside the window's border
   (4 + 18 across, 11 + 2 down) as columns and rows of 8 x 8, clamped to term's 20..80 x 4..32. Options, any case,
-  any order: `AUTO`, `WAIT`, `CLOSE`, `NOCLOSE`, `SCREEN name` (accepted: one screen), `WINDOW 0xADDR` (refused: the
-  open fails, ERROR_OBJECT_WRONG_TYPE), `INACTIVE`, `NOSIZE`, `NODRAG`, `NODEPTH`, `NOBORDER`, `BACKDROP`, `SIMPLE`,
+  any order: `AUTO`, `WAIT`, `CLOSE`, `NOCLOSE`, `SCREEN name` (accepted: one screen), `WINDOW 0xADDR` (the
+  program's own window: 29.27), `INACTIVE`, `NOSIZE`, `NODRAG`, `NODEPTH`, `NOBORDER`, `BACKDROP`, `SIMPLE`,
   `SMART`, `ALT x/y/w/h` (accepted, its four fields skipped).
 - **Output**: bytes pass to the slave, with three changes on the way: `0x9B` becomes `ESC [`; Latin-1 bytes 0xA0-0xFF
   become UTF-8 (term draws UTF-8, D28); `CSI 0 SP p` / `CSI SP p` (cursor off, on) become `ESC[?25l` / `ESC[?25h`;
@@ -5363,3 +5363,16 @@ A program run in a shell's own terminal is not changed. **Checks:** `gcon` (part
   with that picture now, its borders on top. It is copied once: such a window is not kept in step with the BitMap afterwards.
 
 **Checks:** `gregs`; `gcalls` "box at once" and "super bitmap, borders" (part a); the three programs.
+
+### 29.27 `CON:` on a window of the program's own (2026-12-31)
+
+VoiceTest opens a window and gives it to `CON:` for its text: `CON:0/0/225/400//NODRAG/NOSIZE/NODEPTH/WINDOW0xB9213F8`. That was refused, so it ended. Now
+the console is there: `zcon.library` opens `console.device` on the window (22.9), which draws the text with the Amiga's own sequences and pens, and
+takes the window's keys that its IDCMP does not ask for. The lines are edited as in the other consoles (Backspace, Ctrl-X, Return, Ctrl-C...); the
+device's answers (the window's bounds, the cursor's place) go to the reader, and a close gadget's raw event ends a cooked read. `Close` closes the window
+as well, as AmigaOS does (the Guru Book's `ConWindowC.c`). An address that is no open window is refused. A window the program closed itself ends the reads.
+
+While a program waits in a console read the desktop's events are now taken at every round of the wait. They were taken once a tick by the runtime's own
+copy of the clock (23.38), which the kernel writes only when it finds the program running: one asleep in the read got no more of them.
+
+**Checks:** `gcon win` (part k): a line typed and edited, an arrow in raw mode, the window gone after `Close`; VoiceTest.

@@ -15,8 +15,9 @@
 int zerrno;                             /* (usys.h's system calls set it) */
 
 #define ZC_POLL 0xFFFFFFFFu             /* wait's time for a packet's read (d57 23.44) */
-#define ZC_ABI 3                        /* the runtime and the library ship together: both say it */
-struct zc_rt { u32 abi; void (*pump)(void); int (*dpy_port)(void); void (*brk)(u32 mask); void (*say)(const char *s); };
+#define ZC_ABI 4                        /* the runtime and the library ship together: both say it */
+struct zc_rt { u32 abi; void (*pump)(void); int (*dpy_port)(void); void (*brk)(u32 mask); void (*say)(const char *s);
+               int (*win)(u32 w, int close); };        /* 1: w is an open window of the program's (closed, when asked) */
 struct zc_ops {
     u32 abi;
     int (*open)(const char *spec, const char *prog);
@@ -51,6 +52,9 @@ struct con {
     u8 oseq[OSEQ]; int olen, ostate;    /* an output sequence (1 after ESC, 2 inside CSI) */
     u8 fg, bg;                          /* the pens its last CSI ... m left (pens(); a new window: 1 on 0) */
     char ob[256]; int on;               /* output gathered for one write to the pty */
+    u32 win;                            /* WINDOW 0xADDR: the program's own window (29.27), its output and keys by console.device */
+    u8 port[36], wio[48], rio[48];      /* its message port and its two IOStdReqs: writes, the read that waits */
+    u8 rb[32], cs[32]; int csn;         /* what it reads into; a CSI sequence being gathered (0: none) */
 };
 static struct con *cons[NCON];
 static int reap[NCON * 2];              /* terms that went on alone (WAIT) or were left: reaped when they end */
@@ -75,11 +79,65 @@ static char *num(char *d, int v)
     return d;
 }
 
+/* ---- a window of the program's own (29.27) ---- */
+#define CIO_Device 20                   /* struct IOStdReq */
+#define CIO_Command 28
+#define CIO_Actual 32
+#define CIO_Length 36
+#define CIO_Data 40
+static u32 io_call(s32 lvo, u8 *io, u32 a0, u32 d0)
+{
+    u32 r[14] = { [D(0)] = d0, [A(0)] = a0, [A(1)] = (u32)io };
+    return zl_call(zl_sys, lvo, r);
+}
+static void io_go(struct con *c, u8 *io, int cmd, const void *p, s32 n)
+{
+    P32(io, 14) = (u32)c->port;         /* (mn_ReplyPort) */
+    P16(io, CIO_Command) = (u16)cmd, P32(io, CIO_Data) = (u32)p, P32(io, CIO_Length) = (u32)n;
+}
+static int wopen(struct con *c)
+{
+    u8 *l = c->port + 20;               /* mp_MsgList, empty; PA_IGNORE: looked at, no task is told */
+    P32(l, 0) = (u32)(l + 4), P32(l, 8) = (u32)l;
+    P8(c->port, 14) = 2;
+    io_go(c, c->wio, 0, (void *)c->win, 136);  /* (a struct Window's size) */
+    if (io_call(-444, c->wio, (u32)"console.device", 0))
+        return -EIO;
+    P32(c->rio, CIO_Device) = P32(c->wio, CIO_Device), P32(c->rio, CIO_Device + 4) = P32(c->wio, CIO_Device + 4);
+    io_go(c, c->rio, 2, c->rb, sizeof c->rb);
+    io_call(-462, c->rio, 0, 0);        /* SendIO: CMD_READ */
+    c->started = 1;
+    return 0;
+}
+static int walive(struct con *c)        /* (the program may have closed it itself) */
+{
+    if (!c->gone && !rt->win(c->win, 0))
+        c->gone = 1;
+    return !c->gone;
+}
+static void wwrite(struct con *c, const void *p, s32 n)
+{
+    if (!walive(c))
+        return;
+    io_go(c, c->wio, 3, p, n);
+    io_call(-456, c->wio, 0, 0);        /* DoIO: CMD_WRITE */
+}
+static void wclose(struct con *c)       /* Close closes the window too, as AmigaOS's CON: does (the Guru Book) */
+{
+    io_call(-480, c->rio, 0, 0);        /* AbortIO, WaitIO, CloseDevice */
+    io_call(-474, c->rio, 0, 0);
+    io_call(-450, c->wio, 0, 0);
+    rt->win(c->win, 1);
+}
+
 /* ---- output to the pty ---- */
 static void oflush(struct con *c)
 {
     if (!c->on)
         return;
+    if (c->win)
+        wwrite(c, c->ob, c->on);
+    else
     if (c->fd >= 0 && !c->gone && sys_write(c->wfd, c->ob, (u32)c->on) < 0)
         c->gone = 1;                    /* the window was closed: the rest is swallowed, as by AmigaOS's console */
     c->on = 0;
@@ -93,7 +151,7 @@ static void ob(struct con *c, u8 b)
 static void obs(struct con *c, const char *s) { while (*s) ob(c, (u8)*s++); }
 static void olatin(struct con *c, u8 b)        /* a Latin-1 byte as UTF-8 (term draws UTF-8, D28) */
 {
-    if (b < 0x80) { ob(c, b); return; }
+    if (b < 0x80 || c->win) { ob(c, b); return; }
     ob(c, (u8)(0xC0 | b >> 6));
     ob(c, (u8)(0x80 | (b & 0x3F)));
 }
@@ -302,6 +360,10 @@ static int window(struct con *c)
 static void unwindow(struct con *c)
 {
     oflush(c);
+    if (c->win && c->started) {
+        wclose(c);
+        return;
+    }
     if (c->fd >= 0 && !c->tty)
         sys_close(c->fd);               /* term sees no slave: it ends (WAIT: -H keeps the window) */
     c->fd = -1;
@@ -312,6 +374,8 @@ static void unwindow(struct con *c)
 /* a window for I/O: not opened yet (AUTO), or closed by its gadget and AUTO (opened again) */
 static int need(struct con *c)
 {
+    if (c->win)
+        return walive(c) ? 0 : -1;
     if (c->fd >= 0 && !c->gone)
         return 0;
     if (c->started && !c->autoo)
@@ -479,6 +543,42 @@ static void feed(struct con *c, u8 b)
         b = 8;                          /* term's Backspace (DEL) is the Amiga's 8; Del came as ESC [ 3 ~ */
     key(c, &b, 1);
 }
+/* what console.device read, an Amiga key a byte or a CSI sequence. The device's own answers (the window's bounds, the
+ * cursor's place, raw events) are the reader's, cooked or not; the close gadget's event ends a cooked CON: */
+static void wfeed(struct con *c, u8 b)
+{
+    if (!c->csn && b != 0x9B) {
+        key(c, &b, 1);
+        return;
+    }
+    c->cs[c->csn++] = b;
+    if (c->csn > 1 && ((b >= 0x40 && b <= 0x7E) || b == '|' || c->csn == (int)sizeof c->cs)) {
+        int n = c->csn, ans = b == 'R' || b == '|' || (b == 'r' && c->cs[n - 2] == ' ');
+        c->csn = 0;
+        if (b == '|' && !c->raw && c->cs[1] == '1' && c->cs[2] == '1' && c->cs[3] == ';')
+            c->eof = 1;
+        else if (ans)
+            inject(c, c->cs, n);
+        else
+            key(c, c->cs, n);
+    }
+}
+static void wtake(struct con *c)
+{
+    for (int k = 0; k < 8 && walive(c) && io_call(-468, c->rio, 0, 0); k++) {   /* CheckIO */
+        io_call(-474, c->rio, 0, 0);    /* WaitIO */
+        int n = (int)P32(c->rio, CIO_Actual);
+        for (int i = 0; i < n && i < (int)sizeof c->rb; i++)
+            wfeed(c, c->rb[i]);
+        if ((s8)P8(c->rio, 31))         /* (io_Error: the unit is gone) */
+            c->gone = 1;
+        else {
+            io_go(c, c->rio, 2, c->rb, sizeof c->rb);
+            io_call(-462, c->rio, 0, 0);
+        }
+    }
+    oflush(c);                          /* the echo */
+}
 static int readable(int fd)
 {
     struct pollfd p = { fd, POLLIN, 0 };
@@ -486,6 +586,10 @@ static int readable(int fd)
 }
 static void take(struct con *c)
 {
+    if (c->win) {
+        wtake(c);
+        return;
+    }
     if (c->fd < 0 || c->gone || (c->tty && !c->raw))    /* (a terminal's cooked lines are the kernel's) */
         return;
     u8 b[64];
@@ -599,9 +703,17 @@ static int zc_open(const char *spec, const char *prog)
         if (prefix(f, "AUTO")) c->autoo = 1;
         else if (prefix(f, "WAIT")) c->wait = 1;
         else if (prefix(f, "CLOSE")) c->closeg = 1;
-        else if (prefix(f, "WINDOW")) {         /* a window of the program's own: not here */
-            FreeVec(c);
-            return -ENOTSUP;
+        else if (prefix(f, "WINDOW")) {         /* WINDOW 0xADDR: a window of the program's own (29.27) */
+            u32 w = 0;
+            const char *h = f + 6;
+            while (*h == ' ' || *h == '0' || *h == 'x' || *h == 'X')
+                h++;
+            for (; up(*h) >= 'A' ? up(*h) <= 'F' : *h >= '0' && *h <= '9'; h++)
+                w = w << 4 | (u32)(up(*h) >= 'A' ? up(*h) - 'A' + 10 : *h - '0');
+            if (!(c->win = w) || (w & 1) || !rt->win(w, 0)) {
+                FreeVec(c);
+                return -ENOTSUP;
+            }
         } else if (prefix(f, "ALT"))            /* ALTx/y/w/h: the zoomed size, its other three fields */
             for (int k = 0; k < 3 && *s; k++)
                 field(&s, f, sizeof f);
@@ -609,8 +721,8 @@ static int zc_open(const char *spec, const char *prog)
          * desktop's frame: accepted */
     }
     cons[id] = c;
-    if (!c->autoo) {
-        int r = window(c);
+    if (c->win || !c->autoo) {
+        int r = c->win ? wopen(c) : window(c);
         if (r < 0) {
             cons[id] = 0;
             FreeVec(c);
@@ -643,7 +755,10 @@ static s32 zc_write(int id, const char *buf, s32 n)
         return n;                       /* no window (closed, not AUTO): swallowed */
     take(c);                            /* the keys typed meanwhile: their echo, Ctrl-C */
     reap_now();
-    out(c, (const u8 *)buf, n);
+    if (c->win)
+        wwrite(c, buf, n);              /* (the device knows the Amiga's sequences itself) */
+    else
+        out(c, (const u8 *)buf, n);
     oflush(c);
     return n;
 }
@@ -689,7 +804,7 @@ static s32 zc_read(int id, char *buf, s32 n)
             break;
         }
         struct pollfd pf[2] = { { c->fd, POLLIN, 0 }, { rt->dpy_port(), POLLPORT | POLLRDBAND, 0 } };
-        sys_evwait(pf, 2, 20);          /* the other windows of the guest stay alive meanwhile */
+        sys_evwait(pf + !!c->win, 2 - !!c->win, 20);          /* the other windows of the guest stay alive meanwhile */
         rt->pump();
     }
     zc_close(id);                       /* (the wait's own reference) */
@@ -720,7 +835,7 @@ static s32 zc_wait(int id, u32 usec)
             break;
         u32 left = ticks - gone;
         struct pollfd pf[2] = { { c->fd, POLLIN, 0 }, { rt->dpy_port(), POLLPORT | POLLRDBAND, 0 } };
-        sys_evwait(pf, 2, (int)(left > 20 ? 20 : left));
+        sys_evwait(pf + !!c->win, 2 - !!c->win, (int)(left > 20 ? 20 : left));
         rt->pump();
     }
     zc_close(id);

@@ -1424,6 +1424,16 @@ send kill $p; wait $p; echo killed-rc=$?-$((40+8))\r
 wait -48 60
 send ps | grep -c '[g]uest --zine'; echo guests-$((40+9))\r
 wait guests-49 30
+send zine -g /tests/zine/gcon win &\r
+wait gcon: own type 120
+send gcontest keys 20 a0 35 b5 41 c1 33 b3\r
+send sleep 1; echo ow-$((40+2))\r
+wait ow-42 30
+shot conown
+send gcontest keys 4c cc 44 c4\r
+wait gcon: own raw 60
+send gcontest keys 4c cc\r
+wait gcon: own closed 60
 EOS
 }
 k_checks() {    # $1 the part
@@ -1447,6 +1457,8 @@ k_checks() {    # $1 the part
     { grep -ao 'gcdev: read [0-9A-F ]*' "$L" | tr -d '\n'; echo; } | sed 's/gcdev: read//g' | grep -qi '^ 78 9b 41 03 9b 30 7e 0d 71$'
     check "$1: ... the keys x, Up, Ctrl-C, F1, Return, q as the console gives them, the window's IDCMP asking for none" $?
     has 'gcdev: end$'; check "$1: ... closed" $?
+    has 'gcon: own window 1 0$' && has 'gcon: own line ac (3)$' && has 'gcon: own quiet 0$' && has 'gcon: own key 155 65 (2)$' && has 'gcon: own closed 0$'
+    check "$1: CON: on the program's own window (WINDOW0xADDR): a line edited, raw keys, Close closes it; a wrong address refused" $?
     has 'killed-rc=143-48' && grep -a -B2 '^guests-49' "$L" | grep -aqx 0; check "$1: zine ended by kill ends its program too (status 143, no guest left)" $?
 }
 
