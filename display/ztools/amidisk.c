@@ -106,7 +106,7 @@ static void take(const char *p)
         return;
     int first = !n;
     if (put(one) < 0 && n == DK_MAX)
-        say(ZTI_ERROR, "12 disks at most");
+        say(ZTI_ERROR, "20 disks at most");
     else {
         int more = first ? mates(one) : 0, i = 0;
         while (i < n && strcmp(disk[i], one))

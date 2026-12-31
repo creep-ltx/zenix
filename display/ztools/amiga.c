@@ -316,8 +316,8 @@ static void ask(const char *label, char **argv, char *buf)    /* argv, buf: mall
     struct zt_w *box = zt_vbox();
     zt_add(box, zt_head(q_head));
     zt_add(box, zt_label(q_l1));
-    zt_add(box, zt_label("Ctrl-Amiga-Amiga comes back to Zenix: it restarts the machine."));
-    zt_add(box, zt_label("Unsaved work in other windows is then lost. Save it first."));
+    zt_add(box, zt_label("Ctrl+Esc, or both mouse buttons held for 3 seconds, stops it."));
+    zt_add(box, zt_label("If that does not help, Ctrl-Amiga-Amiga restarts the machine. Save your work first."));
     zt_add(box, zt_label(q_l3));
     struct zt_w *r = zt_add(box, zt_hbox());
     if (!r) {

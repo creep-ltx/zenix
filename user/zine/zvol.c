@@ -206,7 +206,7 @@ int zv_named(const void *blk, const char *s, zu32 n)
     if ((n == 3 || n == 4) && zv_same(s, 2, "DF") && s[2] >= '0' && s[2] <= '9') {
         zu32 k = (zu32)(s[2] - '0');
         if (n == 4)
-            k = k == 1 && s[3] >= '0' && s[3] <= '9' ? 10 + (zu32)(s[3] - '0') : ZV_MAXDISK;
+            k = k && s[3] >= '0' && s[3] <= '9' ? 10 * k + (zu32)(s[3] - '0') : ZV_MAXDISK;
         return k < h->ndisk ? (int)k : -1;
     }
     for (zu32 i = 0; i < sizeof own / sizeof own[0]; i++)

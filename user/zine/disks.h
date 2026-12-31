@@ -2,7 +2,7 @@
 #pragma once
 /* Sets of disk images (docs/d138-adf.md 8): an image's files unpacked, and the text file `disks` of a set */
 
-#define DK_MAX      12                  /* disks in a set */
+#define DK_MAX      20                  /* disks in a set */
 #define DK_DEPTH    8                   /* folders inside one another (zvol.h's ZV_DEPTH) */
 #define DK_ENTS     2000                /* files and folders of one disk (ZV_MAXFILES) */
 #define DK_VOL      64                  /* a volume's name in UTF-8: 30 Latin-1 letters and the end */

@@ -737,6 +737,13 @@ static void ide_reset(void)
     ide_settle();
     (void)ide_wait(0x80, 0, 0);
 }
+static u8 ide_busy;                     /* a command is under way */
+void zb_ide_rest(void)
+{
+    if (ide_busy)
+        ide_reset();
+    ide_busy = 0;
+}
 static int ide_read(u32 lba, u32 count, u8 *buf)
 {
     u32 per = Z.a.ide[3] & 0xFFFF, lng = Z.a.ide[3] >> 16;
@@ -751,6 +758,7 @@ static int ide_read(u32 lba, u32 count, u8 *buf)
         IDEREG(3) = (u8)lba;
         IDEREG(4) = (u8)(lba >> 8);
         IDEREG(5) = (u8)(lba >> 16);
+        ide_busy = 1;
         IDEREG(7) = 0x20;               /* READ SECTORS */
         ide_settle();
         for (u32 k = 0; k < n; k++) {
@@ -768,6 +776,7 @@ static int ide_read(u32 lba, u32 count, u8 *buf)
             ide_settle();
         }
         (void)IDEREG(7);
+        ide_busy = 0;
         lba += n;
         count -= n;
     }
@@ -1197,8 +1206,10 @@ void zb_saves(void)
             continue;                   /* RAM:, ENV:, ... */
         struct zv_save s = { (u16)d, ramf[i].gone ? ZVS_GONE : ramf[i].dir ? ZVS_DIR : ZVS_FILE, ramf[i].nlen - c - 1,
                              ramf[i].gone || ramf[i].dir ? 0 : ramf[i].size };
-        u32 room = end - at;
-        if (room < sizeof s + s.nlen + 8 || s.size > room - sizeof s - s.nlen - 8 ||
+        u32 room = end - at, half = 0;
+        for (int k = 0; zr_how == ZH_STOPPED && k < NFILES; k++)
+            half |= files[k].used && files[k].ram == i + 1;     /* open when it was stopped: maybe half written */
+        if (half || room < sizeof s + s.nlen + 8 || s.size > room - sizeof s - s.nlen - 8 ||
             (s.size && (!c_TypeOfMem(ramf[i].buf) || !c_TypeOfMem(ramf[i].buf + s.size - 1)))) {
             h->lost++;
             say3("ZINE: ", n, ", written by the program, could not be kept\n");

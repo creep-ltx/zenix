@@ -102,7 +102,8 @@ void zi_key(u8 sdr)
     else
         matrix[k >> 3] |= b;
     if (zb_td_base && matrix[12] & 0xC0 && c >= 0x50 && c <= 0x59) {
-        zb_td_key(c - 0x50);            /* Amiga+F1 to F10: a disk into DF0: (d138 9.6), not the program's key */
+        zb_td_key(c - 0x50 + (matrix[12] & 3 ? 10 : 0));    /* Amiga+F1 to F10 (with Shift disk 11 to 20): a disk into
+                                         * DF0: (d138 9.6), not the program's key */
         return;
     }
     u16 t = KRING(114) & 124;           /* the ring, whoever listens: a full one loses its oldest key */

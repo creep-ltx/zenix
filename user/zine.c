@@ -1299,7 +1299,7 @@ int main(int argc, char **argv)
         b->args[n] = 0;
         b->arglen = n;
         if (!tries)
-            dprintf(1, "ZINE: handing the machine to %s (Ctrl-Amiga-Amiga restarts the machine into Zenix)\n", name);
+            dprintf(1, "ZINE: handing the machine to %s (Ctrl+Esc, or both mouse buttons for 3 seconds, stops it)\n", name);
         struct uzine_go g = { sizeof g, blob, bsize, (u32)vol, vsize, (u32)b, ksize, 0 };
         r = zine_sys(ZINE_GO, &g, 0);
         if (r != -ENOMEM || !b->need || b->need <= ksize)
@@ -1342,7 +1342,7 @@ int main(int argc, char **argv)
     if (b->outlost)
         dprintf(1, "ZINE: %u more bytes of output were not kept\n", b->outlost);
     dprintf(1, "ZINE: %s had %u KB chip and %u KB fast RAM\n", name, b->chip_free >> 10, b->fast_free >> 10);
-    if (b->how != ZH_RETURN && b->how != ZH_EXIT && b->how != ZH_REBOOT)
+    if (b->how != ZH_RETURN && b->how != ZH_EXIT && b->how != ZH_REBOOT && b->how != ZH_STOPPED)
         ((struct zv_hdr *)vol)->dirty = 0;      /* (a program that crashed: its disks stay as they were) */
     if (setdir && ((struct zv_hdr *)vol)->nsave + ((struct zv_hdr *)vol)->lost + ((struct zv_hdr *)vol)->dirty) {
         if (sys_setuid(ruid) < 0)       /* (d138 8.6) as the user, before anything the program left is followed */
@@ -1361,6 +1361,10 @@ int main(int argc, char **argv)
         break;
     case ZH_REBOOT:
         dprintf(1, "ZINE: %s asked to restart the machine; Zenix is back instead\n", name);
+        break;
+    case ZH_STOPPED:
+        dprintf(1, "ZINE: %s was stopped by hand after %u s; Zenix is back\n", name, b->secs);
+        rc = 0;
         break;
     case ZH_UNSUP: {
         const char *lib = b->lib < NLIBS ? libs[b->lib] : "a library";

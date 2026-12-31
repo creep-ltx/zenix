@@ -720,3 +720,8 @@ a demo, it shouldn't really matter" (dictated). Approved: the plan and a trial (
 "And yes, it's okay for you to start on the ADF" (dictated), to the question whether to build the first two steps of docs/d138-adf.md section 6: disks as
 files with the library in Amiga Programs, then disks from memory with ZINE's own trackdisk.device. Steps 3 and 4 (an emulator, a drive inside Emu68) are
 not part of it.
+
+## 2026-12-31: stopping a program that has the machine (partner)
+
+"It would be nice to have the ability to stop a program that takes over the machine and be returned to the desktop again", and to the question whether
+to build it, and with which keys: "Yes. Control escape or both mouse buttons for maybe 3 seconds" (dictated). Built as docs/d29-zine.md 16.38.

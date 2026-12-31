@@ -23,10 +23,11 @@ DESCRIPTION
     - a program that takes the whole machine (zine PROGRAM, zine -t, -c,
       -l, -m, or an AmigaOS program named alone) only after a question:
       it takes over the whole Amiga, Zenix and every window pause while
-      it runs, and Ctrl-Amiga-Amiga comes back to Zenix by restarting the
-      machine, so unsaved work in other windows is lost. Hand over
-      (Return) starts it, Cancel (Esc) does not. A program that ends by
-      itself gives the desktop back as it was;
+      it runs. Hand over (Return) starts it, Cancel (Esc) does not. When
+      it ends the desktop comes back as it was. Ctrl+Esc, or both mouse
+      buttons held for three seconds, stops it; if that does not help,
+      Ctrl-Amiga-Amiga restarts the machine, and unsaved work in other
+      windows is lost;
     - any other line as a command (sh -c).
     Whole machine (Ctrl+T) asks the same question to run the chosen guest
     with zine -t instead (a demo that zine install listed as a guest).

@@ -118,6 +118,7 @@ void zb_back(void) __attribute__((noreturn));
 void zb_stop(u32 how, u32 why) __attribute__((noreturn));
 void zb_libs_init(void);
 u32 zb_out(const char *s, u32 n);
+void zb_ide_rest(void);                 /* blibs.c: an IDE read that was cut: the drive reset */
 void zb_saves(void);                    /* blibs.c: d138 8.6 */
 int zb_say_text(const char *pre, u32 p, const char *post);
 void zb_say(const char *s);             /* a line of ZINE's own into the program's output */
@@ -231,7 +232,7 @@ void zb_td_close(u8 *io);
 void zb_td_beginio(u8 *io);
 void zb_td_abort(u8 *io);
 int zb_td_pending(const u8 *io);
-void zb_td_key(int disk);               /* Amiga+F1 to F10: that disk of the set into DF0: */
+void zb_td_key(int disk);               /* Amiga+F1 to F10, Shift: 11 to 20: that disk of the set into DF0: */
 void zb_td_frame(void);                 /* the vertical blank: a change under way */
 int zb_mine(u32 p, u32 n);              /* blob.c: n bytes at p all in the program's memory */
 int zb_img_read(u32 off, u32 nx, u32 pos, u8 *buf, u32 n);     /* blibs.c */

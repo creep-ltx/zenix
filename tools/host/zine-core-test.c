@@ -618,6 +618,14 @@ static void test_vol(void)
     CHECK(zv_check(b, sz) == -ZE_INVAL, "vol set: a root that is none refused");
     h->root[2] = (zu32)d3, h->ndisk = ZV_MAXDISK + 1;
     CHECK(zv_check(b, sz) == -ZE_INVAL, "vol set: too many disks refused");
+    /* as many as a set may have, none with a name: each its own DFk: */
+    sz = zv_need(ZV_MAXDISK + 1, 64, 20);
+    int nd = zv_init(b, sz, ZV_MAXDISK + 1, "One") == 0 ? 0 : -99, last = 0;
+    while (nd >= 0 && nd < 99 && (last = zv_add_disk(b, "")) >= 0)
+        nd++;
+    CHECK(nd == (int)ZV_MAXDISK && zv_check(b, sz) == 0 && zv_named(b, "DF9", 3) == 9 && zv_named(b, "DF14", 4) == 14 &&
+          zv_named(b, "DF19", 4) == 19 && zv_named(b, "DF20", 4) < 0 && zv_named(b, "DF05", 4) < 0 &&
+          !strcmp(zv_ent(b, h->root[14])->name, "DF14"), "vol set: twenty disks, DF0: to DF19:, no more");
     /* d138 9.3: the disks' images, last in the block */
     zu32 isz = zv_need(4, 64, 4) + 1024 + 24;
     zu8 *i0, *i1;

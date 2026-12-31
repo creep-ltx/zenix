@@ -2260,7 +2260,7 @@ $(BUILD)/zine-trace.elf: $(ZTBLOBOBJS) link/user.ld
 $(BUILD)/zine-trace.blob: $(BUILD)/zine-trace.elf tools/mkzexe.py tools/mkzblob.py
 	tools/mkzexe.py $< $@.zx
 	python3 tools/mkzblob.py $@.zx $@
-ZINETESTS := zexit zarg zhello ztake zcrash zwb zbadcall zalloc zscreen zmmu zfpu zfpux zcon zcache zovl zpkt zlibs zwrite zcase zexec zpart zcrunch zsuper zcalls znext ztask zdetach zsound zinput zpoke
+ZINETESTS := zexit zarg zhello ztake zcrash zwb zbadcall zalloc zscreen zmmu zfpu zfpux zcon zcache zovl zpkt zlibs zwrite zcase zexec zpart zcrunch zsuper zcalls znext ztask zdetach zsound zinput zpoke zstop
 # the null blob (step 2's tests): the pause and the resume with nothing in between (user/zine/nullblob.S)
 $(BUILD)/zb-nullblob.o: user/zine/nullblob.S | $(BUILD)
 	$(CC) $(ASFLAGS) $< -o $@

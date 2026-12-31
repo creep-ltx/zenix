@@ -117,6 +117,60 @@ zv_irq:
 3:  movem.l (%sp)+,%d0-%d1/%a0-%a1/%a5-%a6
     bra.w   zt_swout
 
+/* ---- the stop watch (d29 16.38): the CPU's vector table is ZINE's own (zb_vt, blob.c); its entries go on through the
+ * low page's vector, where programs put theirs. The interrupts look first for Ctrl+Esc and for both mouse buttons:
+ * the right one up, no new byte from the keyboard and nothing counted is the way nearly always. ---- */
+    .globl  zw_fwd, zw_irq1, zw_irq2, zw_irq3, zw_irq4, zw_irq5, zw_irq6
+.macro ZWATCH n, kb
+zw_irq\n:
+    move.l  %d0,-(%sp)
+    .if \kb
+    move.b  0xBFEC01,%d0            /* CIA-A's SDR: reading it changes nothing (the ICR is never read here) */
+    cmp.b   zw_sdr,%d0
+    bne.w   zw_slow
+    .endif
+    btst.b  #2,0xDFF016             /* POTGOR: the right button (1: up) */
+    bne.s   1f
+    tst.b   zw_up                   /* down, and seen up before: a button (else a line the program holds down) */
+    bne.w   zw_slow
+    bra.s   2f
+1:  st      zw_up
+2:  tst.b   zw_busy
+    bne.w   zw_slow
+    move.l  (%sp),%d0
+    move.l  (4*(24+\n)).w,(%sp)
+    rts
+.endm
+    ZWATCH  1, 0
+    ZWATCH  2, 1
+    ZWATCH  3, 1
+    ZWATCH  4, 0
+    ZWATCH  5, 0
+    ZWATCH  6, 0
+zw_slow:
+    movem.l %d1/%a0-%a1,-(%sp)
+    moveq   #0,%d0                  /* (16 bytes of registers, then SR, PC, format/vector) */
+    move.w  16(%sp),%d0
+    move.l  %d0,-(%sp)              /* the interrupted SR and PC */
+    move.l  22(%sp),-(%sp)
+    move.w  30(%sp),%d0
+    and.w   #0x0FFF,%d0
+    move.l  %d0,-(%sp)
+    jsr     zw_look
+    lea     12(%sp),%sp
+    movem.l (%sp)+,%d1/%a0-%a1
+    move.l  (%sp)+,%d0
+zw_fwd:                             /* any exception: on through the low page's vector, every register kept */
+    subq.l  #4,%sp
+    movem.l %d0/%a0,-(%sp)
+    moveq   #0,%d0
+    move.w  18(%sp),%d0
+    and.w   #0x0FFF,%d0
+    move.l  %d0,%a0
+    move.l  (%a0),8(%sp)
+    movem.l (%sp)+,%d0/%a0
+    rts
+
 /* the privilege violation (vector 8): ZINE's own privileged steps taken from user mode (Supervisor, SetSR, the cache
  * flush, the way out); any other is a crash */
     .globl  zv_priv
@@ -145,7 +199,38 @@ zv_priv:
     move.l  (%a0)+,6(%sp)           /* to the caller with the caller's SR. Every user register stays as it was. */
     move.l  %a0,%usp
     move.l  (%sp)+,%a0
+    cmp.w   #0x4E7A,(%a5)           /* "movec vbr,Rn; rte": 0, where the program's vectors are (the stop watch has the */
+    beq.s   2f                      /* CPU's own table in ZINE's memory, 16.38) */
+9:  jmp     (%a5)
+2:  cmp.w   #0x4E73,4(%a5)
+    bne.s   9b
+    move.l  %d0,-(%sp)
+    move.w  2(%a5),%d0
+    and.w   #0x0FFF,%d0
+    cmp.w   #0x0801,%d0
+    bne.s   2f
+    moveq   #0,%d0
+    move.w  2(%a5),%d0
+    rol.w   #4,%d0
+    and.w   #15,%d0
+    cmp.w   #15,%d0
+    bne.s   zw_vbr0
+2:  move.l  (%sp)+,%d0
     jmp     (%a5)
+zw_vbr0:
+    jmp     1f(%pc,%d0.w*8)
+1:  .irp    n,0,1,2,3,4,5,6,7
+    move.l  (%sp)+,%d0
+    moveq   #0,%d\n
+    rte
+    nop
+    .endr
+    .irp    n,0,1,2,3,4,5,6
+    move.l  (%sp)+,%d0
+    suba.l  %a\n,%a\n
+    rte
+    nop
+    .endr
 3:  move.l  %d0,%a0                 /* SetSR(new d0, mask d1) from user mode: the frame's SR is changed */
     moveq   #0,%d0
     move.w  (%sp),%d0

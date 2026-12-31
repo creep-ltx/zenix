@@ -118,7 +118,8 @@ windows, (6) starting without installing. Each stands by itself.
     Work/NAME/1.adf ...     a copy of the image, for a disk step 2 may need it for
 
 `disks` is a text file: `#` lines are comments, a line whose first word is not known is skipped. `disk NUMBER KINDS VOLUME`: KINDS
-is `files`, `adf` or `files,adf`; VOLUME the disk's name in UTF-8 to the line's end, `-` without one. At most 12 disks. The folders
+is `files`, `adf` or `files,adf`; VOLUME the disk's name in UTF-8 to the line's end, `-` without one. At most 20 disks (12 until
+2026-12-31: large adventures came on 15). The folders
 have numbers and not names, because two disks of a set can have one name. `start files` or `start disk` says which way the set
 starts (step 2; without the line: files when disk 1 has them and a startup-sequence).
 
@@ -153,7 +154,7 @@ tool icon get the menu's lines instead, and a program that lies inside a set's f
 ### 8.5 The other disks: the whole machine
 `zine` gets a program and a top apart from each other: the top is disk 1's folder, the program `diskstart` (path B: it never enters the
 volume). The volume block (zvol.h) gets more than one root: each other disk is an entry marked as a root (`dir` 2). One function, `zv_root(ent)`,
-says which disk an entry is on, and one name stands for each disk everywhere inside (`DF0:` ... `DF11:`). These must know it:
+says which disk an entry is on, and one name stands for each disk everywhere inside (`DF0:` ... `DF19:`). These must know it:
 - `zv_find`: a volume's name or `DFn:` starts at its root; `:` and an empty device mean the current disk's root; `/` at a root fails;
 - `zv_next`, `child`: a root is in no directory; `cd_path` and `za_key` write `DFn:`, so `DF1:x`, `Game2:x` and a relative `x` are one file;
 - `ParentDir` ends at a root; `NameFromLock` and `Examine` give the disk's real name (`ST_ROOT`); `SameLock` tells the disks apart;
@@ -291,14 +292,14 @@ Every disk of a set with up to four disks is in a drive of its own, and many pro
 itself, only while the program waits. That is: it has read from the disk in DF0:, and then for three seconds, five times at least, it only asks for the drive's state or
 count, or reads one place again and again. Then DF0: is empty for half a second (count +1, the interrupts caused) and the next disk is in (count +1, caused again); after the
 last, disk 1. One change for each wait: the new disk has to be read before the next can come. It never happens after a write to the disk in DF0:, when the program has opened another drive,
-or once a hand has changed a disk: **Amiga+F1 to F10** put disk 1 to 10 into DF0:.
+or once a hand has changed a disk: **Amiga+F1 to F10** put disk 1 to 10 into DF0:, with Shift disk 11 to 20.
 A disk put in stays also in its own drive. The time is the frame counter's; a program that never calls the device while it waits gets nothing changed
 (the keys are for that, while ZINE's keyboard handler lives).
 This is a guess about programs we have not seen: a real multi-disk game decides whether it stays.
 
 ### 9.7 What is written
 A changed image (`zv_hdr.dirty`, a bit a disk) goes back into the set's own `NUMBER.adf` with 8.6's care: size checked, written beside it, renamed. Only after a normal
-end, `Exit` or a program's own restart, as in 8.6; Ctrl-Amiga-Amiga keeps nothing. The volume's files of the same disk are not made new from it, nor the image from files
+end, `Exit`, a program's own restart or a stop by hand (d29 16.38), as in 8.6; Ctrl-Amiga-Amiga keeps nothing. The volume's files of the same disk are not made new from it, nor the image from files
 written: a disk that starts itself uses one of the two.
 
 ### 9.8 Tests

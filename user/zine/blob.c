@@ -400,6 +400,77 @@ static void sp_install(u32 *v)
     }
 }
 
+/* ---- stopping the program (d29 16.38): Ctrl+Esc, or both mouse buttons held for three seconds ---- */
+static u32 zb_vt[256];                  /* the CPU's vector table while the program runs (blobs.S goes on from it) */
+u8 zw_sdr, zw_up, zw_busy;              /* the keyboard's last byte; the right button was seen up; look every time */
+static void zw_start(void)
+{
+    extern void zw_fwd(void), zw_irq1(void), zw_irq2(void), zw_irq3(void), zw_irq4(void), zw_irq5(void), zw_irq6(void);
+    static void (*const w[6])(void) = { zw_irq1, zw_irq2, zw_irq3, zw_irq4, zw_irq5, zw_irq6 };
+    for (int i = 0; i < 256; i++)
+        zb_vt[i] = (u32)zw_fwd;
+    for (int i = 0; i < 6; i++)
+        zb_vt[25 + i] = (u32)w[i];
+    zw_sdr = CIAA(CIA_SDR);
+    zb_setvbr((u32)zb_vt);
+}
+#define LMB_DOWN (!(CIAA(CIA_PRA) & 0x40))
+#define RMB_DOWN (!(CUSTOM(0x016) & 0x0400))
+/* from an interrupt (blobs.S), before the program's own handler: its vector's offset, the PC and SR it came at. Time is
+ * counted in frames: the vertical blank's interrupts, or without those the beam starting over. */
+void zw_look(u32 off, u32 pc, u32 sr);
+void zw_look(u32 off, u32 pc, u32 sr)
+{
+    static u8 ctrl, want;
+    static u16 held, waited, right;
+    static u32 last;
+    u32 lv = off / 4 - 24, l = line();
+    if (lv == 2 || lv == 3) {
+        u8 s = CIAA(CIA_SDR);
+        if (s != zw_sdr) {
+            zw_sdr = s;
+            u8 c = (u8)~s;
+            c = (u8)(c >> 1 | c << 7);
+            if ((c & 0x7F) == 0x63)
+                ctrl = !(c & 0x80);
+            else if (c == 0x45 && ctrl)
+                want = 1;
+        }
+    }
+    u16 en = INTENAR, frame;
+    if ((en & 0x4020) == 0x4020 && (sr >> 8 & 7) < 3)
+        frame = lv == 3 && (INTREQR & 0x0020);
+    else
+        frame = l < last || (lv == 3 && l == last && !(INTREQR & 0x0040));  /* (small blits: several on one line) */
+    last = l;
+    if (!RMB_DOWN)
+        right = 0;
+    else if (!LMB_DOWN && zw_up && (right = (u16)(right + frame)) > 50)
+        zw_up = right = 0;              /* down alone for a second: not half of both, or a line that a write to POTGO
+                                         * left low (HRM): nothing until it is seen up again */
+    if (!LMB_DOWN || !RMB_DOWN || !zw_up)
+        held = 0;
+    else if ((held = (u16)(held + frame + !held)) > (Z.pal ? 150 : 180))
+        want = 1;
+    zw_busy = want || held;
+    if (!want)
+        return;
+    extern char _start[], zb_text_end[];
+    if (((pc >= (u32)_start && pc < (u32)zb_text_end) || (sr & 0x0700)) && (waited = (u16)(waited + frame)) < 50)
+        return;                         /* inside ZINE's code (a file half written), or inside an interrupt that may have
+                                         * come there: a second at most for it to end */
+    INTENA = 0x7FFF;
+    DMACON = 0x01BF;                    /* the picture and the sound off at once: the buttons can be let go */
+    COLOR(0) = 0;
+    CIAA(CIA_CRA) |= 0x40;              /* the keyboard's byte acknowledged */
+    zb_wait_lines(3);
+    CIAA(CIA_CRA) &= (u8)~0x40;
+    for (int i = 0; i < 250 && (LMB_DOWN || RMB_DOWN); i++)
+        zb_wait_lines(313);             /* (the desktop would take them as a click) */
+    zr_how = ZH_STOPPED;
+    zb_goback();
+}
+
 void zb_run(void) __attribute__((noreturn));
 void zb_run(void)
 {
@@ -442,7 +513,7 @@ void zb_run(void)
     sp_install(v);
     zb_libs_init();                     /* the memory lists, ExecBase, the libraries, the process (blibs.c) */
     chips_for_program();
-    zb_setvbr(0);
+    zw_start();
     zb_flush();
     /* the program (6) */
     const void *vol = (const void *)Z.a.vol;
@@ -812,6 +883,11 @@ static void zb_trace_dump(void)
     }
 }
 
+static int exec_there(void)             /* ExecBase still is one (zb_irq says why it may not be) */
+{
+    return EB(ZO_Node_ln_Type, u8) == NT_LIBRARY && EB(ZO_Library_lib_NegSize, u16) == ZEXEC_SLOTS * 6;
+}
+
 /* the way back, path A (9.1 steps 1, 4-6; the sums of step 3 come with build step 5; the 040/060 MMU and PCR first,
  * zb_mmu_back): everything off, Zenix's memory back with low memory last, the chips' register
  * set and the CIAs from Zenix's records (9.2), then the kernel's resume */
@@ -828,8 +904,14 @@ void zb_back(void)
         zb_trace_dump();
     }
     b->how = zr_how;
-    if (zr_how == ZH_RETURN || zr_how == ZH_EXIT || zr_how == ZH_REBOOT)
+    zb_ide_rest();                      /* a read cut in the middle: the drive at rest for Zenix */
+    if (zr_how == ZH_RETURN || zr_how == ZH_EXIT || ((zr_how == ZH_REBOOT || zr_how == ZH_STOPPED) && exec_there())) {
+        u32 *v = (u32 *)0;              /* memory lists the program damaged: a fault here is a crash, nothing kept */
+        for (int i = 2; i < 64; i++)
+            v[i] = (u32)zv_crash;
+        zb_setvbr(0);
         zb_saves();                     /* (d138 8.6) while the program's memory and the volume's names are there */
+    }
     if (zr_how == ZH_RETURN || zr_how == ZH_EXIT)
         b->code = (s32)zr_code;
     if (zr_how == ZH_UNSUP) {
@@ -970,7 +1052,7 @@ void zb_irq(u32 vec)
      * there (Sanity's Elysium decrunches itself to $800). AmigaOS's ExecBase is elsewhere, so an interrupt the
      * program did not take over still finds exec's handlers there; here their vectors would be the program's bytes.
      * Its library node no longer exec's: the request is acknowledged (the CIAs' read), nothing of exec's is called */
-    if (EB(ZO_Node_ln_Type, u8) != NT_LIBRARY || EB(ZO_Library_lib_NegSize, u16) != ZEXEC_SLOTS * 6) {
+    if (!exec_there()) {
         if (lv == 2 && (pend & 0x0008) && (CIAA(CIA_ICR) & 8)) {
             (void)CIAA(CIA_SDR);        /* a key: the handshake only, so the keyboard goes on */
             CIAA(CIA_CRA) |= 0x40;

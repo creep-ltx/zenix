@@ -1164,7 +1164,7 @@ static int install_disks(int n, char **img, const char *want, int win)
     struct dk_set s = { 0 };
     char name[40];
     if (n > DK_MAX)
-        fail(img[DK_MAX], "a set has 12 disks at most");
+        fail(img[DK_MAX], "a set has 20 disks at most");
     dk_name(img[0], name, sizeof name, n);
     if (want)
         snprintf(name, sizeof name, "%s", want);
@@ -1217,7 +1217,7 @@ static int run_disks(int n, char **img, char *opt)
         if (!dk_image(img[i]))
             fail(img[i], exists(img[i]) ? "not a floppy's image (a file of 901120 or 1802240 bytes)" : zwhy("no such file"));
     if (n > DK_MAX)
-        fail(img[DK_MAX], "a set has 12 disks at most");
+        fail(img[DK_MAX], "a set has 20 disks at most");
     dk_name(img[0], name, sizeof name, n);
     if (!good_name(name))
         strcpy(name, "Disks");

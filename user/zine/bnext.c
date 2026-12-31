@@ -576,12 +576,18 @@ static int dl_make(void)
     const struct zv_hdr *h = (const struct zv_hdr *)Z.a.vol;
     s8 type[DL_MAX] = { -1, 2, 0, 2 };  /* the head (DLT_PRIVATE), volume, device, volume */
     const char *name[DL_MAX] = { "", h->volname, "RAM", "Ram Disk" };
-    static const char df[ZV_MAXDISK][5] = { "DF0", "DF1", "DF2", "DF3", "DF4", "DF5", "DF6", "DF7", "DF8", "DF9", "DF10", "DF11" };
+    char df[ZV_MAXDISK][5];
     dl_n = 4;
     for (u32 k = 1; k < h->ndisk; k++)
         type[dl_n] = 2, name[dl_n++] = zv_ent(h, h->root[k])->name;
-    for (u32 k = 0; k < h->ndisk; k++)
+    for (u32 k = 0; k < h->ndisk; k++) {
+        char *p = df[k];
+        *p++ = 'D', *p++ = 'F';
+        if (k > 9)
+            *p++ = (char)('0' + k / 10);
+        *p++ = (char)('0' + k % 10), *p = 0;
         name[dl_n++] = df[k];           /* (type 0: a device) */
+    }
     dl = (u8 *)zx_AllocMem((u32)DL_N * DL_SIZE, MEMF_PUBLIC | MEMF_CLEAR);
     if (!dl)
         return 0;

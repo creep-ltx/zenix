@@ -17,7 +17,9 @@
 #define ZV_VOLMAX   30                  /* bytes of the volume's name */
 #define ZV_MAXFILES 2000u               /* section 5.6's limits (16.15: was 500): more, and only the program goes in */
 #define ZV_MAXBYTES (48u << 20)         /* the files' bytes (d29 16.12; was 16 MB): the block stays one SYS_memalloc */
-#define ZV_MAXDISK  12u                  /* a set of disks (d138): the volume's roots */
+#define ZV_MAXDISK  20u                  /* a set of disks (d138): the volume's roots */
+#define ZH_STOPPED  9                   /* struct zine_blk how, after kernel/zine.h's ZH_LOAD (8): stopped by hand (d29
+                                         * 16.38). Between the blob and zine: the kernel does not read it */
 #define ZV_NKEEP    8u                  /* regions of a program `zine` loaded itself (16.12) */
 
 /* AmigaDOS protection bits (dos/dos.h): the low four are set to forbid */

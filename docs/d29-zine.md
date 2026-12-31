@@ -544,7 +544,7 @@ had it. The instruction cache on, the data cache off (10.1).
 **VBR is 0** for the whole session (unless the owner's `68060.library` moves it: then it is the library's, and
 the way back sets Zenix's from the resume point): many demos write their level 3 or level 6 vector at the absolute
 address `$6C` or
-`$78`; those that read the VBR through `Supervisor` get 0 and agree. ZINE fills `0x000`-`0x3FF`: the spurious interrupt
+`$78`; those that read the VBR through `Supervisor` get 0 and agree. (Since 16.38 the VBR is a table of ZINE's own that goes on through these.) ZINE fills `0x000`-`0x3FF`: the spurious interrupt
 (24) to a plain `rte`, the autovectors (25-31)
 to ZINE's interrupt dispatchers, the privilege violation (8) to `Supervisor`'s trap with the crash path behind it,
 every other exception and trap to the crash path (9.1), on a real 68060 vectors 61 (unimplemented integer
@@ -2764,6 +2764,26 @@ modes; `zovl`'s node B has that form). The 68060's package (16.14) is also loade
 `mod.not` plays until a key is pressed in its Shell window: it asks `WaitForChar`. The whole machine has no Shell window to type in and its input is empty, but a key pressed
 since the last call now answers yes; without one the call takes its time and answers no. A file never waits. Checked by `gcalls no key to wait for`.
 The same program sets CIA-A's clock: 9.7.
+
+### 16.38 Stopping a program by hand (2026-12-31)
+**Ctrl+Esc, or both mouse buttons held for three seconds,** ends the program and Zenix comes back as after a normal end (the partner's choice of keys,
+decisions.md). The picture and the sound go off at once, so the buttons can be let go: ZINE waits for that, five seconds at most, or the desktop would
+take them as a click. zine says "NAME was stopped by hand" and returns 0; what a set's program wrote on its disks is kept (d138 8.6), except files
+that were open.
+
+How: the CPU's vector table is ZINE's own (`zb_vt`), the VBR points at it. Each entry goes on through the low page's vector, where the program puts its
+own; the interrupts of levels 1 to 6 look at the right button's line and, at levels 2 and 3, at the keyboard's byte in CIA-A's SDR first (`ZWATCH`,
+blobs.S). Neither read changes anything: the ICR is never read. When nothing is held that is all; else `zw_look` (blob.c) counts frames. `Supervisor()`
+on `movec vbr,Rn; rte` answers 0, so those programs keep to the low page too. A stop waits up to a second when ZINE's own code or another interrupt was
+interrupted (a file half written); an IDE read that is cut resets the drive. A right button's line that stays low alone for a second is no button until
+it is seen up again (a program's write to `POTGO` can leave it low, HRM).
+
+**What it cannot stop:** a program with every interrupt off that only watches the beam, one that moves the VBR to a table of its own, one that hangs at a
+high interrupt level. Then Ctrl-Amiga-Amiga restarts the machine as before. A program that lets no keyboard interrupt through may miss Ctrl+Esc; the
+buttons work with any interrupt.
+
+Checked by `zine-input-test` (`zstop`: its own vector at `$6C`, the buttons' lines held low 2 s, let go, held; Ctrl+Esc; the VBR through `Supervisor`),
+on the 68020 and the 68060.
 
 ## 17. Questions for the owner (what ZINE should be)
 
