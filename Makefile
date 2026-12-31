@@ -2280,7 +2280,7 @@ $(BUILD)/zinetests/zlibs: tools/tests/zine/zlibs.S tools/tests/zine/zt.i tools/m
 # libz, libdisplay) holding the shared parts of the blob (bcore, bmem, bdraw: built again here), the hunk loader and the
 # LVO names; the test programs g* (tools/tests/zine/g*.S) in /tests/zine ----
 GUESTOBJS := $(BUILD)/gq-guest.uo $(BUILD)/gq-gexec.uo $(BUILD)/gq-gdos.uo $(BUILD)/gq-gcmd.uo $(BUILD)/gq-zpath.uo $(BUILD)/gq-gintui.uo $(BUILD)/gq-gdraw.uo $(BUILD)/gq-gimage.uo $(BUILD)/gq-gstub.o \
-             $(BUILD)/gq-ggad.uo $(BUILD)/gq-ggt.uo $(BUILD)/gq-gmenu.uo $(BUILD)/gq-greq.uo $(BUILD)/gq-gtimer.uo $(BUILD)/gq-ginput.uo $(BUILD)/gq-gblit.uo $(BUILD)/gq-gres.uo $(BUILD)/gq-gaudio.uo \
+             $(BUILD)/gq-ggad.uo $(BUILD)/gq-ggt.uo $(BUILD)/gq-gmenu.uo $(BUILD)/gq-greq.uo $(BUILD)/gq-gtimer.uo $(BUILD)/gq-ginput.uo $(BUILD)/gq-gblit.uo $(BUILD)/gq-g060.uo $(BUILD)/gq-gres.uo $(BUILD)/gq-gaudio.uo \
              $(BUILD)/gq-glayer.uo $(BUILD)/gq-garea.uo $(BUILD)/gq-gmore.uo $(BUILD)/gq-gdosm.uo $(BUILD)/gq-ginst.uo $(BUILD)/gq-gnotify.uo $(BUILD)/gq-gmores.o $(BUILD)/gq-gscreen.uo $(BUILD)/keys.no $(BUILD)/cfgfile.uo $(BUILD)/gq-bres.uo $(BUILD)/gq-bkeys.uo $(BUILD)/gq-gutil.uo $(BUILD)/gq-gname.uo $(BUILD)/gq-g47.uo \
              $(BUILD)/gq-bcore.uo $(BUILD)/gq-bmem.uo $(BUILD)/gq-bdraw.uo $(BUILD)/gq-butil.uo $(BUILD)/gq-bargs.uo \
              $(BUILD)/gq-zprefix.uo $(BUILD)/gq-bmath.uo $(BUILD)/zb-bfpu.o $(BUILD)/zc-hunk.uo $(BUILD)/zc-lvo.uo $(BUILD)/zc-lvo40.uo
@@ -2376,7 +2376,7 @@ $(BUILD)/zlibs/icon.library: user/zine/libs/icon.c display/zfiles/amicon.c displ
 	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/icon-s.o $(BUILD)/zlibs/icon-c.o $(BUILD)/zlibs/icon-a.o $(BUILD)/zlibs/icon-t.o $(BUILD)/zlibs/icon-lc.o -o $(BUILD)/zlibs/icon.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/icon.o $@
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(GUESTLIBS:%=$(BUILD)/zlibs/%.library)
-GUESTTESTS := gregs gcgx gsock ghello gwin gblit ggels gpoke gpeek gfpu gmiss glof gneed gfall gdet ggad ggfx gcalls gasl gboopsi gfakemui gmui38 gcon gcdev gscreen gdbuf gsmore gplay gaud gexe gopen gold13
+GUESTTESTS := gregs gcgx gsock ghello gwin gblit gint ggels gpoke gpeek gfpu gmiss glof gneed gfall gdet ggad ggfx gcalls gasl gboopsi gfakemui gmui38 gcon gcdev gscreen gdbuf gsmore gplay gaud gexe gopen gold13
 $(BUILD)/zinetests/gold13: tools/tests/zine/ztlib.S
 # ggad (13.8) in C: its sections joined into one (ggad.ld), then the same hunk writer
 $(BUILD)/zinetests/ggad: tools/tests/zine/ggad.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
@@ -2427,6 +2427,15 @@ $(BUILD)/zinetests/gblit: tools/tests/zine/gblit.c tools/tests/zine/ggadc.S tool
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/gblit-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gblit-s.o $(BUILD)/zinetests/gblit-c.o -o $(BUILD)/zinetests/gblit.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/gblit.o $@
+# gint (29.16) in C, built as ggfx is; its instructions in gintc.S (64-bit multiplies and divides on purpose)
+$(BUILD)/zinetests/gint: tools/tests/zine/gint.c tools/tests/zine/gintc.S tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
+	@mkdir -p $(BUILD)/zinetests
+	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/gint.c -o $(BUILD)/zinetests/gint-c.o $(DEPTO) $(BUILD)/zinetests/gint-c.o.dep
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/gint-c.o
+	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/gint-s.o
+	$(CC) $(ASFLAGS) tools/tests/zine/gintc.S -o $(BUILD)/zinetests/gint-i.o
+	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gint-s.o $(BUILD)/zinetests/gint-c.o $(BUILD)/zinetests/gint-i.o -o $(BUILD)/zinetests/gint.o
+	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/gint.o $@
 # ggels (23.24) in C, built as ggfx is
 $(BUILD)/zinetests/ggels: tools/tests/zine/ggels.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests

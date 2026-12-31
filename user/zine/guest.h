@@ -413,6 +413,8 @@ void gx_vecs(void);
 struct blits { u32 n, fa; struct { u32 a, d; } w[30]; };       /* gblit.c: the kernel's struct gblits */
 extern struct blits gx_blits;
 int gx_blit(u32 *r, u32 *pc, u32 *ccr);
+u32 gx_ea(u32 *r, u32 mode, u32 reg, u32 n, const u16 **x);
+int gx_int060(u32 *r, u32 *pc, u32 *ccr);      /* g060.c (29.16) */
 void gx_blitted(u32 a, u32 b);          /* gintui.c: a blit wrote there: what of it is a picture is shown */
 void gx_clock_go(void);               /* the pretend interrupts looked at at the next tick */
 int gx_ints_hold(int d);                /* 1: none meanwhile (-> what was before, to be given back) */

@@ -163,19 +163,19 @@ static void put_n(u32 a, u32 v, u32 n)
 }
 static int is_blit(u32 a) { return a - 0xDFF040u < 0x40 || (gx_chip == 2 && is_snd(a)); }
 
-/* the address of a memory operand, 0 for a kind not known here; *x moves behind its extension, (An)+ and -(An) are
- * carried out in r */
-static u32 ea(u32 *r, u32 mode, u32 reg, u32 n, const u16 **x)
+/* the address of a memory operand of n bytes, 0 for a kind that is none; *x moves behind its extension, (An)+ and -(An) are
+ * carried out in r (g060.c's too) */
+u32 gx_ea(u32 *r, u32 mode, u32 reg, u32 n, const u16 **x)
 {
-    u32 *an = r + 8 + reg, a = *an;
+    u32 *an = r + 8 + reg, a = *an, st = n == 1 && reg == 7 ? 2 : n;
     if (mode == 2)
         return a;
     if (mode == 3) {
-        *an += n;
+        *an += st;
         return a;
     }
     if (mode == 4)
-        return *an -= n;
+        return *an -= st;
     if (mode == 7) {
         a = (u32)*x;
         if (reg == 1) {
@@ -190,10 +190,19 @@ static u32 ea(u32 *r, u32 mode, u32 reg, u32 n, const u16 **x)
     u32 e = *(*x)++;
     if (mode == 5 || (mode == 7 && reg != 3))
         return a + (u32)(s16)e;
-    if (e & 0x100)                      /* (the 68020's long forms) */
-        return 0;
     u32 i = r[e >> 12];
-    return a + (u32)(s8)e + ((e & 0x800 ? i : (u32)(s16)i) << (e >> 9 & 3));
+    i = (e & 0x800 ? i : (u32)(s16)i) << (e >> 9 & 3);
+    if (!(e & 0x100))
+        return a + (u32)(s8)e + i;
+    /* the 68020's long forms: a base or an index left out, long displacements, an address read from memory */
+    u32 d[2] = { 0, 0 }, k = e >> 4 & 3;
+    for (u32 j = 0; j < 2; j++, k = e & 3)
+        if (k == 2)
+            d[j] = (u32)(s16)*(*x)++;
+        else if (k == 3)
+            d[j] = *(const u32 *)*x, *x += 2;
+    a = (e & 0x80 ? 0 : a) + d[0], i = e & 0x40 ? 0 : i;
+    return !(e & 7) ? a + i : e & 4 ? *(const u32 *)a + i + d[1] : *(const u32 *)(a + i) + d[1];
 }
 static u32 fetch(u32 a, u32 n) { return n == 4 ? *(const u32 *)a : n == 2 ? *(const u16 *)a : *(const u8 *)a; }
 /* the instruction at *pc, when it is a MOVE, CLR or MOVEM to the blitter's registers (or Paula's): done, *pc behind it, 1; else 0
@@ -213,9 +222,9 @@ static int step(u32 *r, u32 *pc, u32 *ccr)
         else if (sm == 7 && sr == 4) {
             v = n == 4 ? *(const u32 *)p : *p;
             p += n == 4 ? 2 : 1;
-        } else if (!(from = ea(r, sm, sr, n, &p)))
+        } else if (!(from = gx_ea(r, sm, sr, n, &p)))
             goto no;
-        to = ea(r, dm, dr, n, &p);
+        to = gx_ea(r, dm, dr, n, &p);
         if (!is_blit(to))
             goto no;                    /* (before the operand is read: it may not be the program's) */
         if (from)
@@ -231,7 +240,7 @@ static int step(u32 *r, u32 *pc, u32 *ccr)
     if ((op & 0xFF00) == 0x4200 && (op & 0xC0) != 0xC0 && sm > 1) {     /* clr */
         u32 ks = r[8 + sr];
         n = 1u << (op >> 6 & 3);
-        if (!is_blit(to = ea(r, sm, sr, n, &p))) {
+        if (!is_blit(to = gx_ea(r, sm, sr, n, &p))) {
             r[8 + sr] = ks;
             return 0;
         }
@@ -243,7 +252,7 @@ static int step(u32 *r, u32 *pc, u32 *ccr)
     if ((op & 0xFF80) == 0x4880 && (sm == 2 || sm > 4)) {               /* movem to memory */
         u32 list = *p++;
         n = op & 0x40 ? 4 : 2;
-        if (!is_blit(to = ea(r, sm, sr, n, &p)))
+        if (!is_blit(to = gx_ea(r, sm, sr, n, &p)))
             return 0;
         for (u32 i = 0; i < 16; i++)
             if (list >> i & 1) {

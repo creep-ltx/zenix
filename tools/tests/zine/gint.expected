@@ -1,0 +1,30 @@
+gint: mulu 9CE35C3C
+gint: muls 4BB3D0BE
+gint: mulsinc 92BD1C50
+gint: muluimm 20FB6F26
+gint: mulupc 5034F18F
+gint: mulsidx 43024190
+gint: mulubd 7251A4DC
+gint: mulspre DB800E6F
+gint: mulupost BA19756F
+gint: divu 8192C33F
+gint: divs F4E97F57
+gint: divudec 5C7F8FC2
+gint: divsabs 2607E0D3
+gint: mpwl E5D280D8
+gint: mpww 990766D8
+gint: mprl 9B6BF223
+gint: mprw 0DF701F1
+gint: cmpb 55479847
+gint: cmpw EC32F474
+gint: cmpl EF92B468
+gint: cmpab 7AB8F246
+gint: cmpaw BA91CCC2
+gint: chkl 4A3FE67E
+gint: cas2w E4843321
+gint: cas2l 29AF85E2
+gint: casl 966A7560
+gint: casw E62CF555
+gint: chk2 trap 6
+gint: div trap 5
+gint: end

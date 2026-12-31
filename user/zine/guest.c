@@ -1304,6 +1304,15 @@ void gx_signal(int sig, u32 d1, u32 *f)
         f[17] = next;
         return;
     }
+    if (vec == 61) {                    /* an integer instruction the 68060 lacks (29.16) */
+        int e = gx_int060(r, &f[17], &f[18]);
+        if (!e)
+            return;
+        if (e > 0)
+            vec = (u32)e, pc = f[17];   /* (it takes an exception itself: as the CPU's) */
+        else
+            vec = 4;
+    }
     u32 h = vec - 32 < 16 ? *(volatile u32 *)(vec * 4) : 0;
     if (vec == 32 && h == trap0)
         h = 0;                          /* (Zenix's own) */

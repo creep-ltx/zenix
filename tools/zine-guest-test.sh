@@ -1167,6 +1167,10 @@ calls_checks() {    # $1 the part
     has '^gcalls: end$' && has '^gcalls-rc=0-79'; check "$1: gcalls ends with status 0" $?
     ! has "the desktop refused the window's picture"; check "$1: gcalls: every window drawn at the size it opened with" $?
 }
+int_checks() {      # $1 the part: the sums are a 68020's (gint run on AmigaOS 3.1 and 3.2.1, 29.16)
+    grep -a '^gint: ' "$L" | cmp -s - tools/tests/zine/gint.expected && has '^gint-rc=0-74'
+    check "$1: the integer instructions a 68060 lacks (27 forms, 100 random operands each): as a 68020's, and the exceptions they take" $?
+}
 blit_checks() {     # $1 the part: the sums are the real blitter's (gblit run on AmigaOS 3.2.1, 23.21)
     for t in 'up FEBC9341' 'down 6051A35F' 'fill D6B50B7E' 'lines 25A39A6B' 'dots 7182A39B' 'forms DAD5F56A'; do
         has "^gblit: $t\$"; check "$1: a program that owns the blitter: ${t% *} as the real one's" $?
@@ -1924,6 +1928,8 @@ send zine -g /tests/zine/gcalls; echo gcalls-rc=$?-$((40+39))\r
 wait -79 120
 send zine -g /tests/zine/gblit; echo gblit-rc=$?-$((40+33))\r
 wait -73 120
+send zine -g /tests/zine/gint; echo gint-rc=$?-$((40+34))\r
+wait gint-rc=[0-9]*-74 120
 send zine -g /tests/zine/gplay tracker; echo tracker-rc=$?-$((40+14))\r
 wait -54 60
 send zine -g /tests/zine/ggels > /tmp/gg.txt; echo ggels-rc=$?-$((40+34)); sha256sum /tmp/gg.txt; tail -n 1 /tmp/gg.txt; echo gg-$((40+36))\r
@@ -1935,10 +1941,12 @@ EOS
         has 'mmu: memory protection on'; check "f3: memory protection on (68030)" $?
         calls_checks f3
         blit_checks f3
+        int_checks f3
         tracker_checks f3 139
         run f fsuae/zine/a1200-060fpu.fs-uae "$OUT/f.txt" ""
         calls_checks f
         blit_checks f
+        int_checks f
         tracker_checks f 139
         has '^gfpu: 3 ok$' && has '^gfpu: 7 ok$'
         check "f: two guests keep their own FP registers across each other's switches (K3, 68060)" $?

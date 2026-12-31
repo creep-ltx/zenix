@@ -648,7 +648,7 @@ are given.
   faulting instruction, so the handler can emulate it, edit the saved registers and the PC, and `sigreturn`
   (`sig_return` restores all of them). D54: a traced guest's emulated instructions go to K2 first; only an `ILLEGAL`
   (0x4AFC, zdb's breakpoint) and the trace go to the debugger (review A 7). Vectors 5, 6, 7 and the 060's
-  60/61 are not reflected (the TRAPs are since 23.19): such a guest ends (139); a `trap #0` is a Zenix system call (review A 16, 17). Every other case (another
+  60 are not reflected (the TRAPs are since 23.19, the 060's 61 since 29.16): such a guest ends (139); a `trap #0` is a Zenix system call (review A 16, 17). Every other case (another
   vector, SIGILL blocked because the handler itself faulted, a non-guest) is killed as today, status 139. The runtime
   emulates `move sr,Dn` (the user byte), `movec` from VBR (0) and CACR (0; since 22.14 the caches on), `movec` to CACR (ignored), and `rte` at the
   end of a `Supervisor()` function; anything else stops the guest with "NAME needs the whole machine (a privileged
@@ -5273,3 +5273,12 @@ any more. Checked by `gcalls button bits`.
 ### 29.15 The program's folder by its full name (2026-12-31)
 Started as `./Program`, PROGDIR: and the lock of `GetProgramDir` had the name `Zenix:folder/./`, which means nothing on an Amiga: Phone-Price put its own name behind it and did not
 find its icon. The folder is its full name from the top now, whichever way the program was started. Checked by `gcalls program dir's name`.
+
+### 29.16 The integer instructions a 68060 lacks (2026-12-31)
+A 68060 has no `MULU.L`/`MULS.L` with a 64-bit product, no 64-bit `DIVU.L`/`DIVS.L`, no `MOVEP`, `CMP2`, `CHK2`, `CAS2` and no `CAS` at an odd address (vector 61). A program built
+for a 68020 has them, compilers use the first ones to divide by a constant, and AmigaOS's `68060.library` does them. `zine -t` has Motorola's package for it (d29 16.14), but in
+window mode such a program was killed. The kernel hands vector 61 to the guest now (`guest_fault`), and `user/zine/g060.c` carries the instruction out on the saved registers, with every
+addressing mode (`gx_ea`, which also got the 68020's long forms, for the blitter's writes too). A division by zero and a `CHK2` out of its range go on as the CPU's own exceptions.
+
+Checked by `gint`: 27 forms, each with 100 random operands, the registers, the memory and the defined flags in one sum. It ran on AmigaOS 3.1 and 3.2.1 (68020) for the reference, and
+must give the same on the 68030 and the 68060 (part f). Still stopped in window mode: the FPU instructions and number formats a 68040 or 68060 lacks (D105 step 2).
