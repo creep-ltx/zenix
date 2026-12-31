@@ -254,6 +254,8 @@ DESCRIPTION
     and tool types (the desktop will start Amiga icons this way). When
     its icon is a project's that names PROGRAM itself as its tool, PROGRAM
     is its first FILE too, as on the Workbench.
+    A program without an icon is most often one for the shell and may
+    crash when it is started so: zine says so then, and names zine -g.
 
     zine set changes how one program runs (Settings... in
     zenith-amiga(1) does it in a window), from its next start on; zine set

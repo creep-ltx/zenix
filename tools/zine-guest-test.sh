@@ -1724,6 +1724,8 @@ send zine -g /tests/zine/ggels > /tmp/gg.txt; echo ggels-rc=$?-$((40+34)); sha25
 wait gg-76 120
 send zine -g /tests/zine/gpoke; echo gpoke-rc=$?-$((40+4))\r
 wait -44 60
+send zine -w /tests/zine/gpoke; echo gpokew-rc=$?-$((40+6))\r
+wait -46 60
 send zine -g /tests/zine/gpeek; echo gpeek-rc=$?-$((40+5))\r
 wait -45 60
 EOS
@@ -1742,6 +1744,8 @@ EOS
         check "m: gdbuf's double buffering under memory protection (its buffers' region grown, the flips, the messages)" $?
         has '^gpoke-rc=139-44' && has 'zine: gpoke ended by a fault'
         check "m: a guest that writes the custom chips ends (139) with zine's hint" $?
+        has '^gpokew-rc=139-46' && has 'zine: gpoke ended by a fault (it has no icon: one for the shell is started with zine -g /tests/zine/gpoke; a program'
+        check "m: ... started as from the Workbench without an icon: the shell named too" $?
         has '^gpeek-rc=139-45' && has 'zine: gpeek ended by a fault'
         check "m: a guest's stray reads give zeros, the 65th page ends it (139)" $?
         has 'read 0x57000010, memory not its own: shown as empty'; check "m: the kernel's log says the first stray read" $?

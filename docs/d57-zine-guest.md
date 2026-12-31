@@ -5461,3 +5461,16 @@ Two last lines were wrong. HandBook's triton.library asks for its key file `s:tr
 that it takes is named now. And camd.library, which is there but does not start (why was not looked into), was "not found": the line that says it did not start stands alone.
 
 **Checks:** `gneed` (the desktop's test and `tools/zine-guest-test.sh` parts a and i): a key file asked for as a library, and one found at the second try, do not hide the missing one.
+
+### 29.38 The window programs that ended by a fault, once more (2026-12-31)
+
+Of the programs tried in a window, 57 whose last run ended by a fault, and that were not known to do so on AmigaOS, were run on today's build. 14 no longer crash, and three name the whole machine. Of 37 whose
+crash the kernel's log names, 24 write the display's or the sound's registers and 4 use memory at a fixed address: for them the whole machine is the place. The others:
+
+- **For the shell:** ybrowse, cogodemo3, CarbonCopy and spell have no icon and read their command line, which a program started as from the Workbench does not have. Started with `zine -g` they
+  run. The desktop only makes lines for programs with an icon; the trial had started them wrong. zine's last line names the shell now when a program without an icon ends so under `-w`.
+- **InScript** makes a table of as many colours as the desktop has (1 << its depth), which on a desktop of 24 bits is sixteen million. It needs a desktop of at most 256 colours.
+- **multi-pred** writes through a null pointer in its code for a desktop of 256 colours. An Amiga does not notice.
+- **7plusToGui** shows nothing on AmigaOS 3.1 either. **Audithec** misses a class. **RTTY** has an interrupt of its own that a window program cannot have.
+
+**Checks:** `zine-guest-test` part m ("without an icon").

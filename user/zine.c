@@ -917,8 +917,12 @@ again:
             goto again;
         }
         int once = strstr(argv[1], "/Work/.inst-") != 0;        /* (d138 8.10) disks not installed */
-        dprintf(2, "zine: %s ended by a fault (a program that touches the hardware may need the whole machine: zine %s%s)\n",
-                once ? "the disks' program" : nm, once ? "without -g" : "-t ", once ? "" : argv[1]);
+        char ic[300];
+        struct ustat ist;
+        int shell = wb && !once && (u32)snprintf(ic, sizeof ic, "%s.info", argv[1]) < sizeof ic && sys_stat(ic, &ist) < 0;
+        dprintf(2, "zine: %s ended by a fault (%s%s%sa program that touches the hardware may need the whole machine: zine %s%s)\n",
+                once ? "the disks' program" : nm, shell ? "it has no icon: one for the shell is started with zine -g " : "",
+                shell ? argv[1] : "", shell ? "; " : "", once ? "without -g" : "-t ", once ? "" : argv[1]);
     }
     return st < 0 ? 1 : st;
 }
