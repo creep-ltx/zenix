@@ -3912,7 +3912,7 @@ F(GetColorMap); F(FreeColorMap); F(GetRGB4); F(SetRGB4CM); F(SetRGB32CM); F(GetR
 F(SumKickData); F(Fault); F(PrintFault); F(WaitBOVP); F(WritePixel); F(ReadPixel);
 F(AllocDBufInfo); F(FreeDBufInfo); F(ChangeVPBitMap); F(FilePart); F(PathPart); F(AddPart);
 F(CreateNewProc); F(CreateProc); F(AddTask); F(RemTask);
-F(DoPkt); F(AllocEntry); F(FreeEntry); F(GetProgramDir); F(SetProgramDir); F(CreateDir); F(SetAttr); F(FGetC); F(UnGetC); F(FGets); F(ChangeSprite); F(MoveSprite); F(GetExtSpriteA); F(AllocSpriteDataA); F(ChangeExtSpriteA); F(FreeSpriteData);
+F(DoPkt); F(AllocEntry); F(FreeEntry); F(GetProgramDir); F(SetProgramDir); F(GetCurrentDirName); F(SetCurrentDirName); F(CreateDir); F(SetAttr); F(FGetC); F(UnGetC); F(FGets); F(ChangeSprite); F(MoveSprite); F(GetExtSpriteA); F(AllocSpriteDataA); F(ChangeExtSpriteA); F(FreeSpriteData);
 
 /* the offsets: the RKRM's Function Offset Reference (V37), the pools and ColdReboot from the NDK 3.2's exec_lib.fd */
 static const u16 exec_lvo[] = { 30, 108, 114, 120, 126, 132, 138, 144, 162, 168, 174, 198, 204, 210, 216, 234, 240,
@@ -3959,7 +3959,7 @@ static const u16 dos_lvo[] = { 78, 42, 48, 54, 60, 132, 144, 198, 312, 342, 354,
     156, 222, 72, 216, 324, 330, 576, 534, 798, 858, 228, 234,
     84, 90, 96, 102, 108, 114, 126, 210, 192, 372, 378, 384, 390, 402, 420, 870, 876, 882, 468, 474, 498, 138,
     738, 654, 660, 666, 690, 684, 642, 648, 174, 240, 186, 180, 396, 306, 318, 336,
-    612, 618, 624, 630, 636, 606, 600, 594, 120, 204 };
+    612, 618, 624, 630, 636, 606, 600, 594, 120, 204, 564, 558 };
 static void (*const dos_fn[])(void) = { zs_Rename, zs_Read, zs_Write, zs_Input, zs_Output, zs_IoErr, zx_Exit, zs_Delay,
     zs_FPutC, zs_FPuts, zs_VFPrintf, zs_Flush, zs_SetIoErr, zs_PutStr, zs_VPrintf, zs_Open, zs_Close, zs_Seek,
     zs_LoadSeg, zs_UnLoadSeg, zs_Execute, zs_DeleteFile, zs_IsInteractive, zs_FRead, zs_FWrite, zs_GetProgramName,
@@ -3970,7 +3970,7 @@ static void (*const dos_fn[])(void) = { zs_Rename, zs_Read, zs_Write, zs_Input, 
     zs_UnLockDosList, zs_LockDosList, zs_NextDosEntry, zs_FindDosEntry, zs_GetDeviceProc, zs_FreeDeviceProc,
     zs_DeviceProc, zs_DoPkt, zs_SetAttr, zs_SetAttr, zs_SetAttr, zs_FGetC, zs_UnGetC, zs_FGets,
     zs_AssignLock, zs_AssignPath, zs_AssignPath, zs_AssignAdd, zs_RemAssignList, zs_SystemTagList,
-    zs_GetProgramDir, zs_SetProgramDir, zs_CreateDir, zs_WaitForChar };
+    zs_GetProgramDir, zs_SetProgramDir, zs_CreateDir, zs_WaitForChar, zs_GetCurrentDirName, zs_SetCurrentDirName };
 static const u16 int_lvo[] = { 30, 792, 78, 210, 612, 198, 66, 252, 246, 606, 204, 72, 150, 270, 60, 300,
     510, 516, 426, 768, 774, 780,
     474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294, 282, 348, 330, 264, 702, 54, 126, 132,

@@ -1065,4 +1065,6 @@ same emulated 68030 with 16 MB (FS-UAE; one or two runs each), to tell ZINE's fa
 - **Memory:** Machinist asks for 228 KB that is not there and goes on without it, and crashes. Norwegian Kindness plays through and crashes as it leaves; on this AmigaOS
   it ends at once with return code 1, Soliloquy with 20, so their crashes could not be compared.
 - **Not settled:** Psychedelic (asks AmigaOS for a volume of its name), Cubic Meditation (black for as long as it was watched), destroy fascism (on the 68EC020 AmigaOS shows
-  an empty frame for as long as it was watched). Not asked of AmigaOS: Beam Riders, Lupus Reditus and Goon Royale, which crash on the 68060 alone.
+  an empty frame for as long as it was watched). Beam Riders, Lupus Reditus and Goon Royale crash on the 68060 alone; on AmigaOS 3.2 on an
+  emulated 68060 they fail too (one run each: Beam Riders restarts the machine again and again, Lupus Reditus restarted it four times, Goon Royale stops with a broken picture), but
+  whether the 68060's CPU library had loaded there is not sure, so this says less than the 68030 runs.

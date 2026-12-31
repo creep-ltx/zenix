@@ -127,6 +127,15 @@ u32 c_GetProgramName(char *buf, s32 len)
     return DOSTRUE;
 }
 
+u32 c_NameFromLock(u32 lock, char *buf, u32 len);
+/* GetCurrentDirName(buf d1, len d2) (-564): the current directory's name as NameFromLock gives it; SetCurrentDirName
+ * (-558): accepted, as in window mode (ZINE's name always follows CurrentDir) */
+u32 c_GetCurrentDirName(char *buf, s32 len)
+{
+    return len <= 0 ? 0 : c_NameFromLock(TASKP(ZO_Process_pr_CurrentDir), buf, (u32)len);
+}
+u32 c_SetCurrentDirName(void) { return DOSTRUE; }
+
 u32 c_Lock(const char *name, s32 mode);
 /* GetProgramDir (-600): a lock on PROGDIR:, kept: never UnLocked by the caller (the autodoc) */
 static u32 pd;

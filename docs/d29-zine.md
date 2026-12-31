@@ -2816,6 +2816,10 @@ points at for DIWSTRT and DIWSTOP, to make the window smaller; then it gives the
 through memory into the program's own code and changed that. `gb_LOFlist` is now the list of the screen shown, as on AmigaOS, and the blank list when none is. A list the
 program puts there is shown as before, and stays there when a screen is opened. *Verified* in FS-UAE: the intro plays, as it does on AmigaOS 3.1.
 
+### 16.43 GetCurrentDirName and SetCurrentDirName (2026-12-31)
+dos `GetCurrentDirName` (-564) gives the current directory's name as `NameFromLock` does, and `SetCurrentDirName` (-558) is accepted, both as in window mode. Asked for
+by the Amiga ScummVM 1.6.0 (Aminet `game/misc/ScummVM_ECS_030`), which stopped there. *Verified* by `zcalls` step 7.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

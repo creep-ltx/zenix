@@ -157,6 +157,7 @@ commit messages and the branch names.
 | D137 | A graphics card's screens and windows (8, 16 and 32 bits a pixel) for Amiga programs in Zenith | [d137-zine-rtg.md](d137-zine-rtg.md) |
 | D138 | Running disk images (ADF): steps 1 and 2 approved | [d138-adf.md](d138-adf.md) |
 | D139 | The blitter, sprites and the joystick for ordinary programs: built | [d139-chips-for-programs.md](d139-chips-for-programs.md) |
+| D140 | ScummVM for Zenix: a study, nothing built | [d140-scummvm.md](d140-scummvm.md) |
 
 ## Goal
 A Unix-like system (processes, `/` filesystem, pipes, signals, a shell) for the Amiga that is fast and uses
@@ -810,3 +811,8 @@ Steps 1 (disks as files) and 2 (from memory) are approved (2026-12-31); the desi
 Programs may use the machine's chips without root, through calls that check what they ask for: checked blits in the program's own chip RAM, hardware
 sprites on a screen of its own (D55), the joystick for the program in front. Built, with more colours at one line (step 4) and, with the desktop on a graphics card, the monitor on the Amiga's picture while such a screen is in
 front (step 5). See [d139-chips-for-programs.md](d139-chips-for-programs.md).
+
+## D140. ScummVM for Zenix, a study (2026-12-31)
+
+What the partner's wish takes: version 2.5.1 (the last whose licence goes with ours), its size measured (1.7 MB with one engine), a C++ compiler
+first, its speed on a real 68k unknown. Nothing built. See [d140-scummvm.md](d140-scummvm.md).

@@ -215,6 +215,15 @@ main:
     lea     myname(%pc),%a1
     bsr     streq
     bne     fail
+    lea     V_buf(%a4),%a0
+    clr.b   (%a0)
+    move.l  %a0,%d1
+    moveq   #64,%d2
+    jsr     -564(%a6)           /* GetCurrentDirName: some name (16.43) */
+    tst.l   %d0
+    beq     fail
+    tst.b   V_buf(%a4)
+    beq     fail
     jsr     -600(%a6)           /* GetProgramDir: a lock, the same at every call (23.35) */
     move.l  %d0,%d5
     beq     fail

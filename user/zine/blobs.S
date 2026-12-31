@@ -1051,6 +1051,8 @@ zs_ReleaseSemaphore:
     CF  zs_FRead, c_FRead, 4, %d1, %d2, %d3, %d4
     CF  zs_FWrite, c_FWrite, 4, %d1, %d2, %d3, %d4
     CF  zs_GetProgramName, c_GetProgramName, 2, %d1, %d2
+    CF  zs_GetCurrentDirName, c_GetCurrentDirName, 2, %d1, %d2
+    CF  zs_SetCurrentDirName, c_SetCurrentDirName, 0
     CFDD zs_GetProgramDir, c_GetProgramDir, 0
     CFDD zs_SetProgramDir, c_SetProgramDir, 1, %d1
     CFDD zs_CreateDir, c_CreateDir, 1, %d1
