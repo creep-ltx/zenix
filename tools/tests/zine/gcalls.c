@@ -71,6 +71,9 @@ static void check_palette(void)
     ((u16 *)sg)[0] = 100, ((u16 *)sg)[1] = 70, ((u16 *)sg)[2] = 80, ((u16 *)sg)[3] = 10, *(u32 *)((u8 *)sg + 22) = vi;
     slt[7] = (u32)sl_disp;
     g = C(Gt, -30, _r[D0] = 11, _r[A0] = g, _r[A1] = (u32)sg, _r[A2] = (u32)slt);
+    static u32 hg[8];                   /* TEXT_KIND, NG_HIGHLABEL | PLACETEXT_IN: only its label, in the middle (29.32) */
+    ((u16 *)hg)[0] = 120, ((u16 *)hg)[1] = 30, ((u16 *)hg)[2] = 60, ((u16 *)hg)[3] = 12, hg[2] = (u32)"HH", *(u32 *)((u8 *)hg + 18) = 0x30, *(u32 *)((u8 *)hg + 22) = vi;
+    g = C(Gt, -30, _r[D0] = 13, _r[A0] = g, _r[A1] = (u32)hg, _r[A2] = 0);
     wt[1] = s, wt[7] = list;
     u32 w = s && g ? C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt) : 0, rp = w ? *(u32 *)(w + 50) : 0;
     ok("window place", w && *(s16 *)(w + 4) == 0 && *(s16 *)(w + 6) == *(u8 *)(s + 30) + 1, w ? *(u16 *)(w + 6) : 0, w);
@@ -80,6 +83,12 @@ static void check_palette(void)
         for (int x = 40; x < 100; x++)
             if (C(Gfx, -318, _r[A1] = rp, _r[D0] = (u32)x, _r[D1] = (u32)y) == *(u16 *)(*(u32 *)(dri + 4) + 4))
                 x >= 52 && x < 92 ? ink++ : out++;
+    u32 hin = 0, hout = 0;
+    for (int y = 30; rp && y < 42; y++)
+        for (int x = 120; x < 180; x++)
+            if (C(Gfx, -318, _r[A1] = rp, _r[D0] = (u32)x, _r[D1] = (u32)y) == *(u16 *)(*(u32 *)(dri + 4) + 16))
+                x >= 142 && x < 158 ? hin++ : hout++;
+    ok("label inside", hin > 30 && !hout, hin, hout);
     ok("slider level", sl_n && ink > 40 && !out, ink, out);
     /* a list view with GTLV_ShowSelected's string gadget: whole rows, the string right under them with the chosen row's
      * text; one of another width refused (23.18, as AmigaOS 3.2.1) */

@@ -5413,3 +5413,10 @@ DefaultTool-Changer's header lists four hunks; the file gives three, and for the
 before it now stands for a hunk that the header sizes and the file leaves empty, when the file ends without it. A file cut off after a hunk is refused as before.
 
 **Checks:** `gcalls` "new gadget last" (part a); `zine-core-test` (the hunk with only its end, and the cut file); ChemicalDB, DefaultTool-Changer.
+
+### 29.32 A text gadget's label inside it (2026-12-31)
+
+ChemicalDB's row and column names are text gadgets with no text of their own, only a label with `PLACETEXT_IN` and `NG_HIGHLABEL`: AmigaOS draws it in the middle of the gadget, in the
+highlight pen. Here a label inside was drawn for buttons alone. Now for text and number gadgets too, and a button's label follows `NG_HIGHLABEL`.
+
+**Checks:** `gcalls` "label inside" (part a); ChemicalDB.

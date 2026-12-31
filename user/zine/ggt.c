@@ -158,7 +158,8 @@ static void text_in(u8 *rp, int x, int y, int w, int h, int pen, const char *t, 
 static void label(struct gw *g, u8 *gad, int x, int y, int w, int h)
 {
     struct gtx *t = X(gad);
-    if (!t->label || (t->place & 0x1F) == PLACETEXT_IN)
+    int in = (t->place & 0x1F) == PLACETEXT_IN;     /* (a button drew its own; a text gadget is often only its label) */
+    if (!t->label || (in && t->kind != TEXT && t->kind != NUMBER))
         return;
     u8 *rp = gx_rp(g);
     int tw = text_w(t->label, t->under), lx, ly;
@@ -166,6 +167,7 @@ static void label(struct gw *g, u8 *gad, int x, int y, int w, int h)
     case PLACETEXT_RIGHT: lx = x + w + 8, ly = y + (h - 8) / 2; break;
     case PLACETEXT_ABOVE: lx = x + (w - tw) / 2, ly = y - 10; break;
     case PLACETEXT_BELOW: lx = x + (w - tw) / 2, ly = y + h + 2; break;
+    case PLACETEXT_IN: lx = x + (w - tw) / 2, ly = y + (h - 8) / 2; break;
     default: lx = x - tw - 8, ly = y + (h - 8) / 2; break;
     }
     text_at(rp, lx, ly, t->place & NG_HIGHLABEL ? HITEXT : TEXTP, t->label, (int)strlen(t->label), t->under);
@@ -397,7 +399,7 @@ void gt_draw(struct gw *g, u8 *gad)
     case BUTTON:
         fillr(rp, sel ? FILLP : BGPEN, x, y, x + w - 1, y + h - 1);
         gx_bevel(rp, x, y, w, h, sel);
-        text_in(rp, x, y, w, h, TEXTP, t->label, t->under);
+        text_in(rp, x, y, w, h, t->place & NG_HIGHLABEL ? HITEXT : TEXTP, t->label, t->under);
         break;
     case CHECKBOX:
         fillr(rp, BGPEN, x, y, x + w - 1, y + h - 1);
