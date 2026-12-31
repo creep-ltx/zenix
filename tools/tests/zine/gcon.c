@@ -140,7 +140,7 @@ int gmain(void)
     u32 star = Open("*", 1005);
     *(u32 *)(me + 172) = cli, *(u32 *)(me + 164) = ct;
     pr("gcon: star %ld\n", star && ((u32 *)(star << 2))[9] == h[9] && ((u32 *)(star << 2))[10] == h[10], 0, 0, 0);
-    Puts(fh, "Hello from \2331;32mgcon\2330m: caf\351 \233" "0 p\233 p\n");
+    Puts(fh, "Hello from \2331;32mgcon\2330m: \23333;42mcaf\351\2330m \233" "0 p\233 p\n");
     bounds(fh);
     packets(fh);
     pr("gcon: type a line\n", 0, 0, 0, 0);

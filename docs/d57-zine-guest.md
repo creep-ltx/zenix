@@ -2635,7 +2635,7 @@ opens no console never loads it.
   become UTF-8 (term draws UTF-8, D28); `CSI 0 SP p` / `CSI SP p` (cursor off, on) become `ESC[?25l` / `ESC[?25h`;
   `CSI 0 SP q` (the window's bounds) is answered on the input as AmigaOS does (`CSI 1;1;ROWS;COLS SP r`, the size
   from `TTYC_GWINSZ`); the other sequences pass unchanged (the ones Amiga programs use are VT100's: cursor, erase,
-  insert/delete, SGR; term swallows sequences it does not know). A sequence split between writes is kept until its
+  insert/delete, SGR, its colours as pens: 29.25; term swallows sequences it does not know). A sequence split between writes is kept until its
   end (at most 32 bytes, then passed as it is).
 - **Input**: what term sends (UTF-8, VT keys) becomes the Amiga's: UTF-8 letters to Latin-1, Backspace (DEL) to 8,
   `ESC[3~` (Del) to 127, the arrows to `CSI A..D`, Shift+arrows to `CSI T`, `CSI S`, `CSI SP A`, `CSI SP @`, F1-F10
@@ -5339,3 +5339,14 @@ Loto99's archive has `Dict.font` and the size file `8` loose beside the program,
 Since 25.8 that name was found in the program's own folder, so it never offered, its font could not be opened and its buttons' texts were cut. The program's
 folder is now one of FONTS:'s only when it holds a whole font, `NAME.font` and the folder `NAME`. **Checks:** `gcalls` ("own Libs and Fonts": a whole font
 beside the program); the archive itself, whose question comes as on AmigaOS.
+
+### 29.25 A console window's colours are pens (2026-12-31)
+
+ASimplex writes `CSI 41;32m` and its window was green on red: the numbers went to the terminal as ANSI's. On the Amiga they are pens: on a Workbench
+0 is the grey ground, 1 black, 2 white and 3 blue, so ASimplex is white on black. Zenix's terminal is light on dark, so `zcon.library` turns them so:
+
+- **On pen 0**: pen 1 is the window's own text colour, 2 bright white, 3 bright blue.
+- **On another ground**: as on the Workbench, light grey, black, bright white and bright blue.
+- **Pens 4 to 7** stay ANSI's colours, and a sequence with other colour numbers (38, 48, 90 and up) goes through as it is.
+
+A program run in a shell's own terminal is not changed. **Checks:** `gcon` (part k): pen 2 on the ground and pen 3 on pen 2, in pixels.

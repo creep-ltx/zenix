@@ -1853,9 +1853,9 @@ EOS
         k_checks k
         python3 tools/colour-test.py columns "$OUT/k/d-columns.png" > "$OUT/geomk"
         dt() { python3 tools/dpy-test.py "$1" "${@:2}"; }
-        # gcon's window at 20,30 (47 x 13 cells): "gcon" in green (CSI 1;32m through 0x9B) in its first line, the
+        # gcon's window at 20,30 (47 x 13 cells): "gcon" in pen 2, bright white (CSI 1;32m through 0x9B: 29.25), "café" in pen 3 on pen 2 in its first line, the
         # typed line "Name: abc" in the text colour below it; the desktop's CLI start: "gcon says hello" in its window
-        dt colours "$OUT/k/d-conraw.png" "$OUT/geomk" 100,40,40,10 20 7C5 && dt colours "$OUT/k/d-conraw.png" "$OUT/geomk" 16,49,80,8 30 BBC
+        dt colours "$OUT/k/d-conraw.png" "$OUT/geomk" 100,40,32,8 20 FFF && dt colours "$OUT/k/d-conraw.png" "$OUT/geomk" 132,41,32,8 80 FFF && dt colours "$OUT/k/d-conraw.png" "$OUT/geomk" 16,49,80,8 30 BBC
         check "k: the console window's text: the 8-bit CSI's colour, the typed line echoed (pixels)" $?
         dt colours "$OUT/k/d-printwin.png" "$OUT/geomk" 8,41,120,8 40 BBC
         check "k: the desktop's CLI start: its Output() shown in a window (pixels)" $?

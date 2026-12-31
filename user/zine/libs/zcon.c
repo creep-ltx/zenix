@@ -49,6 +49,7 @@ struct con {
     u8 kseq[16]; int klen;              /* a key's escape sequence from term, being gathered */
     u32 ucode; int uleft;               /* a UTF-8 character from term, being gathered */
     u8 oseq[OSEQ]; int olen, ostate;    /* an output sequence (1 after ESC, 2 inside CSI) */
+    u8 fg, bg;                          /* the pens its last CSI ... m left (pens(); a new window: 1 on 0) */
     char ob[256]; int on;               /* output gathered for one write to the pty */
 };
 static struct con *cons[NCON];
@@ -103,6 +104,45 @@ static void inject(struct con *c, const u8 *s, int n)   /* into what the program
         c->in[c->nin++] = s[i];
 }
 
+/* CSI ... m: its colours are pens, not ANSI's (29.25). On the Workbench 0 is the grey ground, 1 black, 2 white, 3 blue; the window here is
+ * light on dark. So on pen 0: 1 the window's own text, 2 bright white, 3 bright blue; on another ground all as on the
+ * Workbench. 4-7 as they are (a Workbench of four colours has none). 0: not such a sequence, or one with colours of its own */
+static int pens(struct con *c)
+{
+    static const u8 wb[4] = { 7, 0, 15, 12 }, dark[4] = { 0, 9, 15, 12 };       /* (9: "39", the default) */
+    char o[2 * OSEQ + 16], *p = o;
+    int some = 0;
+    *p++ = 27, *p++ = '[';
+    for (int i = 2, n = c->olen - 1; i <= n; i++) {
+        int v = 0;
+        for (; i < n && c->oseq[i] >= '0' && c->oseq[i] <= '9'; i++)
+            v = v > 99 ? v : v * 10 + c->oseq[i] - '0';
+        if ((i < n && c->oseq[i] != ';') || v > 49 || v == 38 || v == 48)
+            return 0;
+        if (v >= 30 && v < 40)
+            c->fg = (u8)(v == 39 ? 1 : v - 30), some = 1;
+        else if (v >= 40)
+            c->bg = (u8)(v == 49 ? 0 : v - 40), some = 1;
+        else {
+            if (!v)
+                c->fg = 1, c->bg = 0, some = 0;
+            p = num(p, v);
+            *p++ = ';';
+        }
+    }
+    if (some) {
+        int f = c->fg > 3 ? c->fg : c->bg ? wb[c->fg] : dark[c->fg], b = c->bg > 3 ? c->bg : c->bg ? wb[c->bg] : 0;
+        p = num(p, f == 9 ? 39 : f < 8 ? 30 + f : 82 + f);
+        *p++ = ';';
+        p = num(p, b < 8 ? 40 + b : 92 + b);
+        *p++ = ';';
+    }
+    p[-1] = 'm';                        /* (over the last ';': there is always one, an empty parameter being 0) */
+    *p = 0;
+    obs(c, o);
+    return 1;
+}
+
 /* a whole CSI sequence the program wrote (oseq: ESC [ params intermediates final) */
 static void oseq_end(struct con *c)
 {
@@ -128,6 +168,8 @@ static void oseq_end(struct con *c)
         inject(c, (const u8 *)r, (int)(p - r));
         return;
     }
+    if (fin == 'm' && !c->tty && pens(c))
+        return;
     if (fin == 't' || fin == 'u' || fin == 'x' || fin == 'y' || fin == '{' || fin == '}' || sp)
         return;                         /* page and line length, offsets, raw events, other SP forms: Amiga-only */
     for (int i = 0; i < c->olen; i++)
@@ -254,7 +296,7 @@ static int window(struct con *c)
         return pid;
     }
     c->fd = c->wfd = s, c->pid = pid, c->gone = 0, c->eof = 0, c->started = 1;
-    c->ostate = 0, c->klen = 0, c->uleft = 0;
+    c->ostate = 0, c->klen = 0, c->uleft = 0, c->fg = 1, c->bg = 0;
     return 0;
 }
 static void unwindow(struct con *c)
