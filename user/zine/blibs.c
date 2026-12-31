@@ -3920,7 +3920,8 @@ static void (*const dos_fn[])(void) = { zs_Rename, zs_Read, zs_Write, zs_Input, 
     zs_GetProgramDir, zs_SetProgramDir, zs_CreateDir, zs_WaitForChar };
 static const u16 int_lvo[] = { 30, 792, 78, 210, 612, 198, 66, 252, 246, 606, 204, 72, 150, 270, 60, 300,
     510, 516, 426, 768, 774, 780,
-    474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294, 282, 348, 330, 264, 702, 54, 126, 132 };
+    474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294, 282, 348, 330, 264, 702, 54, 126, 132,
+    414, 420 };
 static void (*const int_fn[])(void) = { zs_rts,    /* (OpenIntuition: it is open) */
     zs_MoveScreen, /* (ScreenPosition: as MoveScreen, no answer) */ zs_CloseWorkBench, zs_OpenWorkBench, zs_OpenScreenTagList, zs_OpenScreen,
     zs_CloseScreen, zs_ScreenToFront, zs_ScreenToBack, zs_OpenWindowTagList, zs_OpenWindow, zs_CloseWindow,
@@ -3930,7 +3931,8 @@ static void (*const int_fn[])(void) = { zs_rts,    /* (OpenIntuition: it is open
     zs_QueryOverscan, zs_WBenchTo, zs_WBenchTo, zs_ActivateWindow, zs_DisplayAlert, zs_AllocRemember,
     zs_FreeRemember, zs_DrawBorder, zs_EasyRequestArgs, zs_RethinkDisplay, zs_RethinkDisplay, zs_MakeScreen,
     zs_MoveScreen, zs_ViewAddress, zs_ShowTitle, zs_AutoRequest, zs_IntuiTextLength,
-    zs_SetMenuStrip, zs_SetMenuStrip, zs_ClearMenuStrip, zs_GetPrefs, zs_GetPrefs };
+    zs_SetMenuStrip, zs_SetMenuStrip, zs_ClearMenuStrip, zs_GetPrefs, zs_GetPrefs,
+    zs_rts, zs_rts };     /* (LockIBase, UnlockIBase: one program, nothing to lock) */
 _Static_assert(sizeof exec_lvo / 2 == sizeof exec_fn / sizeof exec_fn[0], "exec table");
 _Static_assert(sizeof gfx_lvo / 2 == sizeof gfx_fn / sizeof gfx_fn[0], "graphics table");
 _Static_assert(sizeof dos_lvo / 2 == sizeof dos_fn / sizeof dos_fn[0], "dos table");

@@ -2688,6 +2688,9 @@ listens. A full ring loses its oldest key.
 In the same round intuition's ScreenPosition (V39) got an entry with the whole machine: it does what MoveScreen does there,
 nothing (the disk nst0002 calls it, and shows its screen).
 
+`LockIBase` and `UnlockIBase` (2026-12-31) have entries too, with nothing to lock: one program runs. ParachuteJoust builds a View of its own, so a window
+cannot show it, and with the whole machine it stopped at that call; its title plays now.
+
 ### 16.31 Blitz Basic: the Workbench's screen, and the run-time errors' texts (2026-12-30)
 
 Blitz Basic's WbToScreen (*read*: the same routine in Skirmish and Anoid) walks the screens from IntuitionBase FirstScreen for the
