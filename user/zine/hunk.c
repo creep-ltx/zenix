@@ -67,12 +67,44 @@ static const zu8 *at(struct walk *w, zu32 pos, zu32 n)
     return w->rd->win;
 }
 
+/* A hunk cleared, or filled from the file in memory: longwords, eight a round (it was a byte at a time, d57 29.36). The 68020+ reads a longword at any address; the PC's tests only at
+ * their own alignment. */
+typedef zu32 __attribute__((may_alias)) zl;
+#ifdef __m68k__
+#define LONGS(a) 1
+#else
+#define LONGS(a) (!((__UINTPTR_TYPE__)(a) & 3))
+#endif
+static void hclear(zu8 *d, zu32 n)
+{
+    if (LONGS(d)) {
+        zl *q = (zl *)d;
+        for (zu32 k = n / 32; k; k--, q += 8)
+            q[0] = 0, q[1] = 0, q[2] = 0, q[3] = 0, q[4] = 0, q[5] = 0, q[6] = 0, q[7] = 0;
+        d = (zu8 *)q, n &= 31;
+    }
+    while (n--)
+        *d++ = 0;
+}
+static void hcopy(zu8 *d, const zu8 *s, zu32 n)
+{
+    if (LONGS(d) && LONGS(s)) {
+        zl *q = (zl *)d;
+        const zl *p = (const zl *)s;
+        for (zu32 k = n / 32; k; k--, q += 8, p += 8)
+            q[0] = p[0], q[1] = p[1], q[2] = p[2], q[3] = p[3], q[4] = p[4], q[5] = p[5], q[6] = p[6], q[7] = p[7];
+        d = (zu8 *)q, s = (const zu8 *)p, n &= 31;
+    }
+    while (n--)
+        *d++ = *s++;
+}
+
 /* n bytes at pos into d (a hunk's data): from memory, or read straight from the file */
 static int copy(struct walk *w, zu8 *d, zu32 pos, zu32 n)
 {
     zu32 m = pos < w->hlen ? (w->hlen - pos < n ? w->hlen - pos : n) : 0;
-    for (zu32 i = 0; i < m; i++)
-        d[i] = w->f[pos + i];
+    if (m)
+        hcopy(d, w->f + pos, m);
     if (m == n)
         return 0;
     return w->rd ? w->rd->read(w->rd->u, pos + m, d + m, n - m) : -1;
@@ -175,6 +207,20 @@ static int relocs(struct walk *w, zu32 t, zu32 first, zu32 n, zu32 cur, zu32 cur
             return fail(w, " is damaged (a relocation names hunk ", h);
         if (cnt > (w->len - w->pos) / (sh ? 2 : 4))
             return fail(w, " is damaged (its relocations end early)", ~0u);
+        zu32 bytes = cnt * (sh ? 2 : 4);        /* (no more than the file's rest: checked above) */
+        if (w->pos <= w->hlen && bytes <= w->hlen - w->pos) {   /* all of them in memory: straight over them */
+            const zu8 *q = w->f + w->pos;
+            zu8 *p = w->seg ? w->seg[cur].p + 8 : 0;
+            for (zu32 i = 0; i < cnt; i++, q += sh ? 2 : 4) {
+                zu32 off = sh ? zbe16(q) : zbe32(q);
+                w->pos += sh ? 2 : 4;
+                if (cursz < 4 || off > cursz - 4)
+                    return fail(w, " is damaged (a relocation outside its hunk, offset ", off);
+                if (p)
+                    zput32(p + off, zbe32(p + off) + to);
+            }
+            continue;
+        }
         for (zu32 i = 0; i < cnt; i++) {
             zu32 off = 0;
             if (sh)
@@ -453,8 +499,7 @@ static int load(const zu8 *f, zu32 hlen, zu32 len, const struct zh_rd *rd, const
             return e ? e : -ZE_NOMEM;
         }
         work[i].size = sz;
-        for (zu32 k = 0; k < sz; k++)
-            work[i].p[k] = 0;
+        hclear(work[i].p, sz);
     }
     for (i = 0; i < n; i++) {
         zput32(work[i].p, work[i].size);

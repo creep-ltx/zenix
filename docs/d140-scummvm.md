@@ -69,11 +69,17 @@ GCC 6.5 this PC has (Zenix's own compiler has no C++). Bytes:
 4. Its speed and memory measured on the A1200 and, when it can be had, a real 68060. Then the SCUMM engine, or a stop.
 5. A package of its own, never part of the base system; the game's files are not ours to ship with it.
 
-**The other road:** the Amiga version from Aminet (ScummVM 1.6.0, `game/misc/ScummVM_ECS_030`) in ZINE: section 7.
+**The other road, there already:** the Amiga version from Aminet (ScummVM 1.6.0, `game/misc/ScummVM_ECS_030`) in
+ZINE: section 7. A native one would be a third of its size, with 256 colours and sound.
 
 ## 7. The Amiga version in ZINE
 
-- On AmigaOS 3.1 in the emulator (68030, 64 MB) it plays the free Beneath a Steel Sky (floppy version 1.3): the opening and the first
-  room were seen. It has no sound there without AHI, which that machine did not have.
-- It needs 9.6 MB for the program alone: every engine is in it.
-- It shows 64 colours (Extra Half-Brite), as it is made for the older chips.
+- **It works in a window in Zenith** (2026-12-31, *verified* in FS-UAE, 68040, 64 MB, at stock speed): the Aminet ScummVM 1.6.0 plays the free Beneath a Steel Sky
+  (floppy version 1.3) through its opening into the first room, in its own colours. Started from its icon
+  (`zine -w`) it shows its list of games; from the shell (`zine -g ./ScummVM -p games/sky sky`) it starts the game.
+- **Without sound:** it plays through `ahi.device`, which ZINE does not have (waits for the partner's yes).
+- It needs 9.6 MB for the program alone: every engine is in it. It shows 64 colours (Extra Half-Brite), as it is made
+  for the older chips. How fast it is on a real Amiga is not known.
+- With the whole machine (`zine -t`) it ends by itself after writing an `error.log`, which that mode does not keep: not
+  looked into, as the window is the better place for it.
+- On AmigaOS 3.1 in the emulator it plays too, also silently without AHI.

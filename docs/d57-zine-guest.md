@@ -5393,6 +5393,7 @@ blitter without `OwnBlitter` is as before. Without memory protection nothing cha
 The French Audio Gallery opens `libs/diskfont.library`, its own copy, and its archive has none. AmigaOS looks at the name behind the path among the libraries in
 memory, where Workbench has put `diskfont.library`, and gives that one. Here the open failed and the program, which does not check, jumped to nowhere. Now
 a path with no file behind it gives the runtime's own library of that name, if there is one; a file at the path is still what is loaded when there is one.
+Where the runtime has none either nothing is said (until later that day it said its own file was not there; `tools/zine-desk-test.sh` found it).
 
 **Checks:** `ggfx` "library path" (part a); Audio Gallery's title picture.
 
@@ -5444,3 +5445,8 @@ SonicArranger's demo is overlaid and packed: the packer's hunk is the first, so 
 a part must still end inside the table.
 
 **Checks:** `zovl` "a hunk table from its second entry on" (the whole machine: `tools/zine-emu-test.sh`; window mode: `tools/zine-guest-test.sh`); SonicDemo.
+
+### 29.36 The loader by longwords; the Amiga ScummVM plays (2026-12-31)
+The loader (`hunk.c`, both modes) cleared each hunk and copied its data a byte at a time, and fetched each relocation through two calls. It clears and copies
+longwords now, eight a round, and runs straight over the relocations when they are in memory. Found with a program of ten megabytes (*verified* by the debugger: samples
+inside those loops); how much time it saves is not measured. That program, the Amiga ScummVM 1.6.0, plays Beneath a Steel Sky in a window (d140 section 7).
