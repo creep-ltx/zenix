@@ -802,4 +802,4 @@ marked in its `pad` word; graphics.library hands drawing on it to the library, s
 ## D138. Running disk images (2026-12-30)
 
 ADFs of games and demos, in ZINE and beside it: the ways, a trial of 158 disks and a proposed order.
-Steps 1 (disks as files) and 2 (from memory) are approved (2026-12-31); the designs are its sections 8 and 9. See [d138-adf.md](d138-adf.md).
+Steps 1 (disks as files) and 2 (from memory) are approved (2026-12-31); the designs are its sections 8 and 9. No Amiga emulator (the partner, 2026-12-31). See [d138-adf.md](d138-adf.md).

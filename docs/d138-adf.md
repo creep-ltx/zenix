@@ -1,7 +1,7 @@
 # D138: running disk images (ADF), games and demos alike
 
 **Status: steps 1 and 2 of section 6 approved by the partner on 2026-12-31 ("yes, it's okay for you to start on the
-ADF"); steps 3 and 4 are not. The design is section 8; what is built says so there.**
+ADF"). Step 3, an emulator, is dropped (the partner, 2026-12-31); step 4 is not approved. The design is section 8; what is built says so there.**
 
 The wish (partner, 2026-12-30, dictated): "add a collection of ADFs, say one game that comes on ADF files, and the game
 has like 5 disks [...] select which one is the first one, give it a name, and then run it in a window or full screen,
@@ -87,11 +87,12 @@ program writes goes to a folder of its own, so the originals stay as they were.
 
 1. **A, with the library of section 5.** The best return: it works on every Amiga and most of it is already proven.
 2. **B**, for own-loader disks that use trackdisk, and disks in DF1:-DF3:.
-3. **A trial of D on the PiStorm**: only how fast UAE runs an A500 game there, before anything is decided. Without it
-   there is no window for the famous titles.
-4. **Then choose for the rest**: C, D or E, or leave them to the GoDRIVE.
+3. ~~A trial of D on the PiStorm.~~ **Dropped 2026-12-31: Zenix gets no Amiga emulator** ("The computer already is an
+   Amiga, so we shouldn't emulate an Amiga", the partner). Programs run on the real processor and chips. The price is
+   known: own-loader disks never run in a window, and Zenix has no use for a Kickstart file.
+4. **For the rest, a question for later**: C or E, or leave them to the GoDRIVE, which runs them all today.
 
-Steps 3 and 4 are questions for later; a yes to 1 and 2 binds nobody to them.
+A yes to 1 and 2 binds nobody to step 4.
 
 ## 7. Left out
 
@@ -311,10 +312,10 @@ part; the written sector is then looked at from Zenix. Boot code of its own that
 **Real disks (FS-UAE, 2026-12-31):** of the trial's 42 disks with boot code of their own 12 run: FASTER, FASTER AGA, c0man, CyberRace, Rogue Declan, MiniDemo, Rewardision, TEK CrapBox 21,
 Interference, Antitrax's and Dragons' Megademos, Electric Lifeforms. Rubbur loads all and crashes as its music starts (its low memory writes meet
 ExecBase, d29 16.23; not looked into further). Nearly all the others drive the floppy hardware (Team Hoi Saga 1, Karmelia 4, and most of the
-popular demos): for those the count can only grow with steps 3 and 4.
+popular demos): for those the count can only grow with step 4.
 
 **A correction to section 2's "from memory" column:** the disk itself was also in DF1: there, and a loader that looks through the drives by hardware found it (Rink a Dink, HAM
 Eager). The number for popular OCS demos is too high by those.
 
 ### 9.9 Left out of step 2
-Raw reads (MFM), the drive's hardware (steps 3 and 4), and DMS images.
+Raw reads (MFM), the drive's hardware (step 4), and DMS images.

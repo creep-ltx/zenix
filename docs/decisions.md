@@ -725,3 +725,9 @@ not part of it.
 
 "It would be nice to have the ability to stop a program that takes over the machine and be returned to the desktop again", and to the question whether
 to build it, and with which keys: "Yes. Control escape or both mouse buttons for maybe 3 seconds" (dictated). Built as docs/d29-zine.md 16.38.
+
+## 2026-12-31: no Amiga emulator in Zenix (partner)
+
+"The computer already is an Amiga, so we shouldn't emulate an Amiga", after the question whether Kickstart files would help old programs. Step 3 of
+docs/d138-adf.md (a trial of UAE) is dropped. Amiga programs run on the machine's own processor and chips: in a window with ZINE, or with the whole
+machine. Whether a drive inside Emu68 or WHDLoad is ever tried stays an open question. (The emulators the tests run in on the PC are not meant.)
