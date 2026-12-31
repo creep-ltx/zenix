@@ -575,6 +575,7 @@ static void cx_give(u8 *lib)
     if (gx_cx)
         gx_desk_card();
 }
+static u8 lib_dead;                     /* lib_file: the file is there, but would not start (said) */
 /* ours_only: 1 the runtime's own only, 2 a device of the program's or the prefix's (25.1) */
 static u32 lib_file(const char *name, int ours_only, u32 ver)
 {
@@ -627,6 +628,7 @@ static u32 lib_file(const char *name, int ours_only, u32 ver)
     u8 *lib = rt ? (u8 *)zr_init_file(rt, seg) : 0;
     if (!lib) {
         gx_say("%s: %s", p, rt ? "its initialisation failed" : "holds no RomTag: not a library");
+        lib_dead = 1;
         gx_unloadseg(seg);
         return 0;
     }
@@ -728,8 +730,22 @@ static int same_gone(const char *a, const char *b)
         ;
     return (!*a || *a == ' ') && (!*b || *b == ' ');
 }
+/* what zine add takes (prefix.c's list): some look for a key or a module of their own through OpenLibrary (Triton's
+ * s:triton.key), and nobody can be asked for that */
+static int addable(const char *b)
+{
+    static const char ends[][12] = { ".library", ".class", ".device", ".gadget", ".image", ".datatype", ".mcc", ".mcp",
+                                      ".mui", ".font" };
+    u32 n = strlen(b);
+    for (u32 i = 0; i < sizeof ends / sizeof ends[0]; i++)
+        if (n > strlen(ends[i]) && name_is(b + n - strlen(ends[i]), ends[i]))
+            return 1;
+    return 0;
+}
 static void miss(const char *name, u32 ver)
 {
+    if (lib_dead || !addable(base_name(name)))
+        return;
     if (!same_gone(base_name(name), base_name(gx_gone)))
         memcpy(gone_before, gx_gone, sizeof gx_gone);
     snprintf(gx_gone, sizeof gx_gone, ver ? "%.56s %u" : "%s", name, ver);
@@ -756,7 +772,7 @@ u32 g_OpenLibrary(const char *name, u32 ver)
 }
 static u32 open_lib(const char *name, u32 ver)
 {
-    old_want = 0;
+    old_want = 0, lib_dead = 0;
     for (int i = 0; i < G.nlib; i++)
         if (i != G_TIMER && name_is(name, libname[i])) {   /* (timer.device: OpenDevice's) */
             if (too_old(P16(G.lib[i], ZO_Library_lib_Version), libname[i], ver)) {

@@ -5450,3 +5450,14 @@ a part must still end inside the table.
 The loader (`hunk.c`, both modes) cleared each hunk and copied its data a byte at a time, and fetched each relocation through two calls. It clears and copies
 longwords now, eight a round, and runs straight over the relocations when they are in memory. Found with a program of ten megabytes (*verified* by the debugger: samples
 inside those loops); how much time it saves is not measured. That program, the Amiga ScummVM 1.6.0, plays Beneath a Steel Sky in a window (d140 section 7).
+
+### 29.37 Libraries of the user's own, tried; what a last line may name (2026-12-31)
+
+Thirty-six of Aminet's that had ended for want of a library that is not AmigaOS's were run again with it: req, asyncio, gtlayout, triton, guienv, bgui, popupmenu, wbstart, mtool,
+identify, camd, xpkmaster and powerpacker.library and textfield.gadget, each from its own archive. 23 open their windows. Two (Paint and scopemen) need the whole machine, as their last line says, and
+play there (d29 16.44). Others show nothing on AmigaOS 3.1 either (PalomaTV, HandBook, AmiAMP, DGM_Player), or want more (`OwnDevUnit.library`, a newer identify.library, a disk).
+
+Two last lines were wrong. HandBook's triton.library asks for its key file `s:triton.key` through `OpenLibrary`, and the window asked the user for that, which `zine add` refuses: only a file
+that it takes is named now. And camd.library, which is there but does not start (why was not looked into), was "not found": the line that says it did not start stands alone.
+
+**Checks:** `gneed` (the desktop's test and `tools/zine-guest-test.sh` parts a and i): a key file asked for as a library, and one found at the second try, do not hide the missing one.

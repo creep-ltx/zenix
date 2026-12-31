@@ -152,6 +152,55 @@ static const char *const libs[NLIBS] = { "exec.library", "graphics.library", "do
  * library there before it opens it (The Home Accountant; d29 16.25) */
 static const char *const libfile[] = { "mathtrans.library", "mathieeedoubbas.library", "mathieeedoubtrans.library",
     "mathieeesingtrans.library", "diskfont.library" };
+/* the libraries the user added (zine add, d57 24: the prefix's Installed/added), which the program finds in LIBS: as it
+ * does in a window (d29 16.44). By their names alone, in the folder zine add puts them in; not one that ZINE has itself */
+static struct { char *path; const char *name; u32 size; } mine[16];
+static int nmine;
+static int same(const char *a, const char *b)       /* AmigaDOS tells no case apart */
+{
+    for (; *a && (*a == *b || ((*a | 32) == (*b | 32) && (*a | 32) >= 'a' && (*a | 32) <= 'z')); a++, b++)
+        ;
+    return !*a && !*b;
+}
+static void mine_find(void)
+{
+    const char *pf = getenv("ZINE_PREFIX"), *home = getenv("HOME");
+    char d[256], f[400];
+    u32 n;
+    if (pf && *pf ? (u32)snprintf(d, sizeof d, "%s", pf) >= sizeof d :
+        (u32)snprintf(d, sizeof d, "%s/.zine/default", home && strcmp(home, "/") ? home : "") >= sizeof d)
+        return;
+    snprintf(f, sizeof f, "%s/Installed/added", d);
+    char *t = zslurp(f, 65536, &n);
+    for (char *l = t, *e; l && *l; l = e ? e + 1 : 0) {
+        if ((e = strchr(l, '\n')))
+            *e = 0;
+        const char *b = strrchr(l, '/');
+        u32 k = b ? strlen(++b) : 0;
+        struct ustat st;
+        int ours = 0;
+        if (l[0] != 'l' || k < 9 || !same(b + k - 8, ".library") ||
+            (u32)snprintf(f, sizeof f, "%s/SYS/Libs/%s", d, b) >= sizeof f || sys_lstat(f, &st) < 0 || (st.mode & S_IFMT) != S_IFREG)
+            continue;
+        for (u32 i = 0; i < NLIBS; i++)
+            ours |= same(b, libs[i]);
+        for (u32 i = 0; i < sizeof libfile / sizeof libfile[0]; i++)
+            ours |= same(b, libfile[i]);
+        for (int i = 0; i < nmine; i++)         /* (added twice: listed twice) */
+            ours |= same(b, mine[i].name);
+        if (ours)
+            continue;
+        if (nmine == (int)(sizeof mine / sizeof mine[0])) {
+            dprintf(2, "zine: more than %d libraries added by you: %s and any later ones are left out\n", nmine, b);
+            break;
+        }
+        if (!(mine[nmine].path = strdup(f)))
+            break;
+        mine[nmine].name = strrchr(mine[nmine].path, '/') + 1;
+        mine[nmine++].size = st.size;
+    }
+    free(t);
+}
 const char *zl_name40(const char *lib, unsigned offset);    /* user/zine/lvo40.c: the NDK 3.2's names */
 
 static const char *vecname(u32 v)
@@ -1136,6 +1185,14 @@ int main(int argc, char **argv)
     if (sys_stat(TAKELIB, &ls) || !zv_fits(nent + fn + 10, vbytes + fbytes + ls.size, budget))
         ls.size = 0;
     fn += 2 + sizeof libfile / sizeof libfile[0], fbytes += ls.size;
+    mine_find();
+    for (int i = 0; i < nmine; i++)
+        if (zv_fits(nent + fn + 1, vbytes + fbytes + mine[i].size, budget))
+            fn++, fbytes += mine[i].size;
+        else {
+            dprintf(2, "zine: %s, which you added, is left out: ZINE's volume has no room for it on this machine now\n", mine[i].name);
+            mine[i].size = 0;
+        }
     u32 pf = whole ? len : 0;           /* the program's file in the volume */
     u32 druns = W.druns + 8 * W.dn;     /* 16.23: the runs, and room for a few more each (the files may change) */
     if (W.thr != 0xFFFFFFFFu && W.sz && !inmem && !dv_off)
@@ -1210,6 +1267,14 @@ int main(int argc, char **argv)
         for (u32 i = 0; e > 0 && i < sizeof libfile / sizeof libfile[0]; i++)
             if (zv_find(W.vol, (u32)e, libfile[i], &have))
                 zv_add(W.vol, (u32)e, libfile[i], 0, S_IFREG | 0644, zlocal(sys_time()), 0, &data);
+        for (int i = 0; e > 0 && i < nmine; i++) {      /* the user's own (16.44) */
+            if (!mine[i].size || !zv_find(W.vol, (u32)e, mine[i].name, &have) || (fd = sys_open(mine[i].path, 0)) < 0)
+                continue;
+            if (zv_add(W.vol, (u32)e, mine[i].name, 0, S_IFREG | 0644, zlocal(sys_time()), mine[i].size, &data) > 0 &&
+                sys_read(fd, data, mine[i].size) != (int)mine[i].size)
+                dprintf(2, "zine: %s: %s\n", mine[i].path, zwhy("cannot be read"));
+            sys_close(fd);
+        }
     }
     u8 *vol = W.vol;
     static struct zv_img imgs[ZV_MAXDISK];      /* (the program can write over the volume's own) */

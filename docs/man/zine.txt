@@ -379,7 +379,9 @@ DESCRIPTION
     into its folder MUI, a *.device into SYS/Devs, a *.font file with the
     folder of its sizes, which must lie beside it, into SYS/Fonts. One of
     that name there already is replaced. zine list shows them under
-    "added", and zine uninstall added removes them all.
+    "added", and zine uninstall added removes them all. The libraries
+    among them are in LIBS: with the whole machine (zine) too, when ZINE
+    does not have them itself and they fit.
 
     A program that zine -w started and that ends without having opened a
     window, after a library or font was not found, gets a last line that

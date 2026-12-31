@@ -2820,6 +2820,13 @@ program puts there is shown as before, and stays there when a screen is opened. 
 dos `GetCurrentDirName` (-564) gives the current directory's name as `NameFromLock` does, and `SetCurrentDirName` (-558) is accepted, both as in window mode. Asked for
 by the Amiga ScummVM 1.6.0 (Aminet `game/misc/ScummVM_ECS_030`), which stopped there. *Verified* by `zcalls` step 7.
 
+### 16.44 The libraries the user added (2026-12-31)
+`zine add` puts a library into the user's prefix, and only programs in a window looked there. A program that then turned out to need the whole machine missed it again (Paint, packed with
+explode.library). `zine` now puts the libraries listed in the prefix's `Installed/added` into the volume's `LIBS`: at most 16, not one that ZINE has itself or that the program brings, by the file's
+name in the prefix's own `SYS/Libs`, never by the path in the list. One that does not fit beside the program's files is left out, and that is said. Gadgets, classes and fonts are not (fonts: 16.13).
+
+**Checks:** `zcase` run a second time with zt.library added and not in its folder (`tools/zine-emu-test.sh`).
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts
