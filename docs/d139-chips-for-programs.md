@@ -264,3 +264,7 @@ frame ends in the middle shows a mix of both for one frame; the words are checke
 
 **Test.** tools/screen-test.sh, `dpytest scrtwo`: both halves of a mirrored screen to the other picture by two calls, ten times; the picture, the frames the
 calls name, and the second call's time.
+
+**Measured** on the A1200 with the PiStorm (2026-12-31, 68040 with memory protection), the same hand of Death's Wager before and after: frames late in a
+block of 250, 1 to 11 -> 0; a band's swap 2 ms, the sprites 0.8 ms a call; the longest time to show a frame 37 -> 4.4 ms. A whole list (`SS_COPPER`)
+right after a flip is 40 to 45 ms there; the game needs it only in its fades.
