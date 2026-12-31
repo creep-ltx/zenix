@@ -762,7 +762,11 @@ a frame. While the lines carry the code, and for eight lines of the beam after i
 reading takes all of it; until 2026-12-30 every reading after a question was left out, half of the tick's, and a hand's movement hardly filled the random pool: D126), and it does not ask
 while a button of that port is down: an ordinary mouse's right button would pass for an answer. A guest of ZINE that has
 the timer keeps it, and on a machine without memory protection one that opened ciaa.resource; the wheel rests
-meanwhile. A question whose interrupt never came ends at the next frame.
+meanwhile. A question whose interrupt never came ends at the next frame. **Not while a guest runs** (2026-12-31): an
+Amiga program may read the middle button's pin itself (GFA-BASIC's `MOUSEK` does), and one that looked during the 2 ms
+took the question for a press: A-Gene went past its "press the mouse button". So no question is asked at a vertical
+blank that interrupts a guest, and one on its way ends, unanswered, when a guest gets the CPU. A guest that never
+waits leaves the wheel fewer frames to be asked in.
 **The code.** A step is a key code without a character and without an "up", 0x7A up and 0x7B down: NewMouse's on
 AmigaOS, which the remote control already sent, so one path serves the mouse, the remote desktop and AmigaOS programs in
 ZINE. No new record or event: an older program sees a key it does not know.

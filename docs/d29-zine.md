@@ -2719,7 +2719,7 @@ a screen down shows the one behind.
 (32 entries or more, AmigaOS's own colours at the start), and into the hardware when that screen is the shown one or the
 ViewPort is the program's own. Another screen coming to the front brings its colours. Before, all screens shared one set.
 
-**A window's small calls.** `MoveWindow` and `SetWindowTitles` change the Window's fields, `WindowToFront`, `WindowToBack`,
+**A window's small calls.** `MoveWindow` and `SetWindowTitles` change the Window's fields, `ReportMouse` its flag (the movement comes then), `WindowToFront`, `WindowToBack`,
 `RefreshWindowFrame` and `WindowLimits` do nothing: this mode draws no frames, and a window's RastPort is its screen's.
 dos.library's `SetProgramDir` changes what `GetProgramDir` answers. A program stopped at a call of Intuition's or GadTools'
 that this mode lacks (`AddGList`, `SizeWindow`) is most often one for the Workbench: `zine` then names `zine -w` in a second line

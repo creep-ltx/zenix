@@ -926,14 +926,14 @@ zs_ReleaseSemaphore:
     /* graphics */
     CF  zs_OpenFont, c_OpenFont, 1, %a0
     CF  zs_CloseFont, c_CloseFont, 1, %a1
-    CF  zs_SetFont, c_SetFont, 2, %a1, %a0
+    CFK zs_SetFont, %a0, c_SetFont, 2, %a1, %a0
     CF  zs_AskFont, c_AskFont, 2, %a1, %a0
     CFK zs_TextLength, %a0, c_TextLength, 3, %a1, %a0, %d0
     CF  zs_Text, c_Text, 3, %a1, %a0, %d0
     CFK zs_Move, %a0, c_Move, 3, %a1, %d0, %d1
-    CF  zs_SetAPen, c_SetAPen, 2, %a1, %d0
-    CF  zs_SetBPen, c_SetBPen, 2, %a1, %d0
-    CF  zs_SetDrMd, c_SetDrMd, 2, %a1, %d0
+    CFK zs_SetAPen, %a1, c_SetAPen, 2, %a1, %d0
+    CFK zs_SetBPen, %a1, c_SetBPen, 2, %a1, %d0
+    CFK zs_SetDrMd, %a1, c_SetDrMd, 2, %a1, %d0
     CFK zs_RectFill, %a1, c_RectFill, 5, %a1, %d0, %d1, %d2, %d3
     CFK zs_SetRast, %d0/%a0, c_SetRast, 2, %a1, %d0
     CF  zs_SetChipRev, c_SetChipRev, 1, %d0

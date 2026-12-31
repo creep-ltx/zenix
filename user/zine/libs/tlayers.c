@@ -100,6 +100,12 @@ void t_MoveWindow(u8 *w, s16 dx, s16 dy)
     if (w)
         *(s16 *)(w + 4) += dx, *(s16 *)(w + 6) += dy;
 }
+/* ReportMouse(flag d0, window a0): the mouse's movement to the window's port or not (binput.c looks at the flag) */
+void t_ReportMouse(u32 on, u8 *w)
+{
+    if (w)
+        *(u32 *)(w + 24) = (*(u32 *)(w + 24) & ~0x200u) | (on ? 0x200 : 0);     /* WFLG_REPORTMOUSE */
+}
 void t_SetWindowTitles(u8 *w, u32 t, u32 st)    /* -1: as it is */
 {
     if (w && t != ~0u)

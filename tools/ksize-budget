@@ -285,7 +285,7 @@ audio      700     36
 a3000     2400    100
 blk        460     16
 rtc       2400     12
-proc     20600    510
+proc     20650    510
 syscall   8400      0
 # 2026-12-26 (D132, /dev/crashlogN: Emu68's flight recorder as files): crashlog new 400; vfs 12,400 -> 12,650 (the name,
 # its open, its stat, its read); about 600 bytes of kernel together.
@@ -360,5 +360,6 @@ embed    55250      0
 # 2026-12-31 (D105 step 2, a real 68040's and 68060's missing FPU instructions as parts loaded on demand): dbg 1,300 ->
 # 1,440, bss 24 -> 44 (the loader for three parts, a pin of 36 bytes each), proc 20,450 -> 20,600 (FPU_LOAD), mmu 26,150 ->
 # 26,300 (where a program's own access goes: in the protection span); kernel.bin 280,720, TOTAL 280,230 -> 280,750.
-TOTAL   280750
+# 2026-12-31 (D135: no question to the mouse's wheel while a guest runs): proc 20,600 -> 20,650, kernel.bin 280,756, TOTAL 280,750 -> 280,800.
+TOTAL   280800
 ROOM       800

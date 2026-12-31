@@ -5287,3 +5287,14 @@ must give the same on the 68030 and the 68060 (part f). The FPU's: 29.17.
 FSIN, logarithms, packed decimal, denormals: AmigaOS's `68040.library` and `68060.library` do them, and in window mode a program that met one was ended. ZINE now loads the kernel's
 part with Motorola's package before the guest starts (D105 18), and the guest never notices. Nothing on a 68881, a 68882 or the PiStorm's own FPU, which have them.
 Checked by `zfpux` (38 instructions) in `tools/fpu-test.sh` parts `sp40` and `sp60`.
+
+### 29.18 The mouse button without a click, and registers after a call (2026-12-31)
+A-Gene, written in GFA-BASIC, waits for the mouse button with `MOUSEK`, which reads `$BFE001` and `$DFF016` itself: left, right and middle. The kernel's question
+to a wheel mouse pulls the middle button's pin low for 2 ms a frame, and the program took it for a press. The kernel does not ask while a guest runs any more
+(DESIGN D135). Checked by `input-host-test`.
+
+GFA-BASIC also goes on with A0 after `ClearScreen`, which is no promise of AmigaOS. So 26 calls of graphics and intuition were run on AmigaOS 3.1 and 3.2 with known
+values in D0, D1, A0 and A1. The same on both, and ZINE keeps at least these: `SetAPen`, `SetBPen`, `SetDrMd`, `Draw`, `WritePixel`, `RectFill`, `ClearEOL` and
+`ClearScreen` keep A1; `SetFont` and `TextLength` A0; `Move` and `ReportMouse` all four; `SetSoftStyle` D0 and A1; `ScrollRaster` and `SetRast` D0. (New here: `SetFont`,
+`ClearEOL`, `ReportMouse`.) A screen title a program writes into the structure by hand shows at `ShowTitle`, not at `RefreshWindowFrame` (measured on both).
+`zine -t` had no `ReportMouse`: it has now. Checked by `gcalls registers after a call`, in both modes.

@@ -108,7 +108,9 @@ KCOLD static void wheel_end(void)
 }
 
 /* gcon's vertical blank, after its poll: asks. Not with a button of port 1 down (an ordinary mouse's right button
- * would pass for an answer; a joystick's fire), nor while timer B is a guest's (busy) */
+ * would pass for an answer; a joystick's fire), nor while timer B is a guest's or a guest runs (busy): GFA-BASIC's
+ * MOUSEK reads the pin itself, and took the question for the middle button. The switch to a guest calls this with busy
+ * set: a question on its way ends unanswered */
 KCOLD void input_wheel_ask(int busy)
 {
     u16 sv = irq_save();

@@ -77,8 +77,8 @@ tl_table:
     .text
     TG  30, t_BltBitMap, 11, %a0, %d0, %d1, %a1, %d2, %d3, %d4, %d5, %d6, %d7, %a2
     TG  36, g_BltTemplate, 8, %a0, %d0, %d1, %a1, %d2, %d3, %d4, %d5
-    TG  42, g_ClearEOL, 1, %a1
-    TG  48, g_ClearScreen, 1, %a1
+    TGK 42, %a1, g_ClearEOL, 1, %a1
+    TGK 48, %a1, g_ClearScreen, 1, %a1
     TG  60, g_Text, 3, %a1, %a0, %d0
     TG  84, g_AskSoftStyle, 1, %a1
     TG  90, g_SetSoftStyle, 3, %a1, %d0, %d1
@@ -168,6 +168,8 @@ tl_itable:
     TGE 168, ti_168
     CF  ti_276, t_SetWindowTitles, 3, %a0, %a1, %a2
     TGE 276, ti_276
+    CFK ti_234, %d0-%d1/%a0-%a1, t_ReportMouse, 2, %d0, %a0
+    TGE 234, ti_234
     TGE 306, tl_nop                     /* WindowToBack, WindowToFront, RefreshWindowFrame */
     TGE 312, tl_nop
     TGE 318, tl_true                    /* WindowLimits */

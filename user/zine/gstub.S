@@ -465,7 +465,7 @@ gs_ReleaseSemaphore:
     /* graphics */
     CFK gs_TextLength, %a0, c_TextLength, 3, %a1, %a0, %d0
     CF  gs_Text, g_Text, 3, %a1, %a0, %d0
-    CF  gs_SetFont, c_SetFont, 2, %a1, %a0
+    CFK gs_SetFont, %a0, c_SetFont, 2, %a1, %a0
     CF  gs_OpenFont, g_OpenFont, 1, %a0
     CF  gs_AddFont, g_AddFont, 1, %a1
     CF  gs_RemFont, g_RemFont, 1, %a1
@@ -587,7 +587,11 @@ gs_ltrue:
     CF  gs_VideoControl, g_VideoControl, 2, %a0, %a1
     CF  gs_LoadView, g_LoadView, 1, %a1
     CF  gs_MakeVPort, g_MakeVPort, 2, %a0, %a1
-    CFD gs_ClearEOL, g_ClearEOL, 1, %a1
+    CFK gs_ClearEOL_c, %a1, g_ClearEOL, 1, %a1
+    .globl  gs_ClearEOL
+gs_ClearEOL:
+    st      gx_drawn
+    bra.w   gs_ClearEOL_c
     CF  gs_ScalerDiv, g_ScalerDiv, 3, %d0, %d1, %d2
     CF  gs_BitMapScale, g_BitMapScale, 1, %a0
     .globl  gs_OwnBlitter           /* every register kept, as Kickstart 3.2.1 (d29 16.25) */
@@ -825,7 +829,7 @@ gs_SDivMod64:
     CF  gs_SysReqHandler, g_SysReqHandler, 3, %a0, %a1, %d0
     CF  gs_FreeSysRequest, g_FreeSysRequest, 1, %a0
     CF  gs_AutoRequest, g_AutoRequest, 4, %a0, %a1, %a2, %a3
-    CF  gs_ReportMouse, g_ReportMouse, 2, %d0, %a0
+    CFK gs_ReportMouse, %d0-%d1/%a0-%a1, g_ReportMouse, 2, %d0, %a0
     CF  gs_MoveWindow, g_MoveWindow, 3, %a0, %d0, %d1
     CF  gs_WindowToFront, g_WindowToFront, 1, %a0
     CF  gs_WindowToBack, g_WindowToBack, 1, %a0

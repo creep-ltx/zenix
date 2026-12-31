@@ -1838,6 +1838,29 @@ static void check_cutcopy(void)
         kept += b[i] == 0x5a;
     ok("bitmap's planes kept", *(u16 *)b == 40 && *(u16 *)(b + 2) == 150 && !b[4] && b[5] == 6 && kept == 32, kept, b[5]);
 }
+/* what AmigaOS 3.1 and 3.2 leave alone (measured: d57 29.18), which old programs count on. The registers with a mark in
+ * them are looked at, the others are the call's own */
+u32 krin[4], krout[4], krbase, krlvo;   /* d0 d1 a0 a1 */
+void krcall(void);
+__asm__("krcall: movem.l %d2-%d7/%a2-%a6,-(%sp)\n movem.l krin,%d0-%d1/%a0-%a1\n move.l krbase,%a6\n move.l krlvo,%a3\n"
+        " add.l %a6,%a3\n jsr (%a3)\n movem.l %d0-%d1/%a0-%a1,krout\n movem.l (%sp)+,%d2-%d7/%a2-%a6\n rts\n");
+static u32 kr(void *b, s32 lvo, u32 d0, u32 d1, u32 a0, u32 a1)         /* -> the changed ones, bits 0-3 */
+{
+    u32 v = 0;
+    krin[0] = d0, krin[1] = d1, krin[2] = a0, krin[3] = a1, krbase = (u32)b, krlvo = (u32)lvo;
+    krcall();
+    for (int i = 0; i < 4; i++)
+        v |= (u32)(krout[i] != krin[i]) << i;
+    return v;
+}
+static void check_kept(u32 w)
+{
+    u32 rp = *(u32 *)(w + 50), fo = *(u32 *)(rp + 52), m = 0x72011027;
+    u32 a = (kr(Gfx, -342, 1, m, m, rp) | kr(Gfx, -348, 0, m, m, rp) | kr(Gfx, -354, 1, m, m, rp) | kr(Gfx, -246, 30, 20, m, rp) |
+             kr(Gfx, -42, m, m, m, rp) | kr(Gfx, -48, m, m, m, rp)) & 8;
+    u32 b = kr(Gfx, -240, 5, 6, m, rp) | kr(Int, -234, 0, m, w, m), c = kr(Gfx, -66, m, m, fo, rp) & 4;
+    ok("registers after a call", !(a | b | c), a << 8 | b, c);
+}
 /* two screens of the program's own: each keeps its own colours, and one opened low does not hide the other (d29 16.32) */
 static void check_screens(void)
 {
@@ -1866,6 +1889,7 @@ static void check_screens(void)
         C(Int, -276, _r[A0] = (u32)w, _r[A1] = (u32)"own title", _r[A2] = ~0u);         /* SetWindowTitles */
         ok("window calls", *(s16 *)(w + 4) == 25 && *(s16 *)(w + 6) == 20 && *(char **)(w + 32) && seq(*(char **)(w + 32), "own title") &&
            C(Int, -318, _r[A0] = (u32)w) == 1, *(s16 *)(w + 4), *(s16 *)(w + 6));       /* WindowLimits */
+        check_kept((u32)w);
         C(Int, -72, _r[A0] = (u32)w);
     } else
         ok("window calls", 0, 0, 0);
@@ -1974,6 +1998,14 @@ int gmain(void)
             ;
     }
     check_keeps();
+    {
+        static u32 kt[] = { 0x80000064u, 20, 0x80000065u, 30, 0x80000066u, 100, 0x80000067u, 50, 0 };
+        u32 w = C(Int, -606, _r[A0] = 0, _r[A1] = (u32)kt);
+        if (w)
+            check_kept(w), C(Int, -72, _r[A0] = w);
+        else
+            ok("registers after a call", 0, 0, 0);
+    }
     check_assign();
     check_mkdir();
     check_prefs();

@@ -1315,9 +1315,10 @@ void schedule(void)
             fpu_flush();
         if (__builtin_expect(fpu_kind == FK_060, 0) && dfp_now != (n->fpu == 0))
             fpu_dfp(n->fpu == 0);
-        if (__builtin_expect(n->g4 != 0, 0))
+        if (__builtin_expect(n->g4 != 0, 0)) {
             guest_put4(n->g0 ? 0 : n->g4);      /* D57 K1: its ExecBase at address 4 */
-        else if (__builtin_expect(old->g4 != 0, 0))
+            input_wheel_ask(1);         /* (a question to the wheel ends: the guest may read that pin) */
+        } else if (__builtin_expect(old->g4 != 0, 0))
             guest_put4(0);              /* never left there for a reset to find (12.3) */
         current = n;
         mmu_switch(n);                  /* D41: its view in, or every access let through for a system process */
@@ -1892,7 +1893,8 @@ static void gtimer_off(struct proc *p)
     CIAA(CIA_CRB) = 0;
     gt_proc = 0;
 }
-int gtimer_busy(void) { return gt_proc || gt_held; }
+/* ... or a guest runs right now: it may read the middle button's pin, which a question pulls low (D135) */
+int gtimer_busy(void) { return gt_proc || gt_held || current->g4; }
 void gtimer_isr(void)
 {
     if (!input_wheel_isr() && gt_proc)  /* (between guests the mouse's wheel has the timer: D135) */

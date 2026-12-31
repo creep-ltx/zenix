@@ -143,6 +143,10 @@ int main(void)
     check(potgo == 0xFF00 && crb == 0, "input: a question without its interrupt ends at the next frame");
     input_poll();
     input_wheel_ask(0);
+    input_wheel_ask(1);
+    check(potgo == 0xFF00 && crb == 0 && input_wheel_isr() == 0, "input: a question ends when a guest gets the CPU");
+    frame(-1, 0);
+    input_wheel_ask(0);
     check(potgo == 0xFE00 && input_wheel_isr() == 1 && input_wheel_isr() == 0, "input: ... and it asks again after that");
     check(plain == 0, "input: no sample of the mouse carries credit of its own");
     printf(fails ? "input-host-test: %d FAILED\n" : "input-host-test: all ok\n", fails);
