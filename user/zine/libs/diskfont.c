@@ -8,7 +8,7 @@
 #define C(base, lvo, ...) ({ u32 _r[14] = { 0 }; __VA_ARGS__; zl_call(base, lvo, _r); })
 static struct df_z df_z;
 const char *df_prog = "the program";
-#define MAXFILE (256u * 1024)           /* af_load's own limit (AF_MAXFILE) */
+#define MAXFILE (1u << 20)              /* af_load's own limit (AF_BIGFILE) */
 
 static u8 *gfx(void)
 {
@@ -30,6 +30,9 @@ void zb_say(const char *s)
     u32 o = C(zl_dos, -60, (void)0);                           /* Output() */
     if (o)
         C(zl_dos, -48, _r[D(1)] = o, _r[D(2)] = (u32)s, _r[D(3)] = zl_strlen(s));
+    else                                                       /* (started from an icon: to exec's debug output) */
+        while (*s)
+            C(zl_sys, -516, _r[D(0)] = (u8)*s++);
 }
 /* the whole file into memory (zb_file_done gives it back): 0, or 1 when it cannot be read */
 int zb_file_bytes(const char *name, const u8 **f, u32 *size)

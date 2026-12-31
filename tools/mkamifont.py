@@ -269,6 +269,10 @@ def cases(d):
     big = Font("zbase", 6, 9, 6, 65, 66, {65: block_glyph(65, 6, 5), 66: block_glyph(66, 6, 5)})
     data_b, relocs_b = big.hunk()
     font("baseline-past-height", hunkfile(data_b, relocs_b), expect_ok(big))
+    # a game's title letters: too big for the desktop, taken when a file is only checked (ZINE's diskfont)
+    tall = Font("ztall", 100, 63, 90, 65, 66, {65: block_glyph(65, 100, 63), 66: [[1] * 90 for _ in range(100)]})
+    data_t, relocs_t = tall.hunk()
+    font("tall-100", hunkfile(data_t, relocs_t), "bad")
     # damaged and hostile files: every one refused
     good = hunkfile(data, relocs)
     font("empty", b"", "bad")

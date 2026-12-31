@@ -5322,3 +5322,8 @@ POTGO's: the port is not the guest's, and nothing else of it is touched. Its dat
 AMOS's runtime, at its end, frees a big block of its own code and calls into it once more. On an Amiga the code is still there; ZINE had given the block back to
 Zenix at once, so the program ended by a fault instead of quietly (Ceporro 2000). The last big fast RAM block freed now stays until memory is asked for or
 counted. Chip RAM goes back at once. Checked by `gcalls reads past the end` and `freed in parts` with memory protection on (part m).
+
+### 29.22 Fonts for title screens (2026-12-31)
+A game may bring a font of 100 lines for its title. diskfont.library read fonts by the desktop's limits (64 lines, 64 pixels a
+letter, 256 KB), which are there for its own memory, and answered "no such font" (Forgotten Empires: "Can't Open Font"). For the guest's own
+fonts the limits are 1,024 lines, 1,024 pixels a letter and a 1 MB file; the desktop's stay. Checked by tools/amifont-host-test.c.

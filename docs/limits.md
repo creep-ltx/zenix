@@ -141,7 +141,8 @@ pointers.
   a window's visible part at most 24 rectangles (more: the change is painted whole and its windows asked to draw);
   kept copies of covered windows 256 KB of chip RAM; a program's images 64 KB of chip RAM; two fonts: the 8 x 8 and
   the desktop's (one AmigaOS bitmap font, D38 "Fonts": at most 64 lines tall, glyphs at most 64 pixels wide, kerning
-  within 64, its glyphs at most 64 KB once converted, its file at most 256 KB and its .font 64 sizes; terminals 8 x 8); zdesk:
+  within 64, its glyphs at most 64 KB once converted, its file at most 256 KB and its .font 64 sizes; an Amiga program's own fonts under ZINE:
+  1,024 lines and pixels, a file of 1 MB; terminals 8 x 8); zdesk:
   32 windows, 48 keys, 16 menu programs and 16 icons, 12 bar modules; term: 80 columns, 4 to 29 rows;
   a program's event ring 64 records, its order queue 2 KB.
 - TrueType fonts (DESIGN D51, man/ttf2font.txt): TrueType outlines only (no CFF OpenType, no `.ttc`; a variable font's

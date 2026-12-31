@@ -277,6 +277,7 @@ static void strip8(u8 *bm, s32 x, s32 y, s32 h, const u8 *src, u32 mod, u32 bit,
  * the letters reach over their own cells; bold a second time tf_BoldSmear (28) to the right, italic leaning a pixel
  * every second row round the baseline, the line one row under it */
 static void fill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode);
+#define ZF_MAXW 1024                    /* a glyph's pixels (display/server/amifont.h's AF_BIGH) */
 static void style_text(u8 *rp, u8 *bm, u8 *tf, const u8 *s, u32 n, u8 st)
 {
     s32 h = *(u16 *)(tf + TF_(tf_YSize)), base = *(s16 *)(tf + TF_(tf_Baseline)), cx = *(s16 *)(rp + RP_cp_x), top = *(s16 *)(rp + RP_cp_y) - base;
@@ -300,7 +301,7 @@ static void style_text(u8 *rp, u8 *bm, u8 *tf, const u8 *s, u32 n, u8 st)
             const u8 *row = cd + (u32)r * mod;
             s32 lean = st & 4 ? (base - r) >> 1 : 0;
             u32 carry = 0;              /* (the bold's bits pushed out of the eight before) */
-            for (u32 k0 = 0; k0 < (w > 64 ? 64 : w) + (u32)smear; k0 += 8) {
+            for (u32 k0 = 0; k0 < (w > ZF_MAXW ? ZF_MAXW : w) + (u32)smear; k0 += 8) {
                 u32 b = 0;
                 for (u32 k = 0; k < 8 && k0 + k < w; k++)
                     b |= ((row[(bit + k0 + k) >> 3] >> (7 - ((bit + k0 + k) & 7))) & 1u) << (7 - k);
@@ -336,8 +337,8 @@ u32 c_Text(u8 *rp, const u8 *s, u16 n)
         u32 bit, w;
         s32 kern, adv;
         glyph(tf, s[i], &bit, &w, &kern, &adv);
-        if (w > 64)
-            w = 64;
+        if (w > ZF_MAXW)
+            w = ZF_MAXW;
         if (bm && cd && w)
             for (u32 k0 = 0; k0 < w; k0 += 8)       /* 8 pixels at a time, any bit offset */
                 strip8(bm, x + kern + (s32)k0, y, (s32)h, cd, mod, bit + k0, w - k0 < 8 ? w - k0 : 8, rp);

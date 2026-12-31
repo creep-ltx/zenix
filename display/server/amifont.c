@@ -147,8 +147,9 @@ static const char *load(const u8 *d, unsigned n, struct af_font *f, void *(*allo
     u8 *zero = (u8 *)f;
     for (unsigned i = 0; i < sizeof *f; i++)
         zero[i] = 0;
-    if (n > AF_MAXFILE)
-        return "larger than 256 KB";
+    const u32 maxh = alloc ? AF_MAXH : AF_BIGH, maxw = alloc ? AF_MAXW : AF_BIGH, maxa = alloc ? 255 : AF_BIGH;
+    if (n > (alloc ? AF_MAXFILE : AF_BIGFILE))
+        return alloc ? "larger than 256 KB" : "larger than 1 MB";
     n &= ~3u;
     if (n < 24 || be32(d) != HUNK_HEADER)
         return "not an AmigaDOS executable (no HUNK_HEADER)";
@@ -275,14 +276,14 @@ static const char *load(const u8 *d, unsigned n, struct af_font *f, void *(*allo
     const u8 *t = h + TF;
     u32 ys = be16(t + 20), xs = be16(t + 24), base = be16(t + 26);
     u8 style = t[22], flags = t[23], lo = t[32], hi = t[33];
-    if (!ys || ys > AF_MAXH)
-        return ys ? "taller than 64 lines" : "a height of 0";
+    if (!ys || ys > maxh)
+        return !ys ? "a height of 0" : alloc ? "taller than 64 lines" : "taller than 1,024 lines";
     if (flags & FPF_REVPATH)
         return "a right-to-left font (FPF_REVPATH): not read";
     if (lo > hi)
         return "its first character is after its last";
-    if (xs > 255)
-        return "wider than 255 pixels";
+    if (xs > maxa)
+        return alloc ? "wider than 255 pixels" : "wider than 1,024 pixels";
     u32 nent = (u32)(hi - lo) + 2;                      /* the characters and the default glyph after them */
     u32 ptr[4], need[4] = { 0, nent * 4, nent * 2, nent * 2 };
     static const int bits[4] = { P_DATA, P_LOC, P_SPACE, P_KERN };
@@ -340,22 +341,22 @@ static const char *load(const u8 *d, unsigned n, struct af_font *f, void *(*allo
     for (u32 e = 0; e < nent; e++) {                    /* every entry checked, the default glyph's too */
         const u8 *l = h + ptr[1] + 4 * e;
         u32 off = be16(l), w = be16(l + 2);
-        if (w > AF_MAXW)
-            return "a glyph wider than 64 pixels";
+        if (w > maxw)
+            return alloc ? "a glyph wider than 64 pixels" : "a glyph wider than 1,024 pixels";
         for (int k = 0; w && k < np; k++)               /* a picture that runs past its row goes on in the next, as on AmigaOS */
             if ((u32)(plane[k] - h) + (ys - 1) * mod + ((off + w + 7) >> 3) > hl)
                 return "a glyph outside its hunk";
         int kern = ptr[3] ? (short)be16(h + ptr[3] + 2 * e) : 0;
         int space = ptr[2] ? (short)be16(h + ptr[2] + 2 * e) : (int)xs;
-        if (kern < -64 || kern > 64)
-            return "a kerning past 64 pixels";
+        if (kern < -(int)maxw || kern > (int)maxw)
+            return alloc ? "a kerning past 64 pixels" : "a kerning past 1,024 pixels";
         int adv = f->prop ? space + kern : (int)xs;
         if (!w && ptr[2] && !space && !kern)
             adv = 0;                                    /* an empty slot of a fixed-width font: not a blank as wide */
         if (!w && adv < 0)
             adv = 0;                                    /* no picture and a step back (Garamond's | in 23): an empty slot too */
-        if (adv < 0 || adv > 255)
-            return "a glyph's width is negative or past 255";
+        if (adv < 0 || adv > (int)maxa)
+            return alloc ? "a glyph's width is negative or past 255" : "a glyph's width is negative or past 1,024";
         u32 c = lo + e;
         if (e == nent - 1) {
             if (!all)
@@ -372,7 +373,7 @@ static const char *load(const u8 *d, unsigned n, struct af_font *f, void *(*allo
         g->have = 1;
         g->off = (u16)total;                            /* checked below before any use */
         total += g->bpr * ys;
-        if (total > AF_MAXBYTES)
+        if (alloc && total > AF_MAXBYTES)
             return "its glyphs take more than 64 KB";
         f->nglyphs++;
     }

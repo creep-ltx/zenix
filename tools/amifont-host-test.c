@@ -94,6 +94,11 @@ static void cases(const char *dir)
                 describe(&f, got, sizeof got);
             snprintf(what, sizeof what, "font %s: %s%s%s", name, got, why ? ": " : "", why ? why : "");
             check(!strcmp(got, rest), what);
+            struct af_font only;            /* only checked: the same answer, but for the desktop's sizes */
+            const char *w2 = af_load(d, len, &only, 0);
+            snprintf(what, sizeof what, "font %s only checked: %s", name, w2 ? w2 : "ok");
+            check(!w2 == (!why || !strcmp(name, "tall-100") || !strcmp(name, "glyph-wide") ||
+                          !strcmp(name, "kern-huge")), what);
             if (strcmp(got, rest))
                 printf("     wanted %s\n", rest);
             if (!why)
@@ -145,6 +150,7 @@ static void fuzz(const char *dir)
             d[at] = (unsigned char)(v & 0x100 ? v >> 9 : v & 0x80 ? 0xFF : v & 0x40 ? 0 : d[at] ^ (1u << (v & 7)));
         }
         struct af_font f;
+        af_load(d, len, &f, 0);
         if (!af_load(d, len, &f, al)) {
             ok++;
             if (f.h < 1 || f.h > AF_MAXH || f.nbytes > AF_MAXBYTES)

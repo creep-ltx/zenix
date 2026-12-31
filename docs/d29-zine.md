@@ -1725,7 +1725,7 @@ autodocs, include and `.fd` files for names, numbers and documented behaviour; n
   a program that calls the math libraries a million times runs far slower in the trace build.)
 
 Not done: the calls still missing (each stop line names it), disk images and 68040/060-only productions (out of
-scope), a font file over 256 KB or taller than 64 lines (the reader's limits: refused, said).
+scope), a font file over 1 MB or taller than 1,024 lines (the reader's limits: refused, said; 256 KB and 64 lines until 2026-12-31).
 
 *Verified* in FS-UAE (`tools/zine-emu-test.sh`, A1200 68020 4 MB fast): `znext` (tools/tests/zine/znext.S, run by
 `zfix17` in a folder with Data/Sub/f.txt and a Fonts folder of its own) calls each of the above and checks the answer:

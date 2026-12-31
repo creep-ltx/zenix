@@ -9,6 +9,9 @@
 #define AF_MAXW 64              /* a glyph's picture, pixels */
 #define AF_MAXBYTES 65535u      /* the converted pictures together */
 #define AF_MAXFILE (256u << 10) /* a font file read whole */
+#define AF_BIGH 1024            /* only checked, for a program that draws the file itself (af_load without alloc): lines and a
+                                 * glyph's pixels (a game's title letters), */
+#define AF_BIGFILE (1u << 20)   /* and the file */
 #define AF_MAXCONTENTS (4u + 260u * 64u)   /* a contents file: 64 sizes */
 
 struct af_glyph {
@@ -35,8 +38,8 @@ struct af_font {
 const char *af_contents(const unsigned char *d, unsigned n, int ysize, char *file, unsigned filesz, char *sizes,
                         unsigned sizessz);
 /* the font file d (n bytes) -> 0 and f filled, f->bits from alloc (its size f->nbytes; the caller frees it); or the
- * reason (nothing allocated). With alloc 0 the file is only checked (every check made, f->bits not converted): ZINE's
- * diskfont (user/zine/bfont.c) then loads the file as AmigaOS does. */
+ * reason (nothing allocated). With alloc 0 the file is only checked (its tables and pictures inside its hunk, with AF_BIG*'s
+ * limits; f is not to be used then): ZINE's diskfont (user/zine/bfont.c) loads the file as AmigaOS does. */
 const char *af_load(const unsigned char *d, unsigned n, struct af_font *f, void *(*alloc)(unsigned));
 /* the same with everything in it, for an editor (D134): the control codes' characters and, as g[256], the default glyph */
 const char *af_load_all(const unsigned char *d, unsigned n, struct af_font *f, void *(*alloc)(unsigned));
