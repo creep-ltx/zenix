@@ -782,3 +782,7 @@ zdb over such an instruction is not tested. **Next:** the Apollo 1260's 68060, a
 **Emu68:** its FPU registers have 64 bits, too few for the packages' own sums (its session saw sin(700) = -3.6e30 with
 another package, 2026-12-31). It does FSIN, the logarithms and packed decimal itself and they never trap by default, so
 the package is not asked for them; posing as a 68060 it lets FScc, FMOVECR, FMOD, FSCALE and the like trap, which are safe.
+Its session ran 25eac1f1 so in its simulator (2026-12-31): `zfpux`'s 38 answers right, `spmem`, `spsig` and the rest as here.
+It first stopped the kernel: Emu68 had left FPIAR at an earlier instruction, so the package decoded the wrong one and jumped
+into its own table (mended in its 8abf2ee9). The packages trust FPIAR, which a real CPU sets at the trap (MC68060UM 6.5.1);
+an Emu68 posing as a 68060 needs that mend.
