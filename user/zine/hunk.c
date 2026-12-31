@@ -256,15 +256,18 @@ static int walk1(struct walk *w, struct zh_info *inf)
         if (inf)
             inf->bytes[memf & ZMEMF_CHIP ? 1 : memf & ZMEMF_FAST ? 2 : 0] += sz + 8;
     }
-    zu32 cur = 0, body = 0, cursz = 0;  /* the hunk being read; body: its CODE/DATA/BSS was seen */
+    zu32 cur = 0, body = 0, cursz = 0, bare = 0;    /* the hunk being read; body: its CODE/DATA/BSS was seen; bare: HUNK_ENDs with none */
     const struct zh_info *li = w->inf ? w->inf : inf;
     while (cur < n || body) {
         if (!get(w, &v)) {
             zu32 memf;                  /* the last HUNK_END missing: the node ends with the file; so do hunks of size 0 that */
             if (body)                   /* only the header lists (Textra 1.16; AmigaOS takes it, d57 29.4) */
                 cur++;
-            while (cur < n && !zh_hunk_size(w->f, li, cur, &memf))
+            while (cur < n && (!zh_hunk_size(w->f, li, cur, &memf) || bare)) {    /* a HUNK_END alone: a hunk only the */
+                if (zh_hunk_size(w->f, li, cur, &memf))         /* header sizes, empty (DefaultTool-Changer, d57 29.31) */
+                    bare--;
                 cur++;
+            }
             if (cur == n) {
                 if (inf)
                     inf->end = w->pos;
@@ -324,8 +327,10 @@ static int walk1(struct walk *w, struct zh_info *inf)
                 return fail(w, " is damaged (a debug or name block ends early)", ~0u);
             break;
         case HUNK_END:
-            if (body)                   /* (one with no hunk before it ends nothing: 1985's linker wrote them, moire) */
+            if (body)
                 body = 0, cur++;
+            else                        /* (it ends nothing while a hunk follows: 1985's linker wrote them, moire) */
+                bare++;
             break;
         case HUNK_OVERLAY:              /* the end of the node (a missing HUNK_END before it ends the last hunk) */
         case HUNK_BREAK:

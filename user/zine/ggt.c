@@ -887,7 +887,7 @@ static void setattrs(u8 *gad, const u32 *tags, int create)
 }
 
 /* CreateGadgetA(kind d0, previous a0, newgad a1, tags a2) (-30): the gadget after previous; 0 when previous is 0 (the
- * autodoc's chaining) */
+ * autodoc's chaining). The new one ends the list, whatever previous had behind it (ChemicalDB, d57 29.31) */
 u32 g_ScaleGadgetRectA(u8 *ng, const u32 *tags);   /* g47.c */
 u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
 {
@@ -920,7 +920,7 @@ u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
         t->mark = ZGENERIC;
         P16(g, GG_Type) = GTYP_GADTOOLS;
         P16(g, GG_Flags) = 0;
-        P32(g, GG_Next) = P32(prev, GG_Next);
+        P32(g, GG_Next) = 0;
         P32(prev, GG_Next) = (u32)g;
         return (u32)g;
     }
@@ -991,7 +991,7 @@ u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
         P16(t->im, 4) = P16(g, GG_Width), P16(t->im, 6) = kind == MX ? (u16)t->max : P16(g, GG_Height);
         P32(g, GG_Render) = (u32)t->im;
     }
-    P32(g, GG_Next) = P32(prev, GG_Next);
+    P32(g, GG_Next) = 0;
     P32(prev, GG_Next) = (u32)g;
     return (u32)g;
 }

@@ -56,7 +56,7 @@ u32 c_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
     *(u16 *)(g + 12) = 0;               /* GFLG_GADGHCOMP */
     *(u16 *)(g + 14) = 1;               /* GACT_RELVERIFY */
     *(u16 *)(g + 16) = GTYP_GADTOOLS | 1;   /* GTYP_BOOLGADGET */
-    *(u32 *)(g + 0) = *(u32 *)prev;
+    *(u32 *)(g + 0) = 0;                /* (the new one ends the list, d57 29.31) */
     *(u32 *)prev = (u32)g;
     return (u32)g;
 }

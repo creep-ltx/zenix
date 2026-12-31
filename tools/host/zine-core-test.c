@@ -270,6 +270,13 @@ static void test_hunk(void)
         F[27] = 1;                      /* the second hunk one longword in the header */
         CHECK(zh_check(F, FL, "cut", &inf, msg, sizeof msg) == -ZE_NOEXEC && strstr(msg, "ends before its last hunk"),
               "hunk: the root cut after its first hunk refused (%s)", msg);
+        L(HUNK_END);                    /* with a HUNK_END of its own that hunk is empty (DefaultTool-Changer, d57 29.31) */
+        r = zh_check(F, FL, "bare", &inf, msg, sizeof msg);
+        CHECK(r == 0 && inf.nhunks == 2 && inf.end == FL, "hunk: a hunk of the header's size with only its HUNK_END taken (%s)", msg);
+        r = r ? r : zh_load(F, FL, &inf, &ops, s2, &sl);
+        CHECK(r == 0 && a.live == 2 && zbe32(s2[1].p) == 12 && zbe32(s2[1].p + 4) == 0 && zbe32(s2[1].p + 8) == 0, "hunk: it is loaded, empty");
+        if (!r)
+            free_all(s2, 2, &a);
     }
     build(0, 0, 1);
     memcpy(keep, F, FL);

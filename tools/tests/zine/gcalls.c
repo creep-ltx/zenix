@@ -2282,6 +2282,19 @@ int gmain(void)
     if (Gt)
         C(Sys, -414, _r[A1] = (u32)Gt);
     ok("GT_ReplyIMsg no message", Gt && !nmbad, nmbad, 0);
+    Gt = (void *)C(Sys, -552, _r[A1] = (u32)"gadtools.library", _r[D0] = 0);
+    if (Gt) {                           /* CreateGadget: the new gadget ends the list, whatever was behind previous (29.31) */
+        static u32 nga[8];
+        u32 gl = 0, sc = C(Int, -510, _r[A0] = 0), vi = C(Gt, -126, _r[A0] = sc, _r[A1] = 0), ctx = C(Gt, -114, _r[A0] = (u32)&gl);
+        u8 *q = (u8 *)nga;
+        *(u32 *)(q + 4) = 40 << 16 | 12, *(u32 *)(q + 8) = (u32)"x", *(u32 *)(q + 22) = vi;
+        u32 g1 = C(Gt, -30, _r[D0] = 1, _r[A0] = ctx, _r[A1] = (u32)nga), g2 = C(Gt, -30, _r[D0] = 1, _r[A0] = ctx, _r[A1] = (u32)nga);
+        ok("new gadget last", g1 && g2 && *(u32 *)ctx == g2 && !*(u32 *)g2, g1, g2);
+        C(Gt, -36, _r[A0] = gl);
+        C(Gt, -132, _r[A0] = vi);
+        C(Int, -516, _r[A0] = 0, _r[A1] = sc);
+        C(Sys, -414, _r[A1] = (u32)Gt);
+    }
     ok("grouped numbers", !gbad, gbad, *(u32 *)fb);
     u32 kr = C(Sys, -498, _r[A1] = (u32)"keymap.resource"), kn = kr ? *(u32 *)(kr + 14) : 0;
     ok("keymap resource", kn && *(u32 *)kn && *(u32 *)*(u32 *)*(u32 *)kn == 0 && ((const u8 *)*(u32 *)(*(u32 *)kn + 10))[3] == '1' && *(u8 *)(*(u32 *)(kn + 10)) == 'u' &&

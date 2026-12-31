@@ -5402,3 +5402,14 @@ WBsteroids opens its window with a `NewWindow` whose `Type` is `PUBLICSCREEN` an
 goes by the name. Here the 2 was taken for the screen and the window refused, so the game ended with nothing said. The name goes first now.
 
 **Checks:** `gcalls` "junk screen" (part a); WBsteroids.
+
+### 29.31 A new gadget ends the list, and a hunk with only its HUNK_END (2026-12-31)
+
+ChemicalDB makes its 134 gadgets all with the context gadget as `previous` and then chains them itself. `CreateGadget` here put what `previous` had behind it behind the
+new gadget, which left a loop in the program's list, and the drawing never ended: a window without a border or contents. On AmigaOS 3.1 the new gadget ends the list, for every
+kind (measured). It does here now, in both modes.
+
+DefaultTool-Changer's header lists four hunks; the file gives three, and for the last, 3,944 bytes, only a `HUNK_END`. AmigaOS starts it; here it was "damaged". A `HUNK_END` with no hunk
+before it now stands for a hunk that the header sizes and the file leaves empty, when the file ends without it. A file cut off after a hunk is refused as before.
+
+**Checks:** `gcalls` "new gadget last" (part a); `zine-core-test` (the hunk with only its end, and the cut file); ChemicalDB, DefaultTool-Changer.
