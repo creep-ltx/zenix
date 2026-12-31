@@ -713,11 +713,15 @@ struct dpyscr {
                                  * older server: -EINVAL */
 struct dpycop { unsigned short op, a, b, c; };  /* SS_COPPER's instructions, in screen order */
 #define CO_WAIT         1        /* a the line (interlaced: frame line a / 2), b the lores (hires) pixel across, 0 the start */
-#define CO_COLOUR       2        /* a the colour register, b << 16 | c 0x00RRGGBB */
+#define CO_COLOUR       2        /* a the colour register, b << 16 | c 0x00RRGGBB; on AGA neighbours of one bank of 32 are
+                                  * written together: n of them take 2n + 2 moves of the line's 14 (D139 7) */
 #define CO_PLANE        3        /* a the plane, b << 16 | c its offset from SS_PLANES' offset; only right after a CO_WAIT
                                   * with b 0 (or before the first): from that line on */
 #define CO_MOD          4        /* a, b the odd and even planes' modulos (signed, the hardware's, not interlaced); as CO_PLANE */
 #define CO_SCROLL       5        /* a BPLCON1 */
+#define CO_COLOUR12     6        /* (D139 7) as CO_COLOUR, but only the upper four bits of red, green and blue count (0x1F8A03
+                                  * shows as 0x118800): one move each (one more for another bank or after a
+                                  * CO_COLOUR); SS_COLOURS sets it too. An older server: -EINVAL */
 
 /* ---- drawing orders (DPY_DRAW): 16-bit words; each order's first word is op << 8 | its length in words (header
  * included), so an order the server does not know is skipped. Coordinates are window-relative pixels, clipped to

@@ -1,8 +1,8 @@
 # D139: the blitter, sprites and the joystick for ordinary programs
 
 **Status: approved by the partner on 2026-12-31 ("Obviously programs should be allowed to use the hardware, in a safe
-way."). Steps 1 to 3 built 2026-12-31, after one independent review (fifteen findings, section 11); what was built is
-section 12, and where it differs from sections 3 to 5, section 12 holds. Steps 4 and 5 are not built.**
+way."). Steps 1 to 4 built 2026-12-31, after one independent review (fifteen findings, section 11); what was built is
+section 12, and where it differs from sections 3 to 7, section 12 holds. Step 5 is not built.**
 
 ## 1. In plain words
 
@@ -136,7 +136,7 @@ Growths only: op 15 without a descriptor, a word at `struct ucongrab`'s end, `SS
 | 14 | an interlaced screen shows the same sprite pointers in both fields, so a sprite moves in steps of two frame lines | written down as a limit; `SS_SPRITES`' a[2], kept for a second field's table, is refused when not 0 |
 | 15 | simpler: one mechanism for the word and `blit_cpu`; the joystick as a call without a descriptor; section 6 out of this note | not taken: the first two work as they are and are small, section 6 stays as the pointer to step 5 |
 
-## 12. As built (steps 1 to 3)
+## 12. As built (steps 1 to 4)
 
 **The blitter.** `console` op 15 without a descriptor (`sys_blit`, user/usys.h; `kernel/chips.c` `cblit`), for every
 process on every machine, no root. The answers: 0; k > 0: only the first k records started, the next one was refused (asked for
@@ -158,6 +158,14 @@ them with the planes.
 **The joystick.** `DPY_JOY` 55 (`dpy_joy()`), `DPYJ_*`. The kernel's `CON_JOY` 18 gives it to the display server alone, without
 touching the mouse. `SYS_input`'s fourth word has the second button as bit 5 now. `CONI_JOY` 3 is the tests' joystick (root).
 
+**Colours together** (AGA; `cgroup` in display/server/screen.c, asked by the check and by the translation, so what is counted is
+what is written). Neighbouring `CO_COLOUR`s of one bank of 32, none of them named twice, are one group: the high halves, `BPLCON3`,
+the low halves, with one more `BPLCON3` before it where the moves before left another value: n colours take 2n + 2 moves at most, six fit a line's 14 where
+three did. `CO_COLOUR12` 6 is a colour of 12 bits (the upper half of each part, shown doubled): one move, thirteen a line. The
+program chooses it itself: whether all of a group's colours happen to be 12-bit ones was not made to decide, since
+`SS_COLOURS` may give them others later. A colour named twice in a row starts a new group, so a list that changes one colour along a line
+looks as before. Lists accepted before are accepted still, and need fewer moves.
+
 **What stays.** The limit of section 4: a sprite with a wrong last line shows chip RAM that is not the program's; it reads,
 never writes, and no process gets the bytes. On an interlaced screen a sprite moves in steps of two frame lines. Two programs that blit all the time share the blitter record by record, and
 the display server waits in the same line: a record of theirs is about 5 ms with all four channels. Without memory
@@ -167,5 +175,5 @@ protection the checks catch mistakes, they are no wall.
 and fills against the CPU's result, 63 checks on the first, 43 on the others; every wrong record refused with nothing changed; three
 programs blitting while windows are raised and moved; the largest records and a sleeper's wake-up; the display server stopped;
 a program killed in its blits and its chip RAM back; with a guest running the CPU's way. tools/screen-test.sh: eight sprites
-at their places, a second set by a flip, sprite 0 beside a scrolling screen, bad tables refused; the joystick for the program
+at their places, a second set by a flip, six and thirteen colours at one line's start (seven and fifteen refused), sprite 0 beside a scrolling screen, bad tables refused; the joystick for the program
 in front and nobody else. Not yet on a real Amiga.

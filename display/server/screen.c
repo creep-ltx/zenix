@@ -175,6 +175,25 @@ static int budget(int line, int hp, int L, int hp2)
     int own = hp < 0xD9 ? (0xD9 - hp) / 8 : 0;
     return (own < PERLINE ? own : PERLINE) + PERLINE * (L - line - 1);
 }
+/* D139 7, AGA: the colours written together from l[0] on: neighbours of one kind (CO_COLOUR or CO_COLOUR12) and one bank,
+ * none of them twice (a colour changed again further along a line keeps its order) -> how many. b3: BPLCON3 as the moves
+ * before leave it, and after these; *moves: all the high halves, then (CO_COLOUR) all the low ones, BPLCON3 before each half
+ * where it is another. check() and build() both ask here: what is counted is what is written */
+static int cgroup(const struct dpycop *l, int n, u16 *b3, int *moves)
+{
+    u32 used = 0;
+    int k = 0, bank = l->a >> 5;
+    u16 hi = (u16)(0x0C00 | bank << 13);
+    while (k < n && l[k].op == l->op && l[k].a >> 5 == bank && !(used & 1u << (l[k].a & 31)))
+        used |= 1u << (l[k++].a & 31);
+    *moves = k + (*b3 != hi);
+    *b3 = hi;
+    if (l->op == CO_COLOUR) {
+        *moves += k + 1;
+        *b3 = hi | 0x0200;
+    }
+    return k;
+}
 /* -> the translated list's instructions (moves and waits), or -1 with *bad the instruction's index (-1: the whole) */
 static int check(const struct scrn *s, const struct dpycop *l, int n, s32 *lo, s32 *hi, int *bad)
 {
@@ -189,6 +208,7 @@ static int check(const struct scrn *s, const struct dpycop *l, int n, s32 *lo, s
         k.s[p] = 0;
     }
     int line = -1, x = 0, pm = 1, pmmoves = 0, grp = 0, pre = 0, words = 0, wrapped = 0, beam;
+    u16 b3 = 0x0C00;                    /* (the base part's last) */
     int pmmax = ((0xE2 - 0xD9) + ddf_start(s)) / 4 - 1;     /* moves between the line above's $D9 and DDFSTRT */
     if (pmmax > 12)
         pmmax = 12;
@@ -221,12 +241,18 @@ static int check(const struct scrn *s, const struct dpycop *l, int n, s32 *lo, s
             break;
         }
         case CO_COLOUR:
+        case CO_COLOUR12: {
+            int g = 1, mv = 1;
             if (c->a >= ncol)
                 return -1;
+            if (aga)
+                g = cgroup(c, n - i, &b3, &mv);     /* (one bank: every register below ncol) */
             pm = 0;
-            grp += aga ? 4 : 1;
-            words += aga ? 4 : 1;
+            grp += mv;
+            words += mv;
+            i += g - 1;
             break;
+        }
         case CO_SCROLL:
             pm = 0;
             grp++;
@@ -306,6 +332,7 @@ static void build(struct scrn *s, int b, int f, int rec)
     u16 *l0 = s->buf[b][f], *c0 = SH(l0), *c = c0;     /* (D69: written into its shadow with a checked grab) */
     u32 pa = s->planes + s->off;
     s32 m[2] = { s->mod0, s->mod0 };
+    u16 b3 = 0x0C00;
 #define MOVE(r, v) do { *c++ = (u16)(r); *c++ = (u16)(v); } while (0)
 #define PTR(k, R0, R1) do { s32 r0_ = (R0), r1_ = (R1); u32 a_ = pa + (u32)(f ? r1_ : r0_); \
         if (rec) { s->ptrs[s->nptr].at = (u16)(c - c0 + 1); s->ptrs[s->nptr].rel0 = r0_; s->ptrs[s->nptr].rel1 = r1_; s->nptr++; } \
@@ -397,20 +424,29 @@ static void build(struct scrn *s, int b, int f, int rec)
                 MOVE(0x10A, hwmod(s, m[1]));
             }
             break;
-        case CO_COLOUR: {
-            u32 v = (u32)o->b << 16 | o->c;
-            int r = 0x180 + 2 * (o->a & 31);
+        case CO_COLOUR:
+        case CO_COLOUR12: {
+            int g = 1, mv, lows = aga && o->op == CO_COLOUR;
             if (aga) {
-                MOVE(0x106, 0x0C00 | (o->a >> 5) << 13);
-                if (rec) s->colat[i][0] = (u16)(c - c0 + 1);
-                MOVE(r, rgb12(v));
-                MOVE(0x106, 0x0E00 | (o->a >> 5) << 13);
-                if (rec) s->colat[i][1] = (u16)(c - c0 + 1);
-                MOVE(r, rgblo(v));
-            } else {
-                if (rec) s->colat[i][0] = (u16)(c - c0 + 1);
-                MOVE(r, rgb12(v));
+                u16 was = b3, hi = (u16)(0x0C00 | (o->a >> 5) << 13);
+                g = cgroup(o, s->nlist - i, &b3, &mv);
+                if (was != hi)
+                    MOVE(0x106, hi);
             }
+            for (int h = 0; h <= lows; h++) {
+                if (h)
+                    MOVE(0x106, b3);
+                for (int j = 0; j < g; j++) {
+                    u32 v = (u32)o[j].b << 16 | o[j].c;
+                    if (rec) {
+                        s->colat[i + j][h] = (u16)(c - c0 + 1);
+                        if (!h)
+                            s->colat[i + j][1] = 0;
+                    }
+                    MOVE(0x180 + 2 * (o[j].a & 31), h ? rgblo(v) : rgb12(v));
+                }
+            }
+            i += g - 1;
             break;
         }
         case CO_SCROLL:
@@ -858,7 +894,7 @@ static int scr_set(struct umsg *m, struct scrn *s)
             s->nlist = (int)n;
             s->ncidx = 0;
             for (u32 i = 0; i < n; i++)
-                if (l[i].op == CO_COLOUR)
+                if (l[i].op == CO_COLOUR || l[i].op == CO_COLOUR12)
                     s->cidx[s->ncidx++] = (u16)i;
             s->lo = lo;
             s->hi = hi;

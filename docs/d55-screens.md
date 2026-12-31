@@ -127,6 +127,7 @@ struct dpycop { unsigned short op, a, b, c; };
 #define CO_PLANE  3   /* a the plane (0 .. depth-1), b << 16 | c its offset from SS_PLANES' offset, from this line */
 #define CO_MOD    4   /* a, b the odd and the even planes' modulos (signed bytes, the hardware's, non-interlaced) */
 #define CO_SCROLL 5   /* a BPLCON1 (OCS/ECS: its low 8 bits) */
+#define CO_COLOUR12 6 /* as CO_COLOUR, the upper four bits of each part alone: one move (D139) */
 ```
 
 **Events:** `EV_KEY`, `EV_BUTTON`, `EV_MOTION` (the screen's pixels; motion while a button is held or with
@@ -215,8 +216,9 @@ the buffer's room checked.
   more of them than fit between `$D9` and DDFSTRT (12 at most; fewer with `DPYSF_SCROLL`'s early fetch); and the base part with the moves before the
   first WAIT within the vertical blank (40 moves a line for its lines above the display window). A list that the
   Copper could not run in time is refused (its index), so no change lands late on a line the check did not see.
-- **CO_COLOUR:** the register within the chips'; AGA 4 moves (high nibbles at LOCT 0, low at LOCT 1, BPLCON3's
-  other bits the screen's, the bank as needed), OCS/ECS 1.
+- **CO_COLOUR:** the register within the chips'; AGA 4 moves for one (high nibbles at LOCT 0, low at LOCT 1, BPLCON3's
+  other bits the screen's, the bank as needed), 2n + 2 for n neighbours of one bank (DESIGN D139 12), OCS/ECS 1.
+- **CO_COLOUR12:** the same with 1 move on AGA too, and one for BPLCON3 where the moves before left another value.
 - **CO_SCROLL:** any value on AGA (all of BPLCON1's bits are scroll); the low 8 on OCS/ECS.
 - **The total** of a translated list stays within the kernel's 4,096 moves less the fixed part's (64).
 - **What it cannot do:** write any other register (DMACON, INTENA, COPxLC, the blitter's, the sprites', BEAMCON0,

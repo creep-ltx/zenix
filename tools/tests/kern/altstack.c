@@ -8,7 +8,10 @@
 u32 saved, top;
 static volatile int handled;
 static void on_usr1(int s) { (void)s; handled++; }
-static void deep(volatile int n) { volatile char pad[1024]; pad[0] = (char)n; if (n >= 0) deep(n + 1); pad[1] = pad[0]; }
+/* down the stack in small frames with a system call in each: the kernel looks at the guard every time, so the child is
+ * ended at the bottom. (Until 2026-12-31 it ran on in frames of 1 KB until the next tick: over a megabyte of other
+ * programs' memory written on a machine without memory protection, and one run in two ended in a panic.) */
+static void deep(volatile int n) { volatile char pad[8]; pad[0] = (char)n; sys_getpid(); if (n >= 0) deep(n + 1); pad[1] = pad[0]; }
 
 static int fails;
 static void result(const char *name, int ok, const char *text)

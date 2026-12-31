@@ -99,7 +99,7 @@
 | [d136-bench.md](d136-bench.md) | D136: the benchmark (`bench`): its engine, its tests, what it compares with, its limits |
 | [d137-zine-rtg.md](d137-zine-rtg.md) | D137: a graphics card's screens and windows (8, 16 and 32 bits a pixel) for Amiga programs in Zenith |
 | [d138-adf.md](d138-adf.md) | D138: steps 1 and 2 built: running disk images (ADF) of games and demos, with a trial of 158 disks |
-| [d139-chips-for-programs.md](d139-chips-for-programs.md) | D139: steps 1 to 3 built: the blitter, hardware sprites and the joystick for ordinary programs, checked by the kernel |
+| [d139-chips-for-programs.md](d139-chips-for-programs.md) | D139: steps 1 to 4 built: the blitter, hardware sprites and the joystick for ordinary programs, checked by the kernel |
 | [d134-pixel.md](d134-pixel.md) | D134: the icon and font editor (`zenith-pixel`): what it is for, its document, a font's files, its tests |
 | [d115-exit-memory.md](d115-exit-memory.md) | DESIGN D115's note (built): a process's memory freed when it ends, not when its parent waits; a zombie keeps only its table entry; `REAP_OWNER` for what must last until the reap (a stopped driver's DMA region) |
 | [d119-remote-render.md](d119-remote-render.md) | DESIGN D119's note (design, being built): external rendering for Zenith Web: a render server (Go, headless Firefox over WebDriver BiDi) on a PC or the NAS, the Amiga's small viewer `zenith-web-remote`, the protocol (version 1), the picture's coding and its cost on a 68020, settings and the choice of server by ping, security, existing work (WRP, Browservice) |

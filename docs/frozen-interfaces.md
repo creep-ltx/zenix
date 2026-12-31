@@ -1370,5 +1370,6 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `CON_INPUT`'s kind `CONI_JOY` 3. `struct ucongrab` grown to 32 bytes (`UCONGRAB_BUSY`: `busy`, a long in the caller's data block,
   0 none). `SYS_input`'s fourth word: bit 5 the second button. Display: `DPY_JOY` 55 (a[0] 1) -> `DPYJ_*`; `DPYSF_SPRITES` 256 (an older
   server: -EINVAL; the palette at least 32 colours); `SS_SPRITES` 7 (a[1] eight longs, a[2] 0); `SS_PLANES`' a[2] on such a screen the same
-  table, 0 none (on every other screen it is passed over, as before). `dpy_blit`, `dpy_sprite_at` and `dpy_joy` are source interfaces.
+  table, 0 none (on every other screen it is passed over, as before). `CO_COLOUR12` 6 in `struct dpycop` (an older
+  server: -EINVAL). `dpy_blit`, `dpy_sprite_at` and `dpy_joy` are source interfaces.
   `ZENIX_ABI` is 13.

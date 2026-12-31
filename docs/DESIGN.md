@@ -156,7 +156,7 @@ commit messages and the branch names.
 | D136 | A benchmark, `bench` | [d136-bench.md](d136-bench.md) |
 | D137 | A graphics card's screens and windows (8, 16 and 32 bits a pixel) for Amiga programs in Zenith | [d137-zine-rtg.md](d137-zine-rtg.md) |
 | D138 | Running disk images (ADF): steps 1 and 2 approved | [d138-adf.md](d138-adf.md) |
-| D139 | The blitter, sprites and the joystick for ordinary programs: steps 1 to 3 built | [d139-chips-for-programs.md](d139-chips-for-programs.md) |
+| D139 | The blitter, sprites and the joystick for ordinary programs: steps 1 to 4 built | [d139-chips-for-programs.md](d139-chips-for-programs.md) |
 
 ## Goal
 A Unix-like system (processes, `/` filesystem, pipes, signals, a shell) for the Amiga that is fast and uses
@@ -808,4 +808,4 @@ Steps 1 (disks as files) and 2 (from memory) are approved (2026-12-31); the desi
 ## D139. The blitter, sprites and the joystick for ordinary programs (2026-12-31)
 
 Programs may use the machine's chips without root, through calls that check what they ask for: checked blits in the program's own chip RAM, hardware
-sprites on a screen of its own (D55), the joystick for the program in front. Steps 1 to 3 built; colours in groups and screens beside a card are not. See [d139-chips-for-programs.md](d139-chips-for-programs.md).
+sprites on a screen of its own (D55), the joystick for the program in front. Steps 1 to 4 built (the fourth: more colours at one line); screens while the desktop is on a card are not. See [d139-chips-for-programs.md](d139-chips-for-programs.md).

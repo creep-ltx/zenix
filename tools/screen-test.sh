@@ -48,6 +48,17 @@ send d scr 320 256 4 0 300\r
 wait dpytest: scr 30
 sleep 2
 shot blocks
+send d scrcop group6; sleep 2; echo grp6-$((40+2))\r
+wait grp6-42 30
+shot grp6
+send d scrcop group13; sleep 2; echo grp13-$((40+2))\r
+wait grp13-42 30
+shot grp13
+send d scrcol 13; sleep 2; echo grpc-$((40+2))\r
+wait grpc-42 30
+shot grpc
+send d scrcop group7; d scrcop group15\r
+wait dpytest: scrcop group15 30
 send d scrcop bars\r
 wait dpytest: scrcop bars 30
 sleep 2
@@ -202,7 +213,7 @@ if [ -z "$SCR_RECHECK" ]; then
     ZOOMOUT=0 SHOT_LIMIT=600 timeout -k 20 900 python3 tools/shot.py "$OUT/run.fs-uae" "$OUT/script.txt" "$OUT/s" >/dev/null 2>&1
 fi
 L=$OUT/serial.txt; tr -d '\r' < "$OUT/s.serial.log" > "$L"
-for s in columns desk blocks bars green pic1 mirror behind again console closed fetch fetchh lace unlace spr0 spr1 unspr spr2 killme killed; do
+for s in columns desk blocks grp6 grp13 grpc bars green pic1 mirror behind again console closed fetch fetchh lace unlace spr0 spr1 unspr spr2 killme killed; do
     [ -f "$OUT/s-$s.png" ] || { echo "FAIL no screenshot $s (see $OUT/s.serial.log)"; exit 1; }
 done
 python3 tools/colour-test.py columns "$OUT/s-columns.png" > "$OUT/geom"; rc=$?; check "the text console's geometry ($(head -1 "$OUT/geom"))" $rc
@@ -247,6 +258,21 @@ spr() {     # spr SHOT SET N: the N first sprites of the set in their colours (l
     T px "$1" 320 $p; }
 spal() { printf '%02X%02X%02X' $((($1 * 7 & 15) * 17)) $((($1 * 11 + 5 & 15) * 17)) $((($1 * 13 + 9 & 15) * 17)); }
 pen() { spal $((($1 / 40 + $2 / 32 * 8 + $3) % 16)); }
+# colours written together (D139 7): the picture above, on and below the line they change at, and its own colours again
+grp() {     # grp SHOT N KIND: N colours from line 10 (KIND 24, 12: their upper halves, c: scrcol's), y 9 and 60 the palette's
+    local j v p=; for ((j = 0; j < $2; j++)); do
+        if [ $3 = c ]; then v=$((0x204060 + j * 0x0D0905)); else v=$(((0x10 + 8 * j) << 16 | (0xF1 - 9 * j) << 8 | (3 * j + 5))); fi
+        [ $3 != 24 ] && v=$(((v & 0xF0F0F0) | (v & 0xF0F0F0) >> 4))
+        [ $j -lt 8 ] && p="$p $((40 * j + 3)),10,$(printf %06X $v)~$(spal $j) $((40 * j + 20)),8,$(spal $j) $((40 * j + 20)),28,$(printf %06X $v)"
+        [ $j -ge 8 ] && p="$p $((40 * (j - 8) + 20)),36,$(printf %06X $v) $((40 * (j - 8) + 20)),60,$(spal $j)"
+    done
+    T px "$1" 320 $p; }
+grp grp6 6 24 > "$OUT/q18"; rc=$?; check "six 24-bit colours at one line's start, there from its first pixel on ($(cat "$OUT/q18"))" $rc
+grp grp13 13 12 > "$OUT/q19"; rc=$?; check "CO_COLOUR12: thirteen ($(cat "$OUT/q19"))" $rc
+grp grpc 13 c > "$OUT/q20"; grep -aq 'dpytest: scrcol n 1' "$L" && [ $rc = 0 ]; r1=$?; rc=$?
+[ $r1 = 0 ] && ! grep -q 'e\.g\.' "$OUT/q20"; check "... SS_COLOURS sets them in place ($(cat "$OUT/q20"))" $?
+got="$(grep -ao 'scrcop group[0-9]* [a-z]*' "$L" | grep ' ok\| refused' | awk '{print $2 ":" $3}' | tr '\n' ' ')"
+[ "$got" = "group6:ok group13:ok group7:refused group15:refused " ]; check "seven and fifteen do not fit: refused ($got)" $?
 spr spr0 0 8 > "$OUT/q14"; rc=$?; check "DPYSF_SPRITES, SS_SPRITES: eight sprites at their places in colours 17-30 on a 4-plane screen ($(cat "$OUT/q14"))" $rc
 spr spr1 1 8 > "$OUT/q15"; T blocks spr1 320 4 1 0 90 >> "$OUT/q15"; rc=$?
 [ $rc = 0 ] && ! grep -q 'e\.g\.' "$OUT/q15"; rc=$?; check "SS_PLANES with a table: the other picture and the other eight ($(tr '\n' ' ' < "$OUT/q15"))" $rc

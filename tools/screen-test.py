@@ -11,7 +11,7 @@ within a tolerance of 24 a channel (the screenshot's scaling blurs edges; the po
   screen-test.py mirror SHOT GEOM    lines 128-255 show the picture's lines 127 back to 0 (a negative modulo)
   screen-test.py fetch SHOT GEOM W   dpytest's fetch pattern: line y lit only in the 8 pixels of byte (y / 4) % (W/8):
                                  every line starts where it should (a fetch too long shifts every line after)
-  screen-test.py px SHOT GEOM W X,Y,RRGGBB ...   each point in that colour
+  screen-test.py px SHOT GEOM W X,Y,RRGGBB ...   each point in that colour; X,Y,NEW~OLD: nearer NEW than OLD
   screen-test.py logo SHOT GEOM      zintro's logo (tools/mkintro.py) at lines 8-71: every 7th of its pixels that is not
                                  colour 0 (the bars) in its palette's colour (at most 1% off: one-pixel scratches
                                  blur into their neighbours in the screenshot)
@@ -154,7 +154,12 @@ def px(a):
     for spec in a[3:]:
         x, y, c = spec.split(",")
         want = tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))
-        if not near(P(int(x), int(y)), want):
+        if "~" in c:                    # NEW~OLD: a line beside another colour's blurs into it: nearer the new one
+            old = tuple(int(c[7 + i:9 + i], 16) for i in (0, 2, 4))
+            got = P(int(x), int(y))
+            if 2 * sum(abs(g - w) for g, w in zip(got, want)) >= sum(abs(g - w) for g, w in zip(got, old)):
+                bad.append((x, y, got, want))
+        elif not near(P(int(x), int(y)), want):
             bad.append((x, y, P(int(x), int(y)), want))
     return report("px", bad, len(a) - 3)
 

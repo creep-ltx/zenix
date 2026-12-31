@@ -272,6 +272,17 @@ static int scrcmd(char **w, int n)
         if (!strcmp(what, "bars")) {
             for (int y = 0; y < 32; y++) { C(CO_WAIT, y, 0, 0); C(CO_COLOUR, 0, (y * 8) & 0xFF, 0); }
             C(CO_WAIT, 32, 0, 0); C(CO_COLOUR, 0, spal(0) >> 16, spal(0) & 0xFFFF);
+        } else if (!strncmp(what, "group", 5)) {
+            /* group6, group7: that many colours at line 10's start; group13, group15 as CO_COLOUR12; the screen's own again
+             * from line 42: written together 6 and 13 fit a line, 7 and 15 do not */
+            int g = atoi(what + 5), op = g > 7 ? CO_COLOUR12 : CO_COLOUR;
+            C(CO_WAIT, 10, 0, 0);
+            for (int j = 0; j < g; j++) C(op, j, 0x10 + 8 * j, (0xF1 - 9 * j) << 8 | (3 * j + 5));
+            C(CO_WAIT, 11, 0, 0);
+            for (int j = 0; j < 16; j++) {
+                if (j % 4 == 0) C(CO_WAIT, 42 + j / 4, 0, 0);
+                C(CO_COLOUR, j, spal(j) >> 16, spal(j) & 0xFFFF);
+            }
         } else if (!strcmp(what, "bad1")) { C(CO_WAIT, 10, 0, 0); C(CO_WAIT, 5, 0, 0); }
         else if (!strcmp(what, "bad2")) { C(CO_WAIT, 0, 0, 0); C(CO_PLANE, 0, sbytes >> 16, sbytes & 0xFFFF); }
         else if (!strcmp(what, "bad3")) { C(CO_WAIT, 8, 0, 0); C(CO_MOD, -400, -400, 0); }
@@ -296,6 +307,14 @@ static int scrcmd(char **w, int n)
 #undef C
         int bad, r = dpy_scr_set(SS_COPPER, (u32)l, (u32)(ncount >= 0 ? ncount : k), &bad);
         say("dpytest: scrcop %s %s at %d\n", what, r >= 0 ? "ok" : r == -EINVAL ? "refused" : "error", r >= 0 ? -2 : bad);
+        return 1;
+    }
+    if (!strcmp(w[0], "scrcol") && n >= 2) {    /* N colours in place from the first on */
+        static u32 v[16];
+        int c = atoi(w[1]) & 15;
+        for (int j = 0; j < c; j++)
+            v[j] = 0x204060u + (u32)j * 0x0D0905u;
+        say("dpytest: scrcol n %d\n", dpy_scr_set(SS_COLOURS, (u32)c << 16, (u32)v, 0) >= 0);
         return 1;
     }
     if (!strcmp(w[0], "scrcol")) {              /* the bars' colours in place: a green ramp, then one too many */
