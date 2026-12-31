@@ -1068,3 +1068,11 @@ same emulated 68030 with 16 MB (FS-UAE; one or two runs each), to tell ZINE's fa
   an empty frame for as long as it was watched). Beam Riders, Lupus Reditus and Goon Royale crash on the 68060 alone; on AmigaOS 3.2 on an
   emulated 68060 they fail too (one run each: Beam Riders restarts the machine again and again, Lupus Reditus restarted it four times, Goon Royale stops with a broken picture), but
   whether the 68060's CPU library had loaded there is not sure, so this says less than the 68030 runs.
+
+**The unsettled ones again (2027-01-01, one run each with the fixes of d29 16.45):**
+
+- **Plays:** A500 Homage (68030) runs to its end picture this time (it was never steady), destroy fascism (68060).
+- **Psychedelic** (68060): given its volume, AmigaOS 3.2 restarts again and again (85 times in four minutes). Fails on AmigaOS too.
+- **Cubic Meditation** (68060): ends by itself on AmigaOS 3.2 on an emulated 68060; here it crashes as it leaves, after 425 s, each time. Traced: while it runs it overwrites chip RAM from
+  about `$60` to `$CFF`, at the same place wherever its buffers are: the exception vectors and ZINE's ExecBase. It reads the VBR and puts its own handler there, so it plays on; when it gives the
+  interrupt back the level 3 vector is rubbish. That page is ZINE's by design (d29 5.1); on that AmigaOS it is presumably not in use (*not checked*). Its own fault, left alone.
