@@ -631,6 +631,7 @@ static void check_parts(void)
         for (u32 i = 0; i < 100000; i += 4)
             sum += *(u32 *)(p + i) != i;
         C(Sys, -210, _r[A1] = p, _r[D0] = 100000);
+        sum += *(volatile u32 *)(p + 50000) != 50000;       /* (still there until memory is asked for: AMOS's end, 29.21) */
     }
     u32 a1 = C(Sys, -216, _r[D1] = 0);
     ok("freed in parts", p && !sum && a1 + 8192 > a0, sum, a0 - a1);   /* (the runtime may take a block of its own meanwhile) */
@@ -2104,12 +2105,13 @@ int gmain(void)
         C(Sys, -210, _r[A1] = (u32)cm, _r[D0] = 100000);
     ok("chip reads", cm && !bad, bad, sum);
     /* a read that begins in the program's memory and ends behind it (ColorPicker copies more than its table has), and the
-     * PAL or NTSC bit written in passing (ComTracker) */
+     * PAL or NTSC bit written in passing (ComTracker), the serial port's speed (D110Editor) */
     u32 eb = C(Sys, -198, _r[D0] = 200000, _r[D1] = 1), ev = 0;
     for (u32 k = 0, e = (eb + 200000 + 4095) & ~4095u; eb && k < 3; k++, e += 4096)
         ev += *(volatile u32 *)(e - 2) & 0;
     C(Sys, -210, _r[A1] = eb, _r[D0] = 200000);
     *(volatile u16 *)0xDFF1DC = 0x0020;
+    *(volatile u16 *)0xDFF032 = 0x0072;
     ok("reads past the end", eb && !ev, eb, ev);
     /* memory that may lie anywhere is fast RAM while there is some, not the room beside a chip block (23.36) */
     u32 cb = C(Sys, -198, _r[D0] = 1000, _r[D1] = 2), slow = 0, got = 0, *ls = 0, *lb;

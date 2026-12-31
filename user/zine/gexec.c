@@ -53,9 +53,24 @@ static struct zmh *header_add(u8 *mem, u32 size, u32 attrs, int own)
     return h;
 }
 
+/* the last big block given back stays where it is until memory is asked for or counted (29.21): AMOS's runtime frees its own code
+ * and then calls into it once more, which on an Amiga is still there. Its slot counts as taken till then */
+static struct zmh *late;
+static void late_free(void)
+{
+    struct zmh *h = late;
+    late = 0;
+    for (int i = 0; h && i < NPOOL; i++)
+        if (arena[i].base == (u8 *)h) {
+            arena[i].base = 0;
+            sys_memfree(h);
+        }
+}
+
 static int slots_free(void)
 {
     int n = 0;
+    late_free();
     for (int i = 0; i < NPOOL; i++)
         n += !arena[i].base;
     return n;
@@ -66,6 +81,7 @@ static int slots_free(void)
 static struct zmh *region(u32 size, u32 attrs, int own)
 {
     int i, n = 0, o = 0;
+    late_free();
     for (i = 0; i < NPOOL && arena[i].base; i++)
         ;
     if (i == NPOOL)
@@ -202,11 +218,10 @@ void zx_FreeMem(zu32 p, zu32 size)
     }
     if (own && (all || h->free == h->upper - h->lower)) {      /* a block's own region, all of it free: back to Zenix */
         c_Remove(&h->node);
-        for (int i = 0; i < NPOOL; i++)
-            if (arena[i].base == (u8 *)h) {
-                arena[i].base = 0;
-                sys_memfree(h);
-            }
+        late_free();
+        late = h;
+        if (h->attrs & MEMF_CHIP)       /* (chip RAM is short, and others want it) */
+            late_free();
     }
 }
 
@@ -252,6 +267,7 @@ u32 g_AvailMem(u32 attrs)
 {
     if (attrs & MEMF_24BITDMA)
         attrs |= MEMF_CHIP;
+    late_free();
     u32 mi[4] = { 0, 0, 0, 0 }, req = attrs & MEMF_REQ, a = 0, big = 0;
     for (struct zmh *h = (struct zmh *)zm_list->head; h->node.succ; h = (struct zmh *)h->node.succ) {
         if ((h->attrs & req) != req || h->node.pri <= ZM_SHOWN)

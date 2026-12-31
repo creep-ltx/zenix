@@ -5314,3 +5314,11 @@ or another window comes over it. Checked by `gcalls a window on a buffer`.
 Its background is a pattern in several colours: an `AreaPtSz` below 0 means one pattern for each plane, one after another (the ROM Kernel Manual, "Multi-Colored
 Patterns"). `RectFill`, area fills and `BltPattern` drew the first plane's in all of them. Now right on planar and graphics card BitMaps, and in `fillrectclass`; a
 pattern of 256 lines (size 8) no longer counts as one line. Checked by `gcalls pattern in colours` and the card test's scene. The page is AmigaOS 3.2's.
+
+### 29.21 The serial port's speed, and a block used just after it was freed (2026-12-31)
+The Roland D-110 editor, a MIDI program, sets the serial port's speed in the chip itself (`SERPER`, `$DFF032`) and was ended for it. The write is dropped now, like
+POTGO's: the port is not the guest's, and nothing else of it is touched. Its data register still needs the whole machine.
+
+AMOS's runtime, at its end, frees a big block of its own code and calls into it once more. On an Amiga the code is still there; ZINE had given the block back to
+Zenix at once, so the program ended by a fault instead of quietly (Ceporro 2000). The last big fast RAM block freed now stays until memory is asked for or
+counted. Chip RAM goes back at once. Checked by `gcalls reads past the end` and `freed in parts` with memory protection on (part m).
