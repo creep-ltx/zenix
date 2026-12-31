@@ -317,7 +317,7 @@ zine      2440     16
 gfpu        300      0
 crashlog    400      0
 cache     1800     32
-gcon      5750     17
+gcon      5800     17
 # 2026-12-27: chips + 50, the busy machine's wait for the next frame (D69 5.4).
 chips     7550     92
 card      4050     97
@@ -364,5 +364,6 @@ embed    55250      0
 # 2026-12-31 (D139, the blitter for every process: the blits resident on a machine without protection too, programs let
 # others run while they wait, the display server's word): gcon 5,500 -> 5,750, chips 7,050 -> 7,550 (7,491) and bss 80 -> 92, kernel.bin
 # 281,544, TOTAL 280,800 -> 281,850; the joystick asked for alone and its second button: input 1,050 -> 1,100, bss 32 -> 33; the RAM floppy's RAM disk 604 -> 603 KB for its ROOM.
+# 2026-12-31 (D139 14: a screen on a program's own data in chip RAM, CON_HOLD): gcon 5,750 -> 5,800, TOTAL as it was.
 TOTAL   281850
 ROOM       800

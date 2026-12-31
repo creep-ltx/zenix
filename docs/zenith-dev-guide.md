@@ -205,7 +205,8 @@ chips on it, without root (DESIGN D139, docs/d139-chips-for-programs.md):
 - **The blitter:** `dpy_blit(records, n, wait)` from `display/dblit.h`. A record is the blitter's own registers; the
   memory is your own chip RAM (`sys_memalloc_chip`), the screen's planes included. Send small records many at a time.
   Compile `/usr/include/zenith/display/lib/dblit.c` with your program: only programs that blit carry it. A program built
-  on a PC can have its own `.data` and `.bss` in chip RAM: `tools/mkzexe.py --chipdata`.
+  on a PC can have its own `.data` and `.bss` in chip RAM: `tools/mkzexe.py --chipdata`, and a screen's planes may then be one
+  of its arrays (aligned to 8 bytes).
 - **Sprites:** open the screen with `DPYSF_SPRITES`, put the sprites' data in the planes' memory and name the places
   with `SS_SPRITES`, or with `SS_PLANES`' a[2] for planes and sprites in one flip. A sprite moves when you write its
   control long, `dpy_sprite_at(x, y, lines)`; that is no call at all.

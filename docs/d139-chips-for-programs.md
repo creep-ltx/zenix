@@ -224,6 +224,11 @@ such a hunk into chip RAM as the program is loaded. Here the split record of D12
 - The loader reads the record only of a program of 64 KB or more in all, so mkzexe.py makes a smaller one's stack bigger.
 - Code and constants stay in fast RAM. What the CPU alone uses should be `const` or come from `malloc`; art must be
   in `.data` (not `const`). A third part for chip data alone was not made: one word and 16 bytes of kernel do the job.
+- **A screen on it** (asked for by a game whose pictures are arrays in assembler): `CON_HOLD` takes a base anywhere in the
+  owner's data block as well as a region of its own, and answers the bytes from there to the block's end. So `dpy_screen`'s
+  `planes` may be an array of the program's (aligned as ever: 8 bytes on AGA), sprites and other pictures after it are reached as
+  offsets, and nothing is copied to be shown. When the program ends, killed or not, the whole data block goes to the
+  display server and is freed when the last screen in it is off the glass. Earlier kernels answer -EINVAL.
 - `zld` on the Amiga writes no split record, so programs built there copy their art into `sys_memalloc_chip` memory.
 
-**Test.** tools/blit-test.sh's `chipdata` program: its arrays' places and contents, a blit from one to the other, constants refused.
+**Test.** tools/blit-test.sh's `chipdata` program: its arrays' places and contents, a blit from one to the other, constants refused. And its screen on such an array, closed, opened on another part of it, and killed while shown (three times, the chip RAM back).

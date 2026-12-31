@@ -2014,7 +2014,8 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   interrupt counts frames (31 bits) and, when someone waits, sets `kwork_pending`; kwork wakes the waiters
   (`gcon_work`). `SYS_console` `CON_VBLANK` (op 12, no descriptor, any process) waits until the count reaches a2 (at
   most 100 ms, -EINTR for a signal; bit 31 only asks) and answers the count; -ENODEV without a display. `CON_HOLD`
-  (op 13, on the grab's descriptor, its process) holds a chip RAM region of a client process (its memalloc's base) while
+  (op 13, on the grab's descriptor, its process) holds a chip RAM region of a client process (its memalloc's base, or a place in its
+  data block up to that block's end: D139 14) while
   a screen of its own shows it (at most 4): the owner's `memfree` of it is -EBUSY; at the owner's end `proc_exit` makes
   the grab's process the block's owner and puts `GEV_GONE` (6: the slot, the base) in the ring (a slot of the ring is
   kept for each hold), so the server takes the screen off the glass and then lets go (a2 0), which frees it and

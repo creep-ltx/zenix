@@ -690,7 +690,8 @@ struct dpyscr {
     unsigned short w, h;         /* 320 (lores) or 640 (hires); 1 .. the display's lines (twice with DPYSF_LACE, even) */
     unsigned short depth;        /* planes 1-8 (OCS/ECS: lores 1-6, hires 1-4) */
     unsigned short flags;        /* DPYSF_* */
-    unsigned planes;             /* the planes' memory: the base of a chip RAM region the client's memalloc gave */
+    unsigned planes;             /* the planes' memory: the base of a chip RAM region the client's memalloc gave, or (D139 14)
+                                 * a place in the client's own data where that is in chip RAM (mkzexe.py --chipdata) */
     unsigned bytes;              /* the part every fetch stays in: [planes, planes + bytes) */
     unsigned pstride;            /* plane k + 1 is this many bytes after plane k */
     unsigned short bpr;          /* a plane's line to its next line */

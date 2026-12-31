@@ -72,6 +72,7 @@ struct gcon {
     slotmask wait;              /* the slots polling or reading the descriptor */
     struct { u32 base, size; int pid; } hold[NHOLD];   /* D55: regions a screen shows; pid 0 and base set: the owner
                                                         * ended, the block is the grab's process's until CON_HOLD 0 */
+    u32 hblk[NHOLD];            /* D139 14: the block each lies in: itself, or its owner's data block */
     struct ugevent q[GQN];
 };
 static struct gcon *gc;
@@ -366,6 +367,18 @@ long gcon_ack(struct file *f, u32 op, u32 seq, u32 m)
     return -EINVAL;                     /* nothing asked */
 }
 
+/* hold i ends: a dead owner's block, handed to the server, is freed with the last hold in it */
+static __attribute__((noinline)) void hold_end(struct gcon *g, int i)
+{
+    g->hold[i].base = 0;
+    if (g->hold[i].pid)
+        return;
+    for (int k = 0; k < NHOLD; k++)
+        if (g->hold[k].base && g->hblk[k] == g->hblk[i])
+            return;
+    mem_free((void *)g->hblk[i]);
+}
+
 /* the last close of the grab's descriptor (the server's end too, then with interrupts off: proc_exit): the console
  * is the kernel's again; drawing it waits for kwork */
 static void end_grab(struct gcon *g)
@@ -381,8 +394,8 @@ static void end_grab(struct gcon *g)
     }
     for (int i = 0; i < NHOLD; i++)     /* D55: a dead owner's planes the server was handed go with the grab, once the
                                          * Copper runs the kernel's list (gfx_hand above) */
-        if (g->hold[i].base && !g->hold[i].pid)
-            mem_free((void *)g->hold[i].base);
+        if (g->hold[i].base)
+            hold_end(g, i);
     if (g->forced)
         gfx_blit_cpu(0);                /* the server is gone: nobody else writes the blitter */
     ev_wake(&g->wait);
@@ -420,12 +433,12 @@ void gcon_proc_exit(int pid)
         u32 b = g->hold[i].base;
         if (!b || g->hold[i].pid != pid)
             continue;
-        mem_set_owner((void *)b, (u32)g->pid);
-        if (p && reg_user(p, b) >= 0)
-            reg_del(p, reg_user(p, b));
+        mem_set_owner((void *)g->hblk[i], (u32)g->pid);
+        int k = p ? reg_user(p, b) : -1;
+        if (k >= 0)
+            reg_del(p, k);
         g->hold[i].pid = 0;
-        u8 ch[4] = { (u8)(b >> 24), (u8)(b >> 16), (u8)(b >> 8), (u8)b };
-        push(g, GEV_GONE, 0, 0, (short)i, 0, ch, 1);
+        push(g, GEV_GONE, 0, 0, (short)i, 0, (const u8 *)&b, 1);
     }
 }
 
@@ -440,15 +453,11 @@ long gcon_hold(struct file *f, u32 pid, u32 base)
         if (g->hold[i].base == base && base) {
             if (pid)
                 return -EBUSY;
-            if (!g->hold[i].pid) {
-                mem_free((void *)base);         /* its owner ended: the block was handed to us */
-                for (u16 k = g->tail; k != g->head; k = (u16)((k + 1) % GQN))
-                    if (g->q[k].type == GEV_GONE && g->q[k].x == (short)i)
-                        g->q[k].type = 0;       /* its GEV_GONE not read yet: nothing now (a later hold of the
-                                                 * same base must not be taken for it) */
-            }
-            g->hold[i].base = 0;
-            g->hold[i].pid = 0;
+            for (u16 k = g->tail; k != g->head; k = (u16)((k + 1) % GQN))
+                if (g->q[k].type == GEV_GONE && g->q[k].x == (short)i)
+                    g->q[k].type = 0;           /* its owner ended and its GEV_GONE was not read yet: nothing now (a
+                                                 * later hold of the same base must not be taken for it) */
+            hold_end(g, i);             /* (its owner ended: the block was handed to us, and is freed) */
             return 0;
         }
         if (!g->hold[i].base && free_at < 0)
@@ -460,15 +469,20 @@ long gcon_hold(struct file *f, u32 pid, u32 base)
     if (!p || p->exiting || p->state == P_ZOMBIE)
         return -ESRCH;
     int k = reg_user(p, base);
-    if (k < 0)
-        return -EINVAL;
-    u32 n = p->reg[k].size;
+    u32 blk = base, n = 0;              /* (0: chip_ok refuses it) */
+    if (k >= 0)
+        n = p->reg[k].size;
+    else if (base - p->base < p->span) {        /* D139 14: a place in its data block, up to that block's end */
+        blk = p->base;
+        n = blk + p->span - base;
+    }
     if (!chip_ok(base, n))
         return -EINVAL;
     if (free_at < 0)
         return -EBUSY;
     g->hold[free_at].base = base;
     g->hold[free_at].size = n;
+    g->hblk[free_at] = blk;
     g->hold[free_at].pid = (int)pid;
     return (long)n;
 }

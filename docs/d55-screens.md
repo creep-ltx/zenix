@@ -236,7 +236,7 @@ next kwork, at once on an idle machine, up to a tick (10 ms) later while another
 man page). Cost: an increment and a test of an empty mask a frame.
 
 **`CON_HOLD`** (op 13, on the grab's descriptor, the grab's process only): a2 a pid, a3 the base of a region that
-pid's `memalloc` gave, in chip RAM -> the region's size: the region is held (at most `NHOLD` 4). a2 0: let go of the
+pid's `memalloc` gave, in chip RAM (since D139 14 also a place in its data block, up to that block's end) -> the region's size: the region is held (at most `NHOLD` 4). a2 0: let go of the
 region at a3 (-EINVAL if none). While held:
 - the owner's `memfree` of it answers -EBUSY (as for the grab's own Copper list);
 - when the owner ends, `proc_exit` makes the grab's process the block's owner (it leaves the dead process's regions,

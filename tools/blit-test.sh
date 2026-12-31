@@ -27,7 +27,7 @@ fail=0
 tools/mkzexe.py --split "$OUT/blittest.uelf" "$OUT/blittest.zx" 16384 >"$OUT/mk.log" &&
 "$CC" "${UC[@]}" -c tools/tests/kern/chipdata.c -o "$OUT/chipdata.uo" &&
 "$CC" "${UC[@]}" -nostartfiles -T link/user.ld -Wl,--build-id=none -Wl,-q -Wl,--gc-sections \
-    "$BD/crt0.o" "$OUT/chipdata.uo" "$BD/libz.uo" "$LIBGCC" -o "$OUT/chipdata.uelf" 2>>"$OUT/ld.log" &&
+    "$BD/crt0.o" "$OUT/chipdata.uo" "$BD/libdisplay.no" "$BD/libz.uo" "$LIBGCC" -o "$OUT/chipdata.uelf" 2>>"$OUT/ld.log" &&
 tools/mkzexe.py --chipdata "$OUT/chipdata.uelf" "$OUT/chipdata.zx" >>"$OUT/mk.log" || { echo "FAIL: building blittest"; exit 1; }
 
 part() {    # part NAME CONFIG WANT
@@ -47,6 +47,8 @@ send blittest check > /tmp/r2; echo three""ok\r
 wait threeok 200
 send blittest mem > /tmp/m1; blittest loop 1500 > /tmp/r3 & blittest loop 1500 big > /tmp/r4 & blittest loop 1500 > /tmp/r5 & echo time A 40 >> /tmp/c; echo time B 40 >> /tmp/c; sleep 25; echo four""ok\r
 wait fourok 200
+send for i in 1 2 3; do chipdata screen > /tmp/s$i & sleep 3; pkill -9 chipdata; sleep 1; done; echo screens""ok\r
+wait screensok 60
 send blittest spin > /tmp/sp & sleep 2; blittest lag 60 > /tmp/r6; pkill -9 blittest; sleep 1; blittest mem > /tmp/m2; echo five""ok\r
 wait fiveok 120
 send pkill -STOP displayd; blittest loop 200 > /tmp/r7; pkill -CONT displayd; echo six""ok\r
@@ -57,7 +59,7 @@ send blittest guest 1500 > /dev/null & sleep 1; blittest cpu > /tmp/r8; sleep 16
 wait sevenok 60
 EOS
         cat <<'EOS'
-send for i in 1 2 3 4 5 6 7 8 9; do cat /tmp/r$i 2> /dev/null; done; cat /tmp/m1 /tmp/m2; cat /tmp/dt | grep each; dmesg | grep -i 'blitter\\|refused\\|protection on'; echo all""done\r
+send for i in 1 2 3 4 5 6 7 8 9; do cat /tmp/r$i 2> /dev/null; done; cat /tmp/s1 /tmp/s2 /tmp/s3 /tmp/m1 /tmp/m2; cat /tmp/dt | grep each; dmesg | grep -i 'blitter\\|refused\\|protection on'; echo all""done\r
 wait alldone 60
 stop
 EOS
@@ -77,8 +79,8 @@ PY
 [ $# = 0 ] && set -- 020 040
 for c in "$@"; do
     case $c in
-    020) part 020 fsuae/a1200-020-fast.fs-uae 67 ;;
-    040|030) part "$c" "fsuae/matrix/a1200-$c.fs-uae" 47
+    020) part 020 fsuae/a1200-020-fast.fs-uae 85 ;;
+    040|030) part "$c" "fsuae/matrix/a1200-$c.fs-uae" 65
         grep -q 'mmu: memory protection on' "$OUT/$c/run.log" || { echo "FAIL: $c: memory protection is not on"; fail=1; } ;;
     *) echo "blit-test: no part $c"; exit 2 ;;
     esac
