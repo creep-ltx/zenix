@@ -68,6 +68,8 @@ for d in 1, 2, 3:
         bootsum(b)
     open(f'{sys.argv[3]}{d}.adf', 'wb').write(b)
 X
+mkdir -p $OUT/5/S; cp $BD/zinetests/zdisks $OUT/5/zdisks; echo zdisks > $OUT/5/S/Startup-Sequence; echo x > $OUT/5/sectors
+python3 tools/mkdosadf.py $D/Mixed.adf Mixed $OUT/5 || exit 1
 mkdir -p $OUT/4/S $OUT/4/Things; echo LoadWB > $OUT/4/S/startup-sequence; cp $BD/zinetests/zhello $OUT/4/Things/Tool
 python3 - $OUT/4/Things/Tool.info <<'X'          # an icon's head: magic, version, WBTOOL
 import struct, sys
@@ -121,6 +123,10 @@ send zine -g Boot1.adf Boot2.adf; echo gboot-rc=$?\r
 wait gboot-rc=\d 60
 send zine install Bench.adf Game2.adf; cat $W/../../../.config/zdesk/amiga; echo bench-rc=$?\r
 wait bench-rc=\d 60
+send zine install Mixed.adf Boot2.adf Boot3.adf Mixed; cat $W/Mixed/disks; zine -t $W/Mixed; echo mixed-rc=$?\r
+wait mixed-rc=\d 180
+send cmp Boot2.adf $W/Mixed/2.adf; cmp Mixed.adf $W/Mixed/1.adf; grep -c WROT $W/Mixed/2.adf; echo mwrote-rc=$?\r
+wait mwrote-rc=\d 60
 stop
 X
 ZENIX_BUILD=$BD tools/run-test.sh fsuae/a1200-020-fast.fs-uae 640 "$OUT/session.txt" > $OUT/serial.log 2>&1
@@ -181,6 +187,10 @@ s=$(part gloose)
 check "a set that starts itself says it needs the whole machine" "$(part gboot)" "needs the whole machine"
 l=$(part bench)
 check "a disk that opens the Workbench: its programs with icons are in the menu" "$l" "^Tool = zine -w '.*/Bench/1/Things/Tool'"
+s=$(part mixed); want=$(grep -c 'ok("sectors: ' tools/tests/zine/zdisks.c); n=$(echo "$s" | grep -ac '^zdisks: sectors: .* ok$')
+[ "$n" = "$want" ] && ! echo "$s" | grep -aq '^zdisks: .* BAD' && echo "$s" | grep -aq '^disk 1 files,adf Mixed' && ! echo "$s" | grep -aq '^start disk' && has '^mixed-rc=0' &&
+    ok "a program started from its file reads the set's disks of sectors: all $n checks" || no "disks of sectors beside a disk with files: $n of $want; $(echo "$s" | grep -a 'BAD\|^zine\|^ZINE')"
+s=$(part mwrote); [ "$(echo "$s" | grep -ac 'differ')" = 1 ] && echo "$s" | grep -aq '2.adf.*differ' && ok "what it wrote by sectors is kept, on that disk alone" || no "written by sectors: $s"
 u=$(echo "$log" | sed -n '/^own-rc/,/^un-end/p')
 echo "$u" | grep -aq "^    My Game = zine -t" && echo "$u" | grep -aq '^My Game: uninstalled, with its disks' && ! echo "$u" | sed -n '/^Own: uninst/,$p' | grep -aqx 'Own' && ok "listed, and taken out" || no "uninstall: $u"
 [ $pass = 1 ] && echo "zine-disks-test: all checks passed" || { echo "zine-disks-test: FAILED (log: $OUT/serial.log)"; exit 1; }

@@ -52,10 +52,65 @@ static const char *nameof(u32 l)
     C(Dos, -402, _r[D1] = l, _r[D2] = (u32)buf, _r[D3] = 255);
     return buf;
 }
+/* d138 9.9: started from a file, with disks of sectors in the set (zboot's: every long says its disk and sector) */
+typedef unsigned short u16;
+struct req { u8 node[18]; u16 mlen; u32 dev, unit; u16 cmd; u8 flags, err; u32 act, len; void *data; u32 off, count; void *label; };
+static u32 sec[128];
+static u32 io(struct req *r, u32 cmd, u32 off)
+{
+    r->cmd = (u16)cmd, r->data = sec, r->off = off, r->len = 512, r->act = 0x5555;
+    return (u32)(s32)(signed char)C(Sys, -456, _r[A1] = (u32)r);
+}
+static u32 opendev(struct req *r, u32 unit)
+{
+    return C(Sys, -444, _r[A0] = (u32)"trackdisk.device", _r[D0] = unit, _r[A1] = (u32)r) & 255;
+}
+static int sectors(void)
+{
+    static struct req a, b;
+    a.node[8] = b.node[8] = 5, a.mlen = b.mlen = sizeof a;
+    *(u32 *)(a.node + 14) = *(u32 *)(b.node + 14) = C(Sys, -666);
+    u32 e = opendev(&a, 0);
+    ok("sectors: DF0: opens", !e, e, a.err);
+    e = io(&a, 14, 0);
+    ok("sectors: disk 1 is in it", !e && !a.act, e, a.act);
+    e = io(&a, 15, 0);
+    ok("sectors: disk 1 is write protected", !e && a.act, e, a.act);
+    e = io(&a, 3, 0);
+    ok("sectors: a write to it is refused", e == 28, e, 0);
+    e = io(&a, 2, 0);
+    ok("sectors: its boot block", !e && sec[0] >> 8 == 0x444F53, e, sec[0]);
+    int i;
+    for (i = 0; i < 1000; i++) {        /* waiting for disk 2, as a game does: it comes by itself */
+        C(Dos, -198, _r[D1] = 5);
+        io(&a, 13, 0);
+        if (a.act >= 3)
+            break;
+    }
+    e = io(&a, 2, 512 * 100);
+    ok("sectors: disk 2 came into DF0:", !e && sec[0] == (2 << 16 | 100), a.act, sec[0]);
+    e = opendev(&b, 1);
+    ok("sectors: DF1: opens", !e, e, b.err);
+    e = io(&b, 2, 512 * 200);
+    ok("sectors: DF1: is disk 2", !e && sec[0] == (2 << 16 | 200), e, sec[0]);
+    sec[0] = 0x57524F54;
+    e = io(&b, 3, 512 * 200);
+    sec[0] = 0;
+    e |= io(&b, 2, 512 * 200);
+    ok("sectors: disk 2 is written on", !e && sec[0] == 0x57524F54, e, sec[0]);
+    C(Sys, -450, _r[A1] = (u32)&b);
+    C(Sys, -450, _r[A1] = (u32)&a);
+    return 0;
+}
 int gmain(void)
 {
     Sys = *(void **)4;
     Dos = (void *)C(Sys, -552, _r[A1] = (u32)"dos.library", _r[D0] = 36);
+    u32 l = lock("SYS:sectors");
+    if (l) {
+        C(Dos, -90, _r[D1] = l);
+        return sectors();
+    }
     const char *a = (const char *)C(Dos, -534);         /* GetArgStr */
     ok("the script's arguments", a && a[0] == 'o' && a[4] == 't' && a[7] == '\n', 0, 0);
     ok("a file beside the program", seq(text("here"), "disk one\n"), ioerr(), 0);

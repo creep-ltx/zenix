@@ -99,7 +99,7 @@ int zv_init(void *blk, zu32 size, zu32 cap, const char *name)
     h->pre_seg = h->nkeep = h->now = 0;
     h->sp[0] = h->sp[1] = h->sp_size[0] = h->sp_size[1] = 0;
     h->mem = ZV_MEM_ALL;
-    h->ndisk = h->nsave = h->lost = h->boot = h->dirty = 0;
+    h->ndisk = h->nsave = h->lost = h->boot = h->dirty = h->ro = 0;
     h->save_end = size;
     for (zu32 i = 0; i < ZV_MAXDISK; i++)
         h->root[i] = h->img[i].off = h->img[i].size = h->img[i].nx = 0;

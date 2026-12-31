@@ -1121,6 +1121,7 @@ static void disk_tools(const char *one, int text)
 static int unpack_set(int n, char **img, const char *dir, const char *name, struct dk_set *s)
 {
     char num[16], *q;
+    int sect = 0;
     for (s->n = 0; s->n < n; s->n++) {
         snprintf(num, sizeof num, "%d", s->n + 1);
         q = pj(dir, num);
@@ -1129,17 +1130,17 @@ static int unpack_set(int n, char **img, const char *dir, const char *name, stru
         if (!(s->d[s->n].kind & DK_FILES))
             sys_rmdir(q);
         free(q);
-        if (s->d[0].own || !(s->d[0].kind & DK_FILES))
-            s->d[s->n].kind |= DK_ADF;    /* (d138 9.2) such a program reads its other disks by sectors too */
-        if (s->d[s->n].kind & DK_ADF) {
-            snprintf(num, sizeof num, "%d.adf", s->n + 1);
-            q = pj(dir, num);
-            int r = copy_image(img[s->n], q);
-            if (r < 0)
-                fail(q, zstrerror(r));
-            free(q);
-        }
+        sect |= (!s->n && s->d[0].own) || !(s->d[s->n].kind & DK_FILES);
         dprintf(1, "disk %d: %s%s\n", s->n + 1, s->d[s->n].vol[0] ? s->d[s->n].vol : img[s->n], s->d[s->n].kind & DK_FILES ? "" : " (no files: an image only)");
+    }
+    for (int i = 0; i < n && sect; i++) {   /* (d138 9.2, 9.9) such a program reads its other disks by sectors too */
+        s->d[i].kind |= DK_ADF;
+        snprintf(num, sizeof num, "%d.adf", i + 1);
+        q = pj(dir, num);
+        int r = copy_image(img[i], q);
+        if (r < 0)
+            fail(q, zstrerror(r));
+        free(q);
     }
     /* how it starts: by its script; from its boot block when there is none and the boot code is its own (step 2) */
     char *one = pj(dir, "1"), *sd = sub(one, "S"), *sf = sd ? sub_kind(sd, "Startup-Sequence", 0) : 0, *st = sf ? zslurp(sf, 32768, 0) : 0;

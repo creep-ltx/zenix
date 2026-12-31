@@ -62,6 +62,7 @@ void zb_td_init(u32 base)
     chg.tail = 0;
     chg.tailpred = (struct znode *)&chg.head;
     w.off = ~0u;
+    w.armed = HDR->boot == 2;           /* (the program was read from disk 1 by its file) */
 }
 /* FindResident (-96): ZINE has no resident modules but, for a boot block, dos.library's: AmigaDOS's own boot block looks
  * it up and gives its rt_Init back to say "go on with AmigaDOS" (diskstart.c compares it) */
@@ -72,9 +73,9 @@ u32 zb_FindResident(const char *name)
     /* intuition's too: boot blocks that hide the first Shell window look for the Workbench screen's name in the ROM from
      * there on (Electric Lifeforms), without an end to the search */
     static const struct { u16 match; u8 rest[24]; char names[28]; } itag = { 0x4AFC, { 0 }, "Workbench Screen\0Workbench" };
-    if (zb_td_base && name && zv_same(name, 17, "intuition.library") && !name[17])
+    if (HDR->boot == 1 && name && zv_same(name, 17, "intuition.library") && !name[17])
         return (u32)&itag;
-    if (!zb_td_base || !name || !zv_same(name, 11, "dos.library") || name[11])
+    if (HDR->boot != 1 || !name || !zv_same(name, 11, "dos.library") || name[11])
         return c_FindResident(name);
     u8 *t = (u8 *)tag;
     *(u16 *)t = 0x4AFC;
@@ -154,8 +155,8 @@ static s8 transfer(const u8 *io, int d, int write)
         return BADADDRESS;
     }
     if (write) {
-        if (e->nx)
-            return WRITEPROT;           /* it stayed on the disk (d29 16.23): read only */
+        if (e->nx || HDR->ro & 1u << d)
+            return WRITEPROT;           /* it stayed on the disk (d29 16.23), or its files are what is kept (9.9) */
         zmemcpy((u8 *)HDR + e->off + at, b, n);
         HDR->dirty |= 1u << d;
         return 0;
@@ -221,7 +222,7 @@ static void watch(u16 cmd, const u8 *io)
         w.since = now, w.polls = 0;
         if (cmd == 2)
             w.armed = 1, w.off = OFFS(io), w.len = LEN(io);
-        w.wrote |= cmd == 3 || cmd == 11;
+        w.wrote |= (cmd == 3 || cmd == 11) && !(drv[0].disk >= 0 && HDR->ro & 1u << drv[0].disk);     /* (refused: not written) */
         return;
     }
     if (++w.polls < 5 || now - w.since < WAITING || !w.armed || w.wrote || w.others || drv[0].disk < 0)
@@ -295,7 +296,7 @@ void zb_td_beginio(u8 *io)
         if (!e)
             err = NODISK;
         else
-            ACT(io) = e->nx != 0;
+            ACT(io) = e->nx || HDR->ro & 1u << v->disk;
         break;
     case 18:                            /* TD_GETDRIVETYPE: DRIVE3_5, or the high density one */
         ACT(io) = e && e->size > 901120 ? 3 : 1;

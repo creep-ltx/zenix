@@ -250,6 +250,15 @@ driver, experimental; the A3000 SCSI.)
 **Phase 7 - Polish and release.** Documentation, public repository, release images (the licence is decided:
 DESIGN.md D9).
 
+## Wishes (not started, no order)
+- **ScummVM** (partner, 2026-12-31: "ScummVM needs to be available for Zenix. Add it to the wishlist"): the free Beneath a Steel Sky and other point and
+  click adventures as a native program. It is a large C++ program, and Zenix has no C++ library yet; its size, its memory and its speed on a real
+  68k are to be found out first, in a design note, with the oldest engines alone (SCUMM, Sky) as the smallest useful build.
+- **A game's own hard disk installer** (from what the partner said of Beneath a Steel Sky's, 2026-12-31): such an installer is a program of the game's, no script. It
+  would need a volume that looks like a hard disk to copy to (in a set's session there is none), and what it made there would have to become a line
+  in the menu. For games that load from floppies by the hardware it is the only way they can run (d138 9.9). Only an installer that reads its disks through AmigaDOS
+  or trackdisk.device can work. None has been tried: no such disk was at hand.
+
 ## Open questions
 
 - **The reference machine (partner, 2026-12-22):** Zenix should feel quick, responsive and work really well on a

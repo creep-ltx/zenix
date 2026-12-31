@@ -340,7 +340,9 @@ DESCRIPTION
     for another disk in DF0: gets the next one by itself after about three
     seconds, round and round until it is the right one; Amiga+F1 to
     Amiga+F10 put disk 1 to 10 into DF0: at once, with Shift disk 11 to
-    20.
+    20. When only another disk has no AmigaDOS files, the set starts by
+    its files and has trackdisk.device all the same; a disk with files is
+    then write-protected there (docs/d138-adf.md 9.9).
     Many popular demos, and likely many games, drive the floppy hardware
     themselves: those cannot work, the screen stays black or the program
     gives up. A set that does not fit in memory is not started; an image

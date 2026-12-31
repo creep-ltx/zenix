@@ -250,10 +250,10 @@ and then what they wrote is lost with the restart (9.7).
 ### 9.2 Which images are kept
 As in 8.2, and: when disk 1 has boot code of its own or no files, **every** disk's image is kept (`files,adf`), since such a program reads disk 2 by
 sectors too. The copies are the set's own; the user's ADF files are never written. `start disk` is written whenever disk 1 has boot code of its own,
-also with a startup-sequence beside it: CyberRace's program looks for what its boot block left behind, and a boot block that wants AmigaDOS says so (9.5).
+also with a startup-sequence beside it (a set with a disk without files keeps every image too, 9.9): CyberRace's program looks for what its boot block left behind, and a boot block that wants AmigaDOS says so (9.5).
 
 ### 9.3 The images in the volume
-A set started from its boot block gets its images into ZINE's volume (a set started by its files gets none: its programs find no `trackdisk.device`, as before). They
+A set started from its boot block gets its images into ZINE's volume (a set started by its files gets them only when a disk has no files, 9.9; else its programs find no `trackdisk.device`). They
 have no entries; the header has a table (`zv_hdr.img[12]`: place, size, runs), and they lie last in the block, after `save_end`, where the records of what was
 saved (8.6) have to stop. `zine` keeps its own copy of the table from before the hand-over, since the program can write over the volume's.
 The images come first in the budget (half the free fast RAM), disk 1 before the others. One that does not fit is left on an IDE disk and read in the session
@@ -261,7 +261,7 @@ The images come first in the budget (half the free fast RAM), disk 1 before the 
 to be missing. The disks' files go in only when they fit beside the images. An image is taken only when it is a regular file the user can read, of 880 KB or 1,760 KB.
 
 ### 9.4 trackdisk.device (`user/zine/btrack.c`, public interface: devices/trackdisk.h, the RKRM Devices manual)
-There only for such a set; else `OpenDevice` fails as before. Units 0-3 are disks 1-4 (9.6 for more); a unit without a disk of the set does not
+There only for such a set and those of 9.9; else `OpenDevice` fails as before. Units 0-3 are disks 1-4 (9.6 for more); a unit without a disk of the set does not
 open. Everything is done inside BeginIO, at once. Commands:
 - `CMD_READ`, `CMD_WRITE`, `TD_FORMAT` and their `ETD_` forms: length and offset multiples of 512, inside the image, else
   `IOERR_BADLENGTH`, `IOERR_BADADDRESS`; no bytes is no error. The buffer must be even and the program's to write (chip RAM, or fast RAM in its memory plan: `zb_mine`), else
@@ -317,5 +317,20 @@ popular demos): for those the count can only grow with step 4.
 **A correction to section 2's "from memory" column:** the disk itself was also in DF1: there, and a loader that looks through the drives by hardware found it (Rink a Dink, HAM
 Eager). The number for popular OCS demos is too high by those.
 
-### 9.9 Left out of step 2
+### 9.9 A program from a file, the other disks by sectors (2026-12-31)
+Some games have a first disk with files and a startup-sequence, and data disks without a filesystem. When any disk of a set has no files, every
+disk's image is kept, and a program of the set gets `trackdisk.device` also when it was started from its file. The set still starts by its script:
+- its files are counted first, then the images, those of the disks without files before the others;
+- a disk whose files are there is write protected by sectors: its files are what is kept. The others are written and kept as in 9.7;
+- the disk change of 9.6 starts from a disk 1 that counts as read. A refused write is no write;
+- `FindResident`'s two answers (9.5) are for a start from the boot block only.
+
+A set installed before this has no image of disk 1: its DF0: is empty for such a program until it is added again. Not in a window: a guest has no `trackdisk.device`.
+
+**A real one (FS-UAE):** Nippon Safes, Inc. (Dynabyte 1992, freeware, five disks, from ScummVM's page). Before, it asked for disk 2 for ever. Now it finds its
+disks through the device, then loads by the drive's hardware and gives up (code 10): from floppies it needs step 4. Its own installer (inside its program) makes a file of each
+data disk and an empty file HARDDISK, and reads the disks by hardware too. With those files made by hand it starts under `zine -t`, to its choice of language.
+So a game's own installation can be what runs where its floppies cannot; an installer that copies through AmigaDOS or the device has not been tried yet.
+
+### 9.10 Left out of step 2
 Raw reads (MFM), the drive's hardware (step 4), and DMS images.

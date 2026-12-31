@@ -51,9 +51,10 @@ struct zv_hdr {
      * after this header on, in place of the entries and the files; lost: files there was no room for */
     zu32 nsave, lost;
     /* d138 9.3: the images of the disks (size 0: none), last in the block; the records of what was saved end before
-     * save_end. boot: the set starts from disk 1's boot block; dirty: the images the program wrote to (a bit a disk) */
+     * save_end. boot: 1 the set starts from disk 1's boot block, 2 by its files and has disks
+     * of sectors too (9.9); dirty: the images the program wrote to (a bit a disk); ro: those it may not (their files are there) */
     struct zv_img { zu32 off, size, nx; } img[ZV_MAXDISK];     /* nx: as zv_ent's */
-    zu32 save_end, boot, dirty;
+    zu32 save_end, boot, dirty, ro;
 };
 #define ZV_MEM_ALL  0u                  /* every free chip and fast block */
 #define ZV_MEM_CHIP 1u                  /* chip RAM only, as AmigaOS's NoFastMem leaves a program */
