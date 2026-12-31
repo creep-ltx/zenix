@@ -778,3 +778,7 @@ one than the installed).
 memory: killed, the memory unchanged), `spsig` (two processes always in the package, one with a signal every tick: every
 answer right, both get their share), the older checks beside them, and `zfpux` in a window (38 instructions). Stepping with
 zdb over such an instruction is not tested. **Next:** the Apollo 1260's 68060, and the PiStorm posing as a 68060.
+
+**Emu68:** its FPU registers have 64 bits, too few for the packages' own sums (its session saw sin(700) = -3.6e30 with
+another package, 2026-12-31). It does FSIN, the logarithms and packed decimal itself and they never trap by default, so
+the package is not asked for them; posing as a 68060 it lets FScc, FMOVECR, FMOD, FSCALE and the like trap, which are safe.
