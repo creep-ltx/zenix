@@ -459,8 +459,8 @@ $(BUILD)/zenix-ram.adf: $(BUILD)/bootblock.bin $(BUILD)/kernel.bin $(BUILD)/root
 # and the other disks hold the set, package bundles one after another. RAMDISK_INSTALL_K: enough for those programs and /tmp;
 # what it takes from disk 1 is what the set does not get there (the build says how much is left). The kernel and it must fit
 # disk 1 (880 KB): 2026-12-25 they no longer did, so the graphics card drivers, the desktop's settings, ps, free and df
-# are not on it (mkdir is: the way back, zinstall --undo, asks for it). mke2fs needs 12 KB free while it fills the image.
-INSTALLAPPS := init login sh ls cat echo sync mount umount mkdir mkfs_ext2 mkfs_zenixfs fsck_ext2 fsck_zenixfs fdisk reboot zfsd zinstall
+# are not on it, nor since 2026-12-31 echo, which the shell has itself (mkdir is: the way back, zinstall --undo, asks for it). mke2fs needs 12 KB free while it fills the image.
+INSTALLAPPS := init login sh ls cat sync mount umount mkdir mkfs_ext2 mkfs_zenixfs fsck_ext2 fsck_zenixfs fdisk reboot zfsd zinstall
 # 606 since 2026-12-27 (dmesg left out: the kernel had outgrown disk 1 again, seen only by the nightly's zinstall-test).
 # 605 since 2026-12-28 (D57 23.33), 604 and then 603 since 2026-12-29 (D135, lcopy.h). Always smaller than RAMDISK_K: then a kernel that fits the RAM floppy (every build checks that) fits disk 1 too.
 RAMDISK_INSTALL_K := 603

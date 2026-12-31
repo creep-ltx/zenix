@@ -1630,14 +1630,12 @@ u32 g_NameFromLock(u32 lk, char *buf, u32 len)
     char abs[PMAX];
     const char *z = lk_abs(lk, abs);
     const char *best = "Zenix", *rest = z + 1;
-    u32 bl = 1;                         /* (an assign to "/", as Home: is with HOME=/, never names the root) */
-    for (int i = 0; i < NASSIGN; i++) {
-        if (!as[i].name[0] || !strcmp(as[i].name, "Zenix"))
+    for (int i = 0; i < NASSIGN; i++) { /* a volume and the whole way, never an assign (29.19); RAM: is a volume too */
+        if (strcmp(as[i].name, "RAM"))
             continue;
         u32 l = strlen(adir(i, 0));
-        if (l > bl && !strncmp(z, adir(i, 0), l) && (z[l] == 0 || z[l] == '/')) {
-            best = as[i].name, rest = z + l + (z[l] == '/'), bl = l;
-        }
+        if (l > 1 && !strncmp(z, adir(i, 0), l) && (z[l] == 0 || z[l] == '/'))
+            best = "RAM", rest = z + l + (z[l] == '/');
     }
     if (!buf || (u32)snprintf(buf, len, "%s:%s", best, rest) >= len) {
         ioerr(212);

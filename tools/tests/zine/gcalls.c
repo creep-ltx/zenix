@@ -742,6 +742,7 @@ static void check_dirname(void)
     u32 r = C(Dos, -402, _r[D1] = C(Dos, -600), _r[D2] = (u32)nm, _r[D3] = sizeof nm), n = len(nm), bad = 0;     /* NameFromLock */
     for (u32 i = 0; i + 1 < n; i++)
         bad |= nm[i] == '/' && (nm[i + 1] == '.' || nm[i + 1] == '/');
+    bad |= differ(nm, "Zenix:", 6) << 1;               /* the volume, never an assign's name (d57 29.19) */
     ok("program dir's name", r && n > 1 && !bad && nm[n - 1] != '/' && nm[n - 1] != '.', n, bad);
 }
 /* potgo.resource: the mouse port's bits are the system's, the others free once (the same on 3.1 and 3.2) */

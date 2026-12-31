@@ -5298,3 +5298,8 @@ values in D0, D1, A0 and A1. The same on both, and ZINE keeps at least these: `S
 `ClearScreen` keep A1; `SetFont` and `TextLength` A0; `Move` and `ReportMouse` all four; `SetSoftStyle` D0 and A1; `ScrollRaster` and `SetRast` D0. (New here: `SetFont`,
 `ClearEOL`, `ReportMouse`.) A screen title a program writes into the structure by hand shows at `ShowTitle`, not at `RefreshWindowFrame` (measured on both).
 `zine -t` had no `ReportMouse`: it has now. Checked by `gcalls registers after a call`, in both modes.
+
+### 29.19 A lock's name is the volume's (2026-12-31)
+`NameFromLock` (and what uses it: `NameFromFH`, `GetCurrentDirName`) gave the longest assign's name, so the program's own folder was `PROGDIR:`. AS-UpDown and
+AS-Montana II put `/data/standard.iff` behind it, which then means the folder above, found no picture and stayed empty. AmigaOS never answers with an assign: it is
+the volume and the whole way now, `Zenix:games/AS-UpDown`, or `RAM:` for what lies there. Checked by `gcalls program dir's name`.
