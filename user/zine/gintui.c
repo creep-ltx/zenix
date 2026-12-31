@@ -961,7 +961,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         case 0xD: target = (u8 *)d; break;          /* WA_CustomScreen (20.5) */
         case 0xE: super = (u8 *)d, fl = d ? fl | 0x80 : fl & ~0x80u; break;     /* WA_SuperBitMap (29.1) */
         case 0xC: stitle = (const char *)d; break;  /* WA_ScreenTitle */
-        case 0x15: pubname = (const char *)d, named = 1; break;     /* WA_PubScreenName */
+        case 0x15: pubname = (const char *)d, named = 1, target = 0; break;     /* WA_PubScreenName: before
+                                         * nw_Screen, whatever that holds (WBsteroids: 2) */
         case 0x16: target = d ? (u8 *)d : defpub[0] && gx_zs ? gx_zs->pub(defpub, 0) : 0; break;  /* WA_PubScreen
                                          * (0: the default public screen) */
         case 0x17: fallback = d != 0; break;        /* WA_PubScreenFallBack */

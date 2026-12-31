@@ -5395,3 +5395,10 @@ memory, where Workbench has put `diskfont.library`, and gives that one. Here the
 a path with no file behind it gives the runtime's own library of that name, if there is one; a file at the path is still what is loaded when there is one.
 
 **Checks:** `ggfx` "library path" (part a); Audio Gallery's title picture.
+
+### 29.30 A public screen by its name before the NewWindow's Screen (2026-12-31)
+
+WBsteroids opens its window with a `NewWindow` whose `Type` is `PUBLICSCREEN` and whose `Screen` field holds 2, and names the screen in `WA_PubScreenName`. AmigaOS
+goes by the name. Here the 2 was taken for the screen and the window refused, so the game ended with nothing said. The name goes first now.
+
+**Checks:** `gcalls` "junk screen" (part a); WBsteroids.

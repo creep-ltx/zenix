@@ -2088,6 +2088,14 @@ int gmain(void)
         else
             ok("registers after a call", 0, 0, 0);
     }
+    {   /* WA_PubScreenName goes before a NewWindow's Screen with junk in it (d57 29.30) */
+        static u16 nw[24] = { 20, 30, 100, 50, 0xFFFF, [16] = 2, [19] = 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 2 };
+        static u32 nt[] = { 0x80000078u, (u32)"Workbench", 0 };
+        u32 w = C(Int, -606, _r[A0] = (u32)nw, _r[A1] = (u32)nt);
+        ok("junk screen", w != 0, w, 0);
+        if (w)
+            C(Int, -72, _r[A0] = w);
+    }
     check_assign();
     check_mkdir();
     check_prefs();
