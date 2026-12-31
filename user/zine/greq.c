@@ -273,14 +273,16 @@ u32 g_AutoRequest(u8 *parent, const u8 *body, const u8 *pos, const u8 *neg)
  * the left button; a dead-end alert only tells (FALSE) */
 u32 g_DisplayAlert(u32 num, const u8 *s, u16 h)
 {
-    (void)h;
     char *t = (char *)gx_alloc(TMAX, MEMF_PUBLIC | MEMF_CLEAR);
     if (!t)
         return 0;
-    u32 n = 0;
+    u32 n = 0, y = 0;
     for (int more = s != 0; more && n < TMAX - 64;) {
+        if (n && (s[2] >= h || ((u32)s[0] << 8 | s[1]) >= 640))
+            break;                      /* below the box or right of it: QuadraComposer's list has no end (d57 29.11) */
         if (n)
-            t[n++] = '\n';
+            t[n++] = s[2] == y ? ' ' : '\n';
+        y = s[2];
         for (s += 3; *s; s++)
             if (n < TMAX - 2)
                 t[n++] = (char)*s;

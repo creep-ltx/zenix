@@ -80,6 +80,8 @@ static u8 *pool;                        /* the IntuiMessages (IDCMP), allocated 
 #define NMSG 32
 #define MSGSIZE 60                      /* IntuiMessage 52, eim_TabletData 4, the dead-key bytes IAddress points to */
 static u32 frames;
+#define DOSTRUE ((u32)-1)
+void c_Delay(u32 ticks);                /* blibs.c */
 
 static void update(void)
 {
@@ -117,6 +119,26 @@ void zi_key(u8 sdr)
 /* the USA keymap, RawKeyConvert, MapRawKey and MapANSI: bkeys.c (shared with the guest runtime, D57 14.5) */
 
 u32 c_PeekQualifier(void) { return qual; }
+
+/* WaitForChar(fh d1, microseconds d2) (-204): the console's input is empty (Read says its end at once), but a key pressed
+ * since the last call ends the wait with yes: programs that run until a key is pressed ask so (mod.not, d29 16.37) */
+u32 c_WaitForChar(u32 fh, u32 usec)
+{
+    static u16 seen;
+    if (fh != Z.in_fh && fh != Z.out_fh)
+        return DOSTRUE;                 /* a file: a read does not wait */
+    for (u32 left = usec / 20000 + (usec % 20000 != 0);; left--) {
+        while (seen != (KRING(114) & 124)) {
+            u16 c = KRING(116 + seen);
+            seen = (seen + 4) & 124;
+            if (c < 0x60)               /* a key down, no qualifier */
+                return DOSTRUE;
+        }
+        if (!left)
+            return 0;
+        c_Delay(1);
+    }
+}
 
 /* ---- the windows (intuition: blibs.c's OpenWindow and CloseWindow tell us); the active one is the last opened or
  * the one ActivateWindow names ---- */

@@ -19,6 +19,7 @@
 #define ZENIX_KERNEL_CARD
 #include "card.h"
 #include "cardproto.h"
+#include "rtcdigits.h"
 
 #define ADKCONR REG16(0xDFF010)
 
@@ -104,17 +105,15 @@ static int allowed(void)
 }
 long gcon_lend(void);                   /* D88 (gcon.c): the screen lent for the session -> 0, -EBUSY */
 
-/* the battery clock's minutes and seconds as seconds (0-3599), read until two readings agree (no rollover between);
- * the same nibbles on the MSM6242 and the RP5C01 (rtc.c) */
-static u32 rtc_ms(void)
+/* the battery clock's time of day in seconds (rtc.c holds the chip while it reads) */
+s32 rtc_call(u32 op, struct urtc *u);      /* rtc.c: SYS_rtc (D121) */
+static u32 rtc_day(void)
 {
-    u32 a = ~0u, b = 0;
-    for (int k = 0; k < 4 && a != b; k++) {
-        b = a;
-        volatile const u8 *r = (volatile const u8 *)0xDC0003;
-        a = ((r[12] & 7) * 10 + (r[8] & 15)) * 60 + (r[4] & 7) * 10 + (r[0] & 15);
-    }
-    return a % 3600;
+    struct urtc u;
+    if (rtc_call(RTC_READ, &u))
+        return 0;
+    u32 t = u.n[5], h = u.h24 ? (t & 3) * 10 + u.n[4] : ((t & 1) * 10 + u.n[4]) % 12 + (t & u.pm ? 12 : 0);
+    return ((h * 60 + (u.n[3] & 7) * 10 + u.n[2]) * 60 + (u.n[1] & 7) * 10 + u.n[0]) % 86400;
 }
 
 /* what go() below sums; the running process's table of regions is a block of its own (D129), so it is summed by itself */
@@ -168,7 +167,7 @@ static long go(const struct uzine_go *g)
     if (e < 0 && e != -EINVAL)
         goto out;
     a.layout = ZINE_LAYOUT;
-    u32 rt0 = rtc_ms();
+    u32 rt0 = rtc_day();
     drv_zine();                         /* 7.2 step 6: the network's devices stopped, their drivers die after */
     kprintf("zine: filesystems synced; handing the machine to an Amiga program\n");
     klog_set_reason(KLOG_END_ZINE);     /* 7.2 step 7: a cold start during the session says why (9.4) */
@@ -223,12 +222,16 @@ static long go(const struct uzine_go *g)
     fd_zine();                          /* the head position unknown, the track cache dropped, the disks changed */
     ide_zine();                         /* Gayle's IDE interrupt enable and latch */
     input_init();                       /* the mouse counters read afresh: the program's moves are no jump */
-    if (rtc_ok) {                       /* 9.7: the battery clock's minutes and seconds correct the CIA-A count */
-        s32 d = (s32)((rtc_ms() + 3600 - rt0) % 3600) - (s32)(zine_secs % 3600);
-        d = d > 1800 ? d - 3600 : d < -1800 ? d + 3600 : d;
-        if ((s32)zine_secs + d >= 0)    /* a program that set or stopped the clock: the CIA-A count stands */
+    if (rtc_ok) {                       /* 9.7: the battery clock corrects the CIA-A count */
+        u32 e = (rtc_day() + 86400 - rt0) % 86400;
+        s32 d = (s32)(e - zine_secs % 86400);
+        d = d > 43200 ? d - 86400 : d < -43200 ? d + 86400 : d;
+        if (d > 1800 || d < -1800)      /* the program set or stopped the counter: the battery clock alone */
+            zine_secs = e;
+        else if ((s32)zine_secs + d >= 0)
             zine_secs += (u32)d;
-    }
+    } else if (zine_secs > 43200)       /* no battery clock, and over 12 hours: set by the program, most likely; not used */
+        zine_secs = 0;
     INTENA = 0x7FFF;
     INTENA = (u16)(INTF_SETCLR | (ena & 0x7FFF));
     DMACON = 0x07FF;

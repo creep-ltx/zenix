@@ -769,7 +769,8 @@ do not fire in a burst. The wall clock is moved on by the session's length, from
 (demos almost never write it). Its source on the A1200 (the vertical sync or the power line's tick: the HRM names both)
 is **not established** (step 0 records it); if it is the vertical sync, a demo that switches to NTSC or a 31 kHz mode
 changes its rate by 20-40 %. So: the TOD count is checked against the battery clock where there is one, which wins on
-any disagreement of more than a few seconds; with no battery clock the TOD time is used and the log marks the clock
+any disagreement of more than a few seconds (its whole time of day since 2026-12-31: `mod.not` sets the counter, which then said 93 hours; a
+disagreement of more than half an hour means that, and the battery clock's difference alone counts; with none, a count of over 12 hours is not used and the clock stays behind); with no battery clock the TOD time is used and the log marks the clock
 "approximate after ZINE"; a TOD that went backwards is not used, the clock stays behind and the log says so
 (`sntp` puts it right). The TOD is read most significant byte first (it latches on that read until the least
 significant one, HRM CIA chapter). Network peers may give up on a connection meanwhile; bytes sent to the serial port
@@ -2752,6 +2753,17 @@ AmigaOS takes the server's node off its list whatever number the call gives. Tel
 that for no interrupt and did nothing, the game added the same server again, and the chain then pointed at itself: the
 machine hung in the interrupt. The node is now looked for in the chains, in both modes, and left alone when it is on
 none. *Seen* in FS-UAE: its title picture. *Verified*: `gcalls interrupt server off`, in the whole machine and in a window.
+
+### 16.36 An overlay part's table size, and Emu68 as a 68060 (2026-12-31)
+
+MechForce's linker wrote the last hunk's slot, not one more, as each overlay part's table size. AmigaOS goes by the table
+the supervisor hands it, and so does ZINE now: the root's table bounds the part, its own number is not looked at (both
+modes; `zovl`'s node B has that form). The 68060's package (16.14) is also loaded under Emu68 when it poses as a 68060.
+
+### 16.37 WaitForChar (2026-12-31)
+`mod.not` plays until a key is pressed in its Shell window: it asks `WaitForChar`. The whole machine has no Shell window to type in and its input is empty, but a key pressed
+since the last call now answers yes; without one the call takes its time and answers no. A file never waits. Checked by `gcalls no key to wait for`.
+The same program sets CIA-A's clock: 9.7.
 
 ## 17. Questions for the owner (what ZINE should be)
 

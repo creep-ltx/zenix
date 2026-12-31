@@ -42,6 +42,7 @@
     .if \n
     lea     4*\n(%sp),%sp
     .endif
+    tst.l   %d0                     /* the flags say what d0 does: programs branch on them (Sorksemmelvostek, d57 29.8) */
 .endm
 .macro CF name, fn, n, r:vararg
     CFB     \name, \fn, \n, \r

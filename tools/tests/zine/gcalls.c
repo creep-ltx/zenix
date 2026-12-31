@@ -1695,6 +1695,93 @@ static void check_intserver(void)
     }
     ok("interrupt server off", a[0] && a[1], a[0], a[1]);
 }
+/* the condition codes after a call: as d0's value sets them (d57 29.8) */
+static u32 flags_after(void *base, s32 lvo, u32 d0v, u32 d1v)
+{
+    register u32 d0 __asm__("d0") = d0v;
+    register u32 d1 __asm__("d1") = d1v;
+    register u8 *a0 __asm__("a0") = (u8 *)base + lvo;
+    register void *a6 __asm__("a6") = base;
+    __asm__ volatile("jsr (%2)\n\tseq %1\n" : "+d"(d0), "+d"(d1), "+a"(a0) : "a"(a6) : "a1", "cc", "memory");
+    return (d1 & 0xFF) << 1 | (d0 == 0);        /* 0x1FF: Z and d0 is 0; 0: neither */
+}
+/* ReadArgs from a buffer: a template of 40 items, 40 words to a /M item, words behind its keyword, a list of numbers */
+static u32 rargs(const char *t, u32 *v, const char *line)
+{
+    static u32 rd[8];
+    u32 n = 0;
+    while (line[n])
+        n++;
+    for (int i = 0; i < 8; i++)
+        rd[i] = 0;
+    for (int i = 0; i < 40; i++)
+        v[i] = 0;
+    rd[0] = (u32)line, rd[1] = n;
+    return C(Dos, -798, _r[D1] = (u32)t, _r[D2] = (u32)v, _r[D3] = (u32)rd);
+}
+static void check_readargs(void)
+{
+    static u32 v[40];
+    static char t[200], w[100];
+    int k = 0;
+    for (int i = 0; i < 40; i++) {      /* "FA/S,FB/S,...": names of two letters */
+        t[k++] = (char)('F' + i / 20), t[k++] = (char)('A' + i % 20), t[k++] = '/', t[k++] = 'S';
+        t[k++] = i < 39 ? ',' : 0;
+    }
+    u32 r = rargs(t, v, "GT FB\n"), a = r && v[39] && v[1] && !v[0] && !v[38];
+    if (r)
+        C(Dos, -858, _r[D1] = r);
+    for (k = 0; k < 80; k += 2)
+        w[k] = 'x', w[k + 1] = ' ';
+    w[80] = '\n';
+    r = rargs("NAMES/M,LAST/A", v, w);
+    if (r) {
+        u32 *m = (u32 *)v[0];
+        for (k = 0; m && m[k]; k++)
+            ;
+        a |= (k == 39 && v[1] && *(char *)v[1] == 'x') << 1;
+        C(Dos, -858, _r[D1] = r);
+    }
+    r = rargs("NAMES/M,TO/K", v, "NAMES one two TO three four\n");
+    if (r) {
+        u32 *m = (u32 *)v[0];
+        a |= (m && m[0] && m[1] && m[2] && !m[3] && *(char *)m[1] == 't' && *(char *)m[2] == 'f') << 2;
+        C(Dos, -858, _r[D1] = r);
+    }
+    r = rargs("N/M/N", v, "5 -7\n");
+    if (r) {
+        u32 *m = (u32 *)v[0];
+        a |= (m && m[0] && m[1] && !m[2] && *(s32 *)m[0] == 5 && *(s32 *)m[1] == -7) << 3;
+        C(Dos, -858, _r[D1] = r);
+    }
+    ok("long templates and lists", a == 15, a, r);
+    /* the finer rules, as measured on 3.1 and 3.2 (d57 29.10): the first two items and IoErr */
+    static const struct { const char *t, *line, *v0, *v1; u32 err; } ra[] = {
+        { "PP,MM/M,Q", "", "-", "0", 0 }, { "PP,QQ", "u;v w\n", "u", "-", 0 }, { "PP,QQ", "PP = u\n", "u", "-", 0 }, { "PP,QQ", "PP=u=v\n", "u", "v", 0 },
+        { "PP,QQ", "u = v\n", 0, 0, 120 }, { "PP,QQ", "\"u v\n", 0, 0, 120 }, { "PP,QQ", "\"PP\" \"q*\"x\"\n", "PP", "q\"x", 0 }, { "PP,QQ", "PP 3 PP\n", 0, 0, 117 },
+        { "PP,QQ", "PP 3 PP 4\n", 0, 0, 118 }, { "PP/N", "+5\n", 0, 0, 115 }, { "PP,FF/F", "u a  \"b c\"  \n", "u", "a  \"b c\"", 0 }, { "PP,FF/F", "FF\n", "-", "", 0 },
+        { "PP/T,QQ", "PP maybe\n", 0, 0, 117 }, { "M1/M,M2/M", "a\n", 0, 0, 114 }, { "PP,TO/K", "x TO\n", 0, 0, 117 }, { "PP,LL/A", "x\n", 0, 0, 116 } };
+    int bad = 0;
+    for (u32 i = 0; i < sizeof ra / sizeof ra[0]; i++) {
+        r = rargs(ra[i].t, v, ra[i].line);
+        u32 e = C(Dos, -132);
+        if (ra[i].err ? r || e != ra[i].err : !r)
+            bad |= 1 << i;
+        for (int j = 0; r && j < 2; j++) {
+            const char *x = j ? ra[i].v1 : ra[i].v0;
+            if (x && (seq(x, "-") || seq(x, "0") ? v[j] != 0 : !v[j] || !seq(x, (const char *)v[j])))
+                bad |= 1 << i;
+        }
+        if (r)
+            C(Dos, -858, _r[D1] = r);
+    }
+    ok("arguments as on AmigaOS", !bad, (u32)bad, 0);
+}
+static void check_flags(void)
+{
+    u32 f = flags_after(Sys, -198, 64, 1 << 16), g = flags_after(Sys, -198, 0x7FFFFF00, 2);     /* AllocMem: had, refused */
+    ok("flags after a call", f == 0 && g == 0x1FF, f, g);
+}
 /* CopyMem to an address cut to 16 bits, below and above 0 (d57 29.6, VTrainer): left out, the source as it was */
 static void check_cutcopy(void)
 {
@@ -1789,6 +1876,8 @@ int gmain(void)
         check_assign();
         check_mkdir();
         check_prefs();
+        check_flags();
+        check_readargs();
         check_intserver();
         if (!drawing)
             check_cutcopy();
@@ -1801,6 +1890,11 @@ int gmain(void)
         check_d1();
         check_misc();
         check_screens();
+        u32 in = C(Dos, -54), wc = C(Dos, -204, _r[D1] = in, _r[D2] = 30000);
+        ok("no key to wait for", !wc, in, wc);
+        *(volatile u8 *)0xBFEA01 = 0;                       /* CIA-A's clock set back, as mod.not does (d29 9.7) */
+        *(volatile u8 *)0xBFE901 = 0;
+        *(volatile u8 *)0xBFE801 = 0;
         pr("gcalls: end\n", 0, 0, 0);
         return 0;
     }
@@ -1843,6 +1937,8 @@ int gmain(void)
     check_assign();
     check_mkdir();
     check_prefs();
+    check_flags();
+    check_readargs();
     check_intserver();
     if (!drawing)
         check_cutcopy();

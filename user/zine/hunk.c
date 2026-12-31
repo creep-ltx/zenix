@@ -227,7 +227,9 @@ static int walk1(struct walk *w, struct zh_info *inf)
         return fail(w, " uses resident libraries in its header: not supported", ~0u);
     if (!get(w, &tab) || !get(w, &first) || !get(w, &last))
         return fail(w, " is damaged (its header ends early)", ~0u);
-    if (first > last || last >= tab || last - first >= ZH_MAXHUNKS || (w->node && !first))
+    /* (an overlay part's own table size is not looked at: some linkers wrote its last slot there instead of one more,
+     * MechForce; the root's table bounds it, zh_check_rd and zh_load_node) */
+    if (first > last || (last >= tab && !w->node) || last - first >= ZH_MAXHUNKS || (w->node && !first))
         return fail(w, " is damaged (its header lists hunks it cannot have)", ~0u);
     if (tab > ZH_MAXTAB)
         return fail(w, " is too big (its hunk table has more than 16384 slots)", ~0u);

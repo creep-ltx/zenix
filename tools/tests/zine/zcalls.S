@@ -705,7 +705,7 @@ fw:       .ascii "zcalls: FWrite "
           .ascii "in two blocks.\n"
           .byte 0
 myname:   .asciz "zcalls"
-tmpl:     .asciz "FROM/A,TO/K,N=NUM/N,Q=QUIET/S,REST/M"
+tmpl:     .asciz "FROM/A,TO/K,N=NUM/K/N,Q=QUIET/S,REST/M"
 tmpl2:    .asciz "X/A,Y/A"
 csrc:     .ascii "only\n"
 s_one:    .asciz "one"

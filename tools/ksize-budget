@@ -313,7 +313,7 @@ signal    4850      0
 random    4450    410
 sock      4700   1450
 drv       7800    724
-zine      2350     16
+zine      2440     16
 gfpu        300      0
 crashlog    400      0
 cache     1800     32
@@ -355,5 +355,6 @@ embed    55250      0
 # 2026-12-29 (memset's big clears with MOVEM, eight registers at a time): + 144, TOTAL 279,850 -> 280,000.
 # 2026-12-30 (GUEST_TIMER 2: the mouse's wheel leaves CIA-A's timer B to a guest that sets it itself): proc 20,350 -> 20,450
 # 2026-12-30 (a guest's read over a page's edge into memory not its own, 68040 and 68060): mmu 26,100 -> 26,150, TOTAL 280,000 -> 280,100.
-TOTAL   280100
+# 2026-12-31 (d29 9.7: the battery clock's whole time of day after a zine -t session): zine 2,350 -> 2,440, TOTAL 280,100 -> 280,230.
+TOTAL   280230
 ROOM       800

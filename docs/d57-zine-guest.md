@@ -5227,3 +5227,31 @@ the program's is there, said once with `ZINE_GDEBUG`. It costs one compare a cal
 Telekommando calls `InitBitMap` with the BitMap in A1; A0 is on its stack. AmigaOS writes the 8 bytes before the plane pointers and no more (the autodoc: the planes are not
 initialized), which lands on arguments nobody needs again. Guest mode cleared all 40 bytes, and so the program's own pointers. It writes the 8 bytes now, as `zine -t` always did.
 Checked by `gcalls bitmap's planes kept`.
+
+### 29.8 The flags after a call (2026-12-31)
+Sorksemmelvostek calls lowlevel.library's `ElapsedTime` and branches on the condition codes without testing D0. AmigaOS promises nothing about them, but its functions
+mostly end with the answer moved to D0. Every stub that calls ZINE's C code now ends with `tst.l d0` (2 bytes each, both modes and the libraries). Checked by
+`gcalls flags after a call`.
+
+### 29.9 Programs that take the interrupts, run twice (2026-12-31)
+On a machine without protection page 0 is one for all, so a handler that a program put there is still there when the next run begins. A run at the same address then set
+the same value, ZINE saw no change (23.19) and the program waited for ever. What page 0 holds of the program's own addresses when it begins is now cleared: nothing of it
+has run yet, so it is an earlier run's. Seen once in `gcalls take` followed by `gcalls take blitter` at one address.
+
+### 29.10 ReadArgs as AmigaOS has it (2026-12-31)
+Visage's template has 57 items; ZINE took 32, and 32 words of a line. Both are counted now and the room is allocated (both modes). Then Visage thought it had been given files:
+a `/M` item that gets nothing is 0 on AmigaOS and was an empty list here. So 110 lines were run on AmigaOS 3.1 and 3.2 (the same answers), and `user/zine/bargs.c` follows them:
+- A word that is no keyword goes to the first item that takes one and has none; a `/M` item takes all that reach it (with `/K` too), before and behind its own keyword, in the
+  order of the line. A `/A` item after it that got none takes the last of them, but the list keeps one. Two `/M` items: 114.
+- `=` ends a word (`PP=u=v` is `u` for PP, then `v`); one without its keyword is 120, as is a quote without its end. `;` ends the line. A quoted word is never a keyword.
+- A keyword without its value is 117 (ZINE said 114), a keyword given twice 118 (`/S` may be), `/T` with something else than YES, NO, ON or OFF 117.
+- `/N`: digits, perhaps after a `-`, of at most 32 bits; no `+`. `/M/N` is a list of pointers to numbers.
+- `/F`: after its keyword the rest of the line as it is, quotes too; else the first word without its quotes and the rest as it is. Blanks at the end go.
+- IoErr is left alone when all is well; `CS_CurChr` is behind the line, so that the next call reads the next one.
+- `?` alone shows the template (then `RDA_ExtHelp`) and asks for the line, unless `RDAF_NOPROMPT` is set.
+
+Checked by `gcalls long templates and lists` and `arguments as on AmigaOS`. *Seen*: Visage from the Workbench asks for files to view, as on AmigaOS 3.2.
+
+### 29.11 An alert's list without an end (2026-12-31)
+QuadraComposer's text for `DisplayAlert` lacks the 0 that ends the list, so what follows in the program is read as more lines, at places outside the box, where an Amiga shows
+nothing. The requester ends at the first line outside the box now, and two texts at one height share a line.

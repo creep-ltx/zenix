@@ -276,8 +276,12 @@ void gx_vecs(void)
 {
     sys3(103, GUEST_TICKS_OP, (u32)&gx_tick, 0);
     prot_full();                        /* (asked here first: in an interrupt inside a server call the kernel says -EBUSY) */
-    for (int i = 0; i < 6; i++)
-        vec0[i] = *(volatile u32 *)(0x64u + 4u * (u32)i);
+    for (int i = 0; i < 6; i++) {
+        volatile u32 *v = (volatile u32 *)(0x64u + 4u * (u32)i);
+        if (in_program(*v))             /* left by a run that lay at the same address: the same handler set again would */
+            *v = 0;                     /* look like no change, and the program wait for ever (29.9) */
+        vec0[i] = *v;
+    }
 }
 /* 1: another task takes the CPU now (guest.c gx_signal) */
 int gx_alarm(int timer, u32 now, u32 pc, u32 sp)

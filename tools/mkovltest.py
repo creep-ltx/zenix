@@ -10,7 +10,7 @@ AmigaDOS Manual ("hunk_overlay", "Hunk Overlay Table") and the Guru Book (22.2.1
                 ordinate, initial hunk, symbol hunk, symbol offset + 4): node A, node B, and one whose seek offset
                 is the trailing data (no node there: the failing load's test)
   node A        HUNK_HEADER (hunk 2), .ova as HUNK_CODE, HUNK_BREAK
-  node B        HUNK_HEADER (hunks 2-3), .ovb as HUNK_CODE with HUNK_RELOC32SHORT, a 16-byte chip HUNK_BSS,
+  node B        HUNK_HEADER (hunks 2-3, its table size 3, the last slot, as MechForce's linker wrote it), .ovb as HUNK_CODE with HUNK_RELOC32SHORT, a 16-byte chip HUNK_BSS,
                 HUNK_BREAK
   16 bytes      "ZOVL-TRAILER-OK!" (data a program reads through its overlay file handle)
 
@@ -82,7 +82,7 @@ T = 4
 text, rdata, ova, ovb = (section(s) for s in (".text", ".rootdata", ".ova", ".ovb"))
 root = L(HDR, 0, T, 0, 1, len(text) // 4, len(rdata) // 4) + hunk(CODE, ".text") + hunk(DATA, ".rootdata")
 node_a = L(HDR, 0, T, 2, 2, len(ova) // 4) + hunk(CODE, ".ova") + L(BRK)
-node_b = L(HDR, 0, T, 2, 3, len(ovb) // 4, 4 | 1 << 30) + hunk(CODE, ".ovb", short=True) + L(BSS | 1 << 30, 4, END) + L(BRK)
+node_b = L(HDR, 0, 3, 2, 3, len(ovb) // 4, 4 | 1 << 30) + hunk(CODE, ".ovb", short=True) + L(BSS | 1 << 30, 4, END) + L(BRK)
 levels = 1
 entries = 3
 ovl_words = (levels + 2) + 8 * entries          # the offset word, the ordinates, their 0, the entries

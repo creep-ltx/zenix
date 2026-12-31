@@ -800,6 +800,7 @@ zs_AllocBitMap:
     CFDD zs_IoErr, c_IoErr, 0
     CFDD zs_SetIoErr, c_SetIoErr, 1, %d1
     CF  zs_Delay, c_Delay, 1, %d1
+    CFDD zs_WaitForChar, c_WaitForChar, 2, %d1, %d2
     /* libraries from files and what builds them (blibload.c, d29 16.8) */
     CF  zs_InitStruct, c_InitStruct, 3, %a1, %a2, %d0
     CF  zs_MakeLibrary, c_MakeLibrary, 5, %a0, %a1, %a2, %d0, %d1
