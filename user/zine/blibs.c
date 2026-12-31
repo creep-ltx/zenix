@@ -3007,20 +3007,51 @@ void c_MoveScreen(u8 *sc, s16 dx, s16 dy)
 }
 
 /* a View of the program's own (graphics' InitView/InitVPort/MakeVPort/MrgCop/LoadView, 16.13): its first ViewPort shown
- * as ZINE shows a screen, from a screen of ZINE's own made for it (the ViewPort copied in: its RasInfo, BitMap,
- * Modes, DHeight; the RasInfo's offsets and BitMap taken every frame), its ColorMap's colours loaded; 0 when the View
- * has no ViewPort with a BitMap (the display blanked) */
+ * as ZINE shows a screen, from a screen of ZINE's own made for it (the ViewPort copied in: its Modes, DHeight; its
+ * RasInfo as it was at MakeVPort or ScrollVPort, 16.40), its ColorMap's colours loaded; 0 when the View has no
+ * ViewPort with a BitMap (the display blanked) */
 static const u8 *vsrc;                  /* the ViewPort it shows */
+/* a ViewPort's RasInfo as MakeVPort read it: AmigaOS reads it there and not again, so a program may have it on its
+ * stack (Amiganitzu); the last 8 ViewPorts */
+static struct vras { const u8 *vp; u32 ri[3]; } vras[8];
+static u8 nvras;
+static u32 *vras_of(const u8 *vp)
+{
+    for (int i = 0; i < 8; i++)
+        if (vp && vras[i].vp == vp)
+            return vras[i].ri;
+    return 0;
+}
+static u32 *vras_take(const u8 *vp)
+{
+    const u32 *ri = vp && c_TypeOfMem((u32)vp) ? *(const u32 *const *)(vp + VP_RasInfo) : 0;
+    if (!ri || ((u32)ri & 1) || !c_TypeOfMem((u32)ri) || !c_TypeOfMem(ri[1]))
+        return 0;
+    u32 *to = vras_of(vp);
+    if (!to) {
+        vras[nvras].vp = vp;
+        to = vras[nvras].ri;
+        nvras = (nvras + 1) & 7;
+    }
+    to[0] = ri[0], to[1] = ri[1], to[2] = ri[2];
+    if (vscr && Z.shown == (u32)vscr && vp == vsrc)
+        *(u32 *)(vscr + SC_SIZEOF + ZSCR_EXTRA + 8) = to[2];    /* the offsets, from the next frame on */
+    return to;
+}
 static int view_show(const u8 *view)
 {
     const u8 *vp = c_TypeOfMem((u32)view) ? *(const u8 *const *)view : 0;
-    const u8 *ri = vp && c_TypeOfMem((u32)vp) ? *(const u8 *const *)(vp + VP_RasInfo) : 0;
-    const u8 *bm = ri && c_TypeOfMem((u32)ri) ? *(const u8 *const *)(ri + 4) : 0;
+    const u32 *ri = vp && c_TypeOfMem((u32)vp) ? vras_of(vp) : 0;
+    if (!ri && vp && c_TypeOfMem((u32)vp))
+        ri = *(const u32 *const *)(vp + VP_RasInfo);        /* (no MakeVPort: as it is now) */
+    const u8 *bm = ri && c_TypeOfMem((u32)ri) ? (const u8 *)ri[1] : 0;
     if (!bm || !c_TypeOfMem((u32)bm))
         return 0;
-    if (!vscr && !(vscr = (u8 *)zx_AllocMem(SC_SIZEOF + ZSCR_EXTRA, MEMF_PUBLIC | MEMF_CLEAR)))
+    if (!vscr && !(vscr = (u8 *)zx_AllocMem(SC_SIZEOF + ZSCR_EXTRA + 12, MEMF_PUBLIC | MEMF_CLEAR)))
         return 0;
     zmemcpy(vscr + SC_ViewPort, vp, 40);
+    zmemcpy(vscr + SC_SIZEOF + ZSCR_EXTRA, ri, 12);
+    *(u32 *)(vscr + SC_ViewPort + VP_RasInfo) = (u32)vscr + SC_SIZEOF + ZSCR_EXTRA;
     *(u32 *)(vscr + SC_SIZEOF + 76) = (u32)bm;
     *(u16 *)(vscr + SC_Height) = *(const u16 *)(vp + VP_DHeight);
     vscr[SC_SIZEOF] = 1;                /* its BitMap is the program's */
@@ -3032,6 +3063,7 @@ static int view_show(const u8 *view)
 void c_MakeVPort(u32 view, u8 *vp)
 {
     (void)view;
+    vras_take(vp);
     if (vp && Z.shown && vp == (u8 *)Z.shown + SC_ViewPort)
         show_screen((u8 *)Z.shown);
 }
@@ -3044,6 +3076,7 @@ void c_MrgCop(u32 view)
 }
 void c_ScrollVPort(u8 *vp)
 {
+    vras_take(vp);
     if (vp && Z.shown && (vp == (u8 *)Z.shown + SC_ViewPort || ((u32)vscr == Z.shown && vp == vsrc)))
         zb_screen_frame();
 }
@@ -3766,6 +3799,8 @@ u32 c_ChangeScreenBuffer(u8 *sc, u32 *sb)
     u8 *ri = *(u8 **)(sc + SC_ViewPort + VP_RasInfo);
     if (ri)
         *(u32 *)(ri + 4) = sb[0];
+    if (vras_of(sc + SC_ViewPort))
+        vras_take(sc + SC_ViewPort);
     if (Z.shown == (u32)sc)
         zb_screen_frame();              /* the planes from the new BitMap, from the next frame on */
     u8 *dbi = (u8 *)sb[1];
@@ -3788,8 +3823,12 @@ void c_ChangeVPBitMap(u8 *vp, u32 bm, u8 *dbi)
     if (!ri || !bm || !c_TypeOfMem((u32)ri))
         return;
     *(u32 *)(ri + 4) = bm;
-    if (Z.shown && vp == (u8 *)Z.shown + SC_ViewPort)
+    vras_take(vp);
+    if (Z.shown && (vp == (u8 *)Z.shown + SC_ViewPort || (Z.shown == (u32)vscr && vp == vsrc))) {
+        if (Z.shown == (u32)vscr)
+            *(u32 *)(vscr + SC_SIZEOF + ZSCR_EXTRA + 4) = bm;
         zb_screen_frame();
+    }
     for (u32 o = 8; dbi && c_TypeOfMem((u32)dbi) && o <= 40; o += 32) {
         u8 *rp = *(u8 **)(dbi + o + 14);
         if (rp && c_TypeOfMem((u32)rp))

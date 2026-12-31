@@ -2046,6 +2046,30 @@ int gmain(void)
         pr("gcalls: end\n", 0, 0, 0);
         return 0;
     }
+    if (as && as[0] == 'r') {           /* "ras": a View whose RasInfo was on a stack: read at MakeVPort only (d29 16.40) */
+        static u8 vw[18], bm[40];
+        static u8 vp[40] __attribute__((aligned(4)));
+        u32 cm = C(Gfx, -570, _r[D0] = 2), pl = C(Sys, -198, _r[D0] = 40 * 200, _r[D1] = 0x10002);
+        for (u32 j = 0; pl && j < 40 * 200; j += 4)
+            *(u32 *)(pl + j) = 0xFFFFFFFF;
+        C(Gfx, -390, _r[A0] = (u32)bm, _r[D0] = 1, _r[D1] = 320, _r[D2] = 200);
+        *(u32 *)(bm + 8) = pl;
+        C(Gfx, -630, _r[A0] = cm, _r[D0] = 1, _r[D1] = 0, _r[D2] = 15, _r[D3] = 0);     /* SetRGB4CM: pen 1 green */
+        C(Gfx, -360, _r[A1] = (u32)vw);
+        C(Gfx, -204, _r[A0] = (u32)vp);
+        *(u32 *)vw = (u32)vp;
+        *(u32 *)(vp + 4) = cm, *(u16 *)(vp + 24) = 320, *(u16 *)(vp + 26) = 200;
+        u32 ri[3] = { 0, (u32)bm, 0 };
+        *(u32 *)(vp + 36) = (u32)ri;
+        C(Gfx, -216, _r[A0] = (u32)vw, _r[A1] = (u32)vp);
+        *(volatile u32 *)&ri[1] = 0, *(volatile u32 *)&ri[2] = 0x00400040;      /* (what a returned routine's stack holds) */
+        C(Gfx, -210, _r[A1] = (u32)vw);
+        C(Gfx, -222, _r[A1] = (u32)vw);
+        C(Dos, -198, _r[D1] = 3000);
+        C(Gfx, -222, _r[A1] = 0);
+        pr("gcalls: ras end\n", 0, 0, 0);
+        return 0;
+    }
     if (as && as[0] == 't') {           /* "take", "take blitter": its own interrupt handler, then waiting for it: ZINE ends it (23.19, 29.4) */
         if (as[4] == ' ')
             C(Gfx, -456);               /* OwnBlitter */

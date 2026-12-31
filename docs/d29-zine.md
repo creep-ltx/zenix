@@ -2799,6 +2799,12 @@ BubbleStones (a game made with a BASIC) opens `icon.library` again and again unt
 15 in the stop line: every call answers 0, so no icon is found and none is written. A program that looks for its settings in its icon goes on with its
 own defaults; in a window (`zine -w`) the whole library is there. *Checked* by `gcalls` "icon library" in both modes.
 
+### 16.40 A ViewPort's RasInfo is read at MakeVPort (2026-12-31)
+Amiganitzu (a game with Views of its own) has the RasInfo of its title's ViewPort on the stack of the routine that builds it. AmigaOS reads it at `MakeVPort`
+and not again; ZINE read it at every `LoadView`, `MrgCop` and frame, so what came later on the stack was taken for it and the title stayed black. Now ZINE keeps a copy
+of the last 8 ViewPorts' RasInfo, taken at `MakeVPort`, `ScrollVPort`, `ChangeVPBitMap` and `ChangeScreenBuffer`. A ViewPort that never went through `MakeVPort` is
+read as it is. *Checked* by `gcalls ras` in `tools/zine-input-test.sh` (the RasInfo wiped after `MakeVPort`, the plane still in the picture).
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts
