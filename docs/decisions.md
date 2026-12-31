@@ -731,3 +731,13 @@ to build it, and with which keys: "Yes. Control escape or both mouse buttons for
 "The computer already is an Amiga, so we shouldn't emulate an Amiga", after the question whether Kickstart files would help old programs. Step 3 of
 docs/d138-adf.md (a trial of UAE) is dropped. Amiga programs run on the machine's own processor and chips: in a window with ZINE, or with the whole
 machine. Whether a drive inside Emu68 or WHDLoad is ever tried stays an open question. (The emulators the tests run in on the PC are not meant.)
+
+## 2026-12-31: lsblk (partner)
+
+"Do we have a lsblk program?", and to the question whether to add it (a small program that only reads: the disks and partitions as a tree with size,
+filesystem, label and where each is mounted): "Yes, please."
+
+## 2026-12-31: programs may use the hardware, safely (partner)
+
+"Obviously programs should be allowed to use the hardware, in a safe way", to the question whether to add the blitter and sprites for native full-screen
+programs. A rule for Zenix from now on: an ordinary program may use the chips through calls that check it. Design: docs/d139-chips-for-programs.md.

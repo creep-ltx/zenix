@@ -156,6 +156,7 @@ commit messages and the branch names.
 | D136 | A benchmark, `bench` | [d136-bench.md](d136-bench.md) |
 | D137 | A graphics card's screens and windows (8, 16 and 32 bits a pixel) for Amiga programs in Zenith | [d137-zine-rtg.md](d137-zine-rtg.md) |
 | D138 | Running disk images (ADF): steps 1 and 2 approved | [d138-adf.md](d138-adf.md) |
+| D139 | The blitter, sprites and the joystick for ordinary programs: approved, design | [d139-chips-for-programs.md](d139-chips-for-programs.md) |
 
 ## Goal
 A Unix-like system (processes, `/` filesystem, pipes, signals, a shell) for the Amiga that is fast and uses
@@ -803,3 +804,8 @@ marked in its `pad` word; graphics.library hands drawing on it to the library, s
 
 ADFs of games and demos, in ZINE and beside it: the ways, a trial of 158 disks and a proposed order.
 Steps 1 (disks as files) and 2 (from memory) are approved (2026-12-31); the designs are its sections 8 and 9. No Amiga emulator (the partner, 2026-12-31). See [d138-adf.md](d138-adf.md).
+
+## D139. The blitter, sprites and the joystick for ordinary programs (2026-12-31)
+
+Programs may use the machine's chips without root, through calls that check what they ask for: checked blits in the program's own chip RAM, hardware
+sprites on a screen of its own (D55), the joystick for the program in front. Approved, not built. See [d139-chips-for-programs.md](d139-chips-for-programs.md).

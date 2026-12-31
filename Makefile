@@ -75,7 +75,7 @@ UAPPS := diskd init sh ls cat echo pwd ps free wc grep uname hello spin crash ba
           tac rev nl fold paste comm expand mktemp realpath base64 md5sum cal time timeout kill pgrep watch tree mount umount eject mkfs_zenixfs fsck_zenixfs \
           nice renice priotest reboot bootconf cu awk svctest useradd userdel gpasswd sudo zup sigtest ptytest gcontest dpytest zdesk term netstat nettest ifconfig route ping host telnet irc mail sftp ftp \
           rz cryptotest ssh ssh-keygen wget sntp zpkg sumi maki markdown ahiru ctop zine unlha zinstall conmirror keymap screenprefs mouseprefs pidisplay files show ttf2font \
-          play modplay lsusb lua make zld zas tcc zdb \
+          play modplay lsusb lsblk lua make zld zas tcc zdb \
           frotz adventure arithmetic banner fortune hangman number rain robots tetris worm worms wump zintro
 UCFLAGS := -m68020-60 $(UFLOAT) -ffreestanding -fno-builtin -nostdlib \
            -O2 -g -Wall -Wextra -fno-strict-aliasing -fno-common -ffunction-sections -fdata-sections
@@ -117,7 +117,7 @@ STACK_init := 4096
 # -O2. About a quarter of their code (audit 2026-11-23: the room the one-system command line takes on the demo floppy)
 COLDAPPS := mkdir rmdir ln echo pwd ps free uname uptime date clear kill dmesg sleep true false env hostname id whoami \
             touch umount eject reboot ifconfig route ping host netstat df chmod stat which printf basename dirname readlink \
-            expr pgrep tree cal time seq du find man mount login su passwd sync useradd userdel gpasswd conmirror lsusb \
+            expr pgrep tree cal time seq du find man mount login su passwd sync useradd userdel gpasswd conmirror lsusb lsblk \
             fdisk mkfs_zenixfs zinstall zup ssh-keygen screenprefs input beep zdb
 $(COLDAPPS:%=$(BUILD)/%.uo) $(COLDAPPS:%=$(BUILD)/%.po): UCFLAGS += -Os
 # init is cold code (it waits for its children all its life): -Os, which also pays for /etc/daemons (DESIGN D24 7)
@@ -432,7 +432,7 @@ $(BUILD)/zenix.adf: $(BUILD)/bootblock.bin $(BUILD)/kernel.bin tools/mkadf.py
 # and disk-tool tests, so it gets a fixed short list of programs instead of everything (a new program does not need
 # adding here, and cannot overflow the image).
 RAMAPPS := init login sh ls cat echo pwd ps free wc hello crash uname df fdisk mkfs_ext2 fsck_ext2 sync mkdir rmdir rm cp mv \
-           touch head tail sleep true false chmod id whoami su passwd chown ln stat cmp date env printenv dmesg
+           touch head tail sleep true false chmod id whoami su passwd chown ln stat cmp date env printenv dmesg lsblk
 # the mount tests (tools/mounttest.sh) boot their own small floppy: the standard RAM image is full (passwd, whoami,
 # uname and touch left out 2026-10-30, no mount test runs them: the allocator's code, about 1 KB more in each program,
 # had taken the room the tests write into; 25 KB stay free, as before; rmdir, id, head and env left out 2026-11-23,
@@ -1535,6 +1535,8 @@ STACK_drv-plipbox := 8192
 $(BUILD)/usbd.uo: usb/usbd.c usb/xhci-core.c usb/core.c usb/xhci.h usb/usb.h usb/usbproto.h kernel/netproto.h kernel/hwinfo.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 $(BUILD)/lsusb.uo: usb/usbproto.h
+# a partition's filesystem by its type (user/ptype.h): mount's and lsblk's
+$(BUILD)/mount.uo $(BUILD)/lsblk.uo: user/ptype.h user/rdb.h kernel/diskproto.h
 STACK_usbd := 8192
 # genet's chip and PHY code is genet-core.c, included by genet.c (and by the host test against the model)
 $(BUILD)/drv-genet.uo: net/drv/genet-core.c net/drv/genet.h

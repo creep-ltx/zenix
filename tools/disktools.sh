@@ -13,6 +13,8 @@ dd if=/dev/zero of=$BD/scratch.hdf bs=1M count=16 status=none
 tools/run-test.sh fsuae/tools/disktools.fs-uae 80 tools/tests/disktools-test.txt > $OUT/mkfs.log 2>&1
 grep -q 'ide0p2   data' $OUT/mkfs.log && check "fdisk creates partitions" ok || check "fdisk creates partitions" bad
 grep -q 'cannot open ram0' $OUT/mkfs.log && check "mkfs refuses a mounted device" ok || check "mkfs refuses a mounted device" bad
+grep -aqE '^ram0 .* ext2 .* /[[:space:]]*$' $OUT/mkfs.log && grep -aqE '(\|-|├─)ide0p1 +6 MB +ext2 +root' $OUT/mkfs.log && grep -aqE '(`-|└─)ide0p2 +[0-9]+ MB +ext2 +data' $OUT/mkfs.log && check "lsblk shows the disks as a tree, types, labels, the mount" ok || check "lsblk shows the disks as a tree" bad
+grep -aqE '^ide0p2 +[0-9]+ MB' $OUT/mkfs.log && grep -aq 'lsblk: nodisk: no such device' $OUT/mkfs.log && grep -aq '^rc=1' $OUT/mkfs.log && check "lsblk DEVICE" ok || check "lsblk DEVICE" bad
 for spec in "1 13104" "14 18144"; do
   set -- $spec
   dd if=$BD/scratch.hdf of=$OUT/p$1.img bs=512 skip=$(( $1 * 1008 )) count=$2 status=none

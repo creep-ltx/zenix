@@ -77,4 +77,4 @@ NOTES
     writes past it (the frozen-interface rule, CLAUDE.md).
 
 SEE ALSO
-    mkfs.ext2(1), fsck.ext2(1), df(1)
+    lsblk(8), mkfs.ext2(1), fsck.ext2(1), df(1)

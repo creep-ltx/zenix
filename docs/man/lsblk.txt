@@ -1,0 +1,49 @@
+LSBLK(8)			Zenix manual
+
+NAME
+    lsblk - list the disks and their partitions
+
+SYNOPSIS
+    lsblk [DEVICE...]
+
+DESCRIPTION
+    Shows every disk the machine has, with its partitions below it as a
+    tree: hard disks and CF or SD cards (ide0), floppy drives (df0), a CD
+    (cd0), USB sticks (usb0) and a RAM disk (ram0). It only looks: nothing
+    is changed, and anyone may run it. With DEVICEs ("ide0", "ide0p2" or
+    "/dev/ide0"), only those; a disk with its partitions.
+
+    NAME        the name that mount(8), fdisk(1) and dd(1) take
+    SIZE        in KB, MB or GB (1 GB is 1024 MB)
+    TYPE        the filesystem, by the partition's type: ext2, zenixfs,
+                ffs, pfs3 or fat, as mount(8) names them, or another
+                system's: an Amiga type (SFS\0), "linux", "linux-swap",
+                "exfat/ntfs" (one number for both), a PC type's number
+                (0x05), or rdb: an Amiga partition table inside a PC
+                partition. A mounted one shows what it is mounted as.
+    LABEL       the name in the Amiga partition table (DH0), or a USB
+                stick's or CD's own
+    MOUNTED ON  the directory, or "(in use)" when a server has it open
+                without a directory
+
+EXAMPLES
+    lsblk
+    NAME             SIZE  TYPE       LABEL        MOUNTED ON
+    ide0          14.8 GB
+    |-ide0p1       512 MB  fat
+    |-ide0p2       2.0 GB  pfs3       DH0
+    `-ide0p3      12.2 GB  zenixfs    ROOT         /
+
+    On a screen the tree is drawn with lines; into a file or a pipe with
+    the characters shown here.
+
+EXIT STATUS
+    0; 1 no such device, or the disk server lists nothing; 2 a wrong
+    argument.
+
+NOTES
+    A disk without a partition table has no TYPE unless it is mounted.
+    A floppy drive after df0 is listed once it has been used.
+
+SEE ALSO
+    fdisk(1), mount(8), df(1), lsusb(1), diskd(8)

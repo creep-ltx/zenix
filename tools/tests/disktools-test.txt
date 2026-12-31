@@ -12,5 +12,10 @@ send mkfs.ext2 -b 4096 ide0p2\r
 sleep 8
 send mkfs.ext2 ram0\r
 sleep 3
+send lsblk\r
+wait MOUNTED ON 30
+wait zenix:/# 30
+send lsblk ide0p2 nodisk; echo rc=$?\r
+wait rc=1 30
 send fdisk list\r
 sleep 3

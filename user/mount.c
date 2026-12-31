@@ -2,7 +2,7 @@
 #include "libz.h"
 #include "../kernel/diskproto.h"
 #include "../kernel/fsproto.h"
-#include "rdb.h"
+#include "ptype.h"
 #include "volid.h"
 
 /* mount                      list the mounted filesystems
@@ -46,18 +46,6 @@ static void list(void)
  * server for the type (ext2: the kernel's built-in fsd; ZenixFS: the file /sbin/zfsd, DESIGN D19) and the volume id, at
  * nice -10; the kernel's first call to it (the root inode, in SYS_mount) starts it, and a call after it died starts it
  * again. Returns 0, or 1 after printing why not. */
-/* an MBR partition of a FAT type (diskd's 'MBR' + type byte): 01 04 06 0B 0C 0E, 11 14 16 1B 1C 1E (hidden), EF (D30) */
-static int fat_part(u32 dt)
-{
-    return (dt & 0xFFFFFF00u) == 0x4D425200u && ((dt & 0xFF) == 0xEF || ((dt & 0xE0) == 0 && (0x58525852u >> (dt & 0x1F) & 1)));
-}
-/* an RDB partition of AmigaDOS's own types, DOS\\0 .. DOS\\7 (D31) */
-static int ffs_part(u32 dt) { return (dt & 0xFFFFFFF8u) == 0x444F5300u; }
-/* an RDB partition of PFS3's types: PFS\\1 .. PFS\\3, PDS\\1 .. PDS\\3 (D32; the owner's card has PFS\\3) */
-static int pfs3_part(u32 dt)
-{
-    return ((dt & 0xFFFFFF00u) == 0x50465300u || (dt & 0xFFFFFF00u) == 0x50445300u) && (dt & 0xFF) >= 1 && (dt & 0xFF) <= 3;
-}
 /* does DEV's sector LBA have the N bytes MAGIC at byte AT? An ISO 9660 volume (D44): CD001 in the descriptor at its
  * block 16 (sector 64, byte 1); exFAT (D47): "EXFAT   " in its boot sector (sector 0, byte 3; on a partition of MBR
  * type 07, which NTFS shares, or on a whole stick) */
@@ -91,7 +79,7 @@ static int mount_one(const char *dev, const char *dir, const char *type, const c
     if (disk_info(dev, &di) < 0) { dprintf(1, "mount: no such device: %s\n", dev); return 1; }
     if (di.mounted) { dprintf(1, "mount: %s is already in use\n", dev); return 1; }
     if (!type) {
-        type = di.dostype == DT_EXT2 ? "ext2" : di.dostype == DT_ZENIXFS ? "zenixfs" : fat_part(di.dostype) ? "fat" : ffs_part(di.dostype) ? "ffs" : pfs3_part(di.dostype) ? "pfs3" :
+        type = ptype_fs(di.dostype) ? ptype_fs(di.dostype) :
                dev_has(dev, 0, 3, "EXFAT   ", 8) ? "exfat" : dev_has(dev, 64, 1, "CD001", 5) ? "iso9660" : 0;
         if (!type) {
             if ((di.caps & DISKCAP_RO) && !di.sectors) dprintf(1, "mount: no disc in %s\n", dev);

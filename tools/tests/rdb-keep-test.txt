@@ -10,5 +10,8 @@ send fdisk del ide0 4\r
 sleep 3
 send fdisk boot ide0 2 on\r
 sleep 3
+send lsblk\r
+wait MOUNTED ON 30
+wait zenix:/# 30
 send fdisk list\r
 sleep 3
