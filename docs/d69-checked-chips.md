@@ -748,3 +748,29 @@ frames on when it owes). *Notes*: a closed slot's stale region filled background
 after a flip come with the next picture (written above); a shifted copy wider than 64 words is still not split
 (as before revision 4: no bitmap is that wide); the descending all-planes copy is not reached (blit_whole takes it).
 
+## 18. A list the Copper does not come to is written at once (2026-12-31)
+
+A screen's program may replace its whole Copper list (`SS_COPPER`, D139). displayd writes the new one into the buffer that is not shown and
+then flips to it. The buffers lie in one lit arena, so under protection that hidden list was written like a live one: a few pairs in each vertical
+blank (section 10). For 286 instructions that took 594 ms on FS-UAE's 68040, against 34 ms on its 68020 without protection.
+
+**What the Copper can reach.** `flow()` follows it from both stubs: instruction by instruction to the jump, on from where the jump goes, to
+a list's end or back to a stub. SKIP is refused, so there is no other way. A segment of a `COPA_WRITE` that no such walk touches is *cold*.
+A list walked once is not walked again; more than 16 pieces, or anything unexpected, makes every segment live, as before.
+
+**When.** Cold now is not enough: the Copper may still be in a list that was left a moment ago. `ck->turn` is the frame in which a jump, a list's end or
+a stub last changed where the Copper can be. Two frames later it has started at a stub since, and is on the walked way; before that the write takes one
+window, which puts it in a stub. Then the cold segments are written at once, before any live word of the same call.
+
+**What stays.** The checks: every instruction, its neighbours and every jump target are checked as before, cold or not. Live lists, and calls that
+change one word an instruction, are written as before. Without an MMU nothing changes (no checked grab).
+
+**Measured** (FS-UAE 68040 with protection, `dpytest scrcopt`, 286 instructions; for comparing the two only): `SS_COPPER` 594 -> 36 ms, `SS_COPPLANES`
+(D139 15) 7.4 ms. **Size:** kernel.bin +780 bytes, all in the protection span, which a machine without an MMU gets back at boot.
+
+**Code review** (one, independent, 2026-12-31). *Must*, fixed: `COPA_POKE` can turn a WAIT into a list's end without `turn` knowing, and a write right after
+it could take a live jump for cold and split it. *Should*, fixed: a list jumping to itself was walked 16 times without letting others run; an arena lit
+before the call was scanned again for each cold segment; changes in cold lists set `turn`. The rest was gone through and found sound.
+
+**Tests:** tools/mmu-test.sh (`msgpingd -dpy`, "dpy flow"): a hidden list at once; one left a moment ago, a live one, one after such a poke and one flipped to
+in the vertical blank; a list that jumps to itself. tools/dpy-mmu-test.sh screen-test and intro-test: the pictures.

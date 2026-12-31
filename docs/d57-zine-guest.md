@@ -4950,7 +4950,7 @@ screen), and drawing a gadget marks its place and a little around it as changed,
 
 Ishid-o-matic's archive has `narrowpenguin.font` and its folder beside the program, for its installer to copy to FONTS:. The program ended with
 "OpenFont failed!". The program's own folder is now the last one FONTS: looks in, after its `Fonts` (23.26). As there, AmigaOS does not do this; it can only
-find what nothing else has. **Checks:** `gcalls` ("own Libs and Fonts").
+find what nothing else has. **Checks:** `gcalls` ("own Libs and Fonts"). Only when a whole font is there: 29.24.
 
 ### 25.9 A label's pens (2026-12-30)
 
@@ -5332,3 +5332,10 @@ fonts the limits are 1,024 lines, 1,024 pixels a letter and a 1 MB file; the des
 PhoneWizard, a voice mail program with gtlayout.library, answers its messages with the library's handle instead of the message. AmigaOS lets
 that pass; ZINE took a reply port out of the handle and the program ended by a fault. gadtools' `GT_ReplyIMsg` now answers only what is marked as
 a message (`NT_MESSAGE`, as every message taken from a port is). Checked by `gcalls` "GT_ReplyIMsg no message".
+
+### 29.24 A font's .font file alone beside the program (2026-12-31)
+
+Loto99's archive has `Dict.font` and the size file `8` loose beside the program, and the program offers to install them: it looks for `FONTS:Dict.font` first.
+Since 25.8 that name was found in the program's own folder, so it never offered, its font could not be opened and its buttons' texts were cut. The program's
+folder is now one of FONTS:'s only when it holds a whole font, `NAME.font` and the folder `NAME`. **Checks:** `gcalls` ("own Libs and Fonts": a whole font
+beside the program); the archive itself, whose question comes as on AmigaOS.

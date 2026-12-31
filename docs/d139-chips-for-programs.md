@@ -232,3 +232,18 @@ such a hunk into chip RAM as the program is loaded. Here the split record of D12
 - `zld` on the Amiga writes no split record, so programs built there copy their art into `sys_memalloc_chip` memory.
 
 **Test.** tools/blit-test.sh's `chipdata` program: its arrays' places and contents, a blit from one to the other, constants refused. And its screen on such an array, closed, opened on another part of it, and killed while shown (three times, the chip RAM back).
+
+## 15. A band's planes without a new list: `SS_COPPLANES`
+
+Death's Wager swaps the pictures of one band of its screen. That is four `CO_PLANE`s in a list of some 440 instructions, and with
+`SS_COPPER` the display server copied, checked and translated all of them for it.
+
+- `SS_COPPLANES` 8 gives the next count `CO_PLANE`s from an instruction on new offsets, as `SS_COLOURS` does with colours. It is a
+  flip. Alignment and every plane's fetch down the picture are checked as before (`reach()`, which `SS_COPPER`'s check uses too); lines and
+  the Copper's time cannot change with an offset, so they are not looked at again. Refused, it changes nothing.
+- A flip sends the kernel each run of pointers it wrote, no longer everything from the first to the last: `SS_PLANES` and `SS_SPRITES`
+  gain from it too on a screen with pointers far down its list.
+
+**Test.** tools/screen-test.sh: the mirrored half to the other picture and back, the upper half untouched, bad calls refused, and the
+time of both calls (an emulator's, for comparing the two only). With 286 instructions on FS-UAE: `SS_COPPER` 34 ms and
+`SS_COPPLANES` 7 ms on a 68020, 36 and 7 ms on a 68040 with memory protection (594 ms there before D69 18).

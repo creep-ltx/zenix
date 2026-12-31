@@ -80,6 +80,17 @@ send d scrcop mirror\r
 wait dpytest: scrcop mirror 30
 sleep 2
 shot mirror
+send d scrcopp 1; sleep 2; echo copp-$((40+2))\r
+wait copp-42 30
+shot copp1
+send d scrcopp 0; d scrcopp 1; d scrcopp 0; sleep 2; echo copq-$((40+2))\r
+wait copq-42 30
+shot copp0
+send d scrcopt\r
+wait dpytest: scrcopt 60
+send d scrcop mirror\r
+send sleep 1; echo copm-$((40+2))\r
+wait copm-42 30
 send d scrcop bad1\r
 send d scrcop bad2\r
 send d scrcop bad3\r
@@ -213,7 +224,7 @@ if [ -z "$SCR_RECHECK" ]; then
     ZOOMOUT=0 SHOT_LIMIT=600 timeout -k 20 900 python3 tools/shot.py "$OUT/run.fs-uae" "$OUT/script.txt" "$OUT/s" >/dev/null 2>&1
 fi
 L=$OUT/serial.txt; tr -d '\r' < "$OUT/s.serial.log" > "$L"
-for s in columns desk blocks grp6 grp13 grpc bars green pic1 mirror behind again console closed fetch fetchh lace unlace spr0 spr1 unspr spr2 killme killed; do
+for s in columns desk blocks grp6 grp13 grpc bars green pic1 mirror copp1 copp0 behind again console closed fetch fetchh lace unlace spr0 spr1 unspr spr2 killme killed; do
     [ -f "$OUT/s-$s.png" ] || { echo "FAIL no screenshot $s (see $OUT/s.serial.log)"; exit 1; }
 done
 python3 tools/colour-test.py columns "$OUT/s-columns.png" > "$OUT/geom"; rc=$?; check "the text console's geometry ($(head -1 "$OUT/geom"))" $rc
@@ -258,6 +269,12 @@ spr() {     # spr SHOT SET N: the N first sprites of the set in their colours (l
     T px "$1" 320 $p; }
 spal() { printf '%02X%02X%02X' $((($1 * 7 & 15) * 17)) $((($1 * 11 + 5 & 15) * 17)) $((($1 * 13 + 9 & 15) * 17)); }
 pen() { spal $((($1 / 40 + $2 / 32 * 8 + $3) % 16)); }
+# a band's pointers alone (D139 15): the mirrored half from the other picture and back, the upper half as it was
+copp() { local x y p=; for x in 20 100 220 300; do for y in 8 60 120; do p="$p $x,$y,$(pen $x $y 0)"; done
+    for y in 136 180 250; do p="$p $x,$y,$(pen $x $((255 - y)) $2)"; done; done; T px "$1" 320 $p; }
+copp copp1 1 > "$OUT/q21"; rc=$?; copp copp0 0 > "$OUT/q22"; [ $((rc + $?)) = 0 ] && [ "$(grep -ac 'dpytest: scrcopp 1 no 1 1 1 1' "$L")" = 4 ]
+check "SS_COPPLANES: a band to the other picture and back; four bad ones refused ($(cat "$OUT/q21" "$OUT/q22" | tr '\n' ' '))" $?
+grep -aq 'dpytest: scrcopt 290 instructions bad 0' "$L"; check "$(grep -ao 'scrcopt .*' "$L" | head -n 1) (emulated)" $?
 # colours written together (D139 7): the picture above, on and below the line they change at, and its own colours again
 grp() {     # grp SHOT N KIND: N colours from line 10 (KIND 24, 12: their upper halves, c: scrcol's), y 9 and 60 the palette's
     local j v p=; for ((j = 0; j < $2; j++)); do

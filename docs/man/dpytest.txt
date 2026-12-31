@@ -84,6 +84,11 @@ DESCRIPTION
                            colour too many
         scrcol N           the list's first N colours in place
         scrplanes N        picture N shown (SS_PLANES)
+        scrcopp N          after "scrcop mirror": the mirror's pointers
+                           to picture N (SS_COPPLANES), then four that
+                           must be refused
+        scrcopt            the time of one SS_COPPER and of one
+                           SS_COPPLANES with 290 instructions
         sprites 0|1|bad [N]
                            (a screen with flag 256) eight sprites, or
                            the first N of them, at their places: set 0

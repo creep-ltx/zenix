@@ -402,6 +402,26 @@ static char tdir[PMAX];
 const char *gx_prefix(void) { return prefix; }
 const char *gx_tdir(void) { return tdir; }        /* T:'s folder, checked ("/nonexistent" when refused) */
 static void nocase(char *path);
+/* a whole font in the folder: NAME.font and the folder NAME beside it. Not a NAME.font alone (29.24): the program would take
+ * for installed what it is about to install */
+static int font_beside(const char *dir)
+{
+    int fd = sys_open(dir, O_RDONLY), found = 0;
+    struct udirent d;
+    struct ustat st;
+    char p[PMAX];
+    while (!found && fd >= 0 && sys_readdir(fd, &d) > 0) {
+        u32 n = strlen(d.name);
+        if (n < 6 || !ieq(d.name + n - 5, ".font", 5) || (u32)snprintf(p, sizeof p, "%s/%s", dir, d.name) >= sizeof p)
+            continue;
+        p[strlen(p) - 5] = 0;
+        nocase(p);
+        found = sys_stat(p, &st) >= 0 && (st.mode & S_IFMT) == S_IFDIR;
+    }
+    if (fd >= 0)
+        sys_close(fd);
+    return found;
+}
 /* the program's folder: PROGDIR:, and its Libs and Fonts as the last folders of LIBS: and FONTS: (23.26): an archive
  * brings there what its reader was to copy to the system's own */
 void gx_progdir(const char *d)
@@ -420,7 +440,8 @@ void gx_progdir(const char *d)
         if (sys_stat(p, &st) >= 0 && (st.mode & S_IFMT) == S_IFDIR)
             assign_add(as_find(own[i][0]), p);
     }
-    assign_add(as_find("FONTS"), dir);  /* (25.8: a font that lies beside the program, for its installer to copy) */
+    if (font_beside(dir))
+        assign_add(as_find("FONTS"), dir);      /* (25.8: a font that lies beside the program, for its installer to copy) */
 }
 
 void gx_dos_init(void)

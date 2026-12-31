@@ -106,6 +106,10 @@
                              * planes' fetch takes the time of (DPYSF_SCROLL leaves sprites 0-6 on OCS/ECS lores, all in
                              * hires; on AGA 0 alone in lores, 0-4 in hires). The data may be changed at any time by the
                              * program itself: at line 25 (NTSC 20) the chips read the first control words */
+#define SS_COPPLANES    8   /* (D139 15) a[1] first instruction | count << 16, a[2] count offsets: the next count CO_PLANEs from
+                             * that instruction on (others passed over) get them: a flip, checked as SS_COPPER checks them
+                             * and without translating the list again. -EINVAL with a[3] the CO_PLANEs found (fewer
+                             * than count, or as many: their fetch outside the memory), nothing changed; an older server: -EINVAL */
 #define DPYSCR_COPMAX   1024
 struct dpyptr {              /* SS_POINTER, WS_POINTER (D57 21.3): a pointer of the client's own (first size
                               * DPYPTR_FIRST 76) */

@@ -331,6 +331,42 @@ static int scrcmd(char **w, int n)
         say("dpytest: scrplanes %d\n", dpy_scr_set(SS_PLANES, (u32)atoi(w[1]) * sd.bpr * sd.h, 0, 0) >= 0);
         return 1;
     }
+    if (!strcmp(w[0], "scrcopp") && n >= 2) {   /* the mirror's pointers to picture N; then what must be refused */
+        u32 v[5], i;
+        for (i = 0; i < 5; i++)
+            v[i] = (u32)atoi(w[1]) * sd.bpr * sd.h + 127u * sd.bpr + (i & 3) * sd.pstride;
+        int ok = dpy_scr_set(SS_COPPLANES, sd.depth << 16, (u32)v, 0) >= 0, b1, b2;
+        int r1 = dpy_scr_set(SS_COPPLANES, 5u << 16, (u32)v, &b1);      /* one more than there are */
+        v[3] = sd.bytes - 8;                                            /* its fetch runs out of the memory */
+        int r2 = dpy_scr_set(SS_COPPLANES, 4u << 16, (u32)v, &b2);
+        v[3] = 4;                                                       /* (AGA: multiples of 8) */
+        int r3 = dpy_scr_set(SS_COPPLANES, 4u << 16, (u32)v, 0), r4 = dpy_scr_set(SS_COPPLANES, 9999, (u32)v, 0);
+        say("dpytest: scrcopp %d no %d %d %d %d\n", ok, r1 == -EINVAL && b1 == 4, r2 == -EINVAL && b2 == 4, r3 == -EINVAL, r4 == -EINVAL);
+        return 1;
+    }
+    if (!strcmp(w[0], "scrcopt")) {             /* the time of a flip of a band's pointers in a list of 290 instructions */
+        static struct dpycop l[290];
+        u32 v[8], t[2] = { 0, 0 };
+        int k = 0, bad = 0;
+        for (int y = 0; k + 2 + sd.depth <= 290; y++) {
+            l[k++] = (struct dpycop){ CO_WAIT, (u16)y, 0, 0 };
+            for (int p = 0; y == 64 && p < sd.depth; p++) {
+                v[p] = 64u * sd.bpr + (u32)p * sd.pstride;
+                l[k++] = (struct dpycop){ CO_PLANE, (u16)p, (u16)(v[p] >> 16), (u16)v[p] };
+            }
+            l[k++] = (struct dpycop){ CO_COLOUR12, 0, 0, (u16)y };
+        }
+        for (int j = 0; j < 20; j++) {
+            u32 t0 = sys_hrtime();
+            int c = j < 10 ? dpy_scr_set(SS_COPPER, (u32)l, (u32)k, 0) : dpy_scr_set(SS_COPPLANES, sd.depth << 16, (u32)v, 0);
+            t[j / 10] += sys_hrtime() - t0;
+            bad |= c < 0;
+            if (c >= 0)
+                dpy_vwait((unsigned)c + 1);
+        }
+        say("dpytest: scrcopt %d instructions bad %d: SS_COPPER %u us, SS_COPPLANES %u us\n", k, bad, t[0] * 141 / 1000, t[1] * 141 / 1000);
+        return 1;
+    }
     if (!strcmp(w[0], "sprites") && n >= 2) {   /* D139: two sets of eight after the pictures: sprite k 16 x 16, its left half
                                                  * the first colour of its pair's, its right half the second */
         int set = !strcmp(w[1], "1"), last = n >= 3 ? atoi(w[2]) : 8;

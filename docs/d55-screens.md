@@ -108,6 +108,7 @@ displayd's screens' budget `SCR_BUDGET` 160 KB), -ENOSPC (four screens open: `NS
 | `SS_PLANES` 3 | the offset of plane 0 in `planes`; with `DPYSF_SPRITES` a[2] `SS_SPRITES`' table or 0 | double buffering (a flip); every fetch checked again |
 | `SS_FRONT` 4 | 1 in front, 0 behind | answers 0 (not a count); -EBUSY during a drag |
 | `SS_COLOURS` 5 | first index \| count << 16, count colours | new values for the next count `CO_COLOUR` instructions from instruction first on (other instructions passed over: one call for a colour a line), written in place (no flip; with full memory protection, DESIGN D69 17.3: into the buffer not shown at once and into the shown one within two ticks unless a flip shows the other first; the answer then two frames on); -EINVAL with a[3] the colours set if the list has fewer |
+| `SS_COPPLANES` 8 | first index \| count << 16, count offsets | the next count `CO_PLANE`s from instruction first on get new offsets (a flip): the double buffering of a band, without a new list; -EINVAL with a[3] those found, nothing changed; docs/d139-chips-for-programs.md 15 |
 | `SS_SPRITES` 7 | eight longs, each sprite's place in `planes` or ~0; 0 | the eight sprites of a `DPYSF_SPRITES` screen (a flip); docs/d139-chips-for-programs.md 12 |
 
 In place means: the value words of colour moves are rewritten in the lists the Copper may be running. A colour word

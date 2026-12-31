@@ -165,7 +165,7 @@ send zine -w /tests/zine/gdet; echo gdet-rc=$?-$((40+52))\r
 wait -92 60
 send until [ -s /tests/zine/gdet.txt ]; do sleep 1; done; cat /tests/zine/gdet.txt; echo gdet-$((40+53))\r
 wait gdet-93 30
-send mkdir -p /tests/zine/Libs /tests/zine/fonts; echo > /tests/zine/Libs/gcown.library; echo > /tests/zine/fonts/gcown.font; echo > /tests/zine/gcbeside.font; echo own-$((40+8))\r
+send mkdir -p /tests/zine/Libs /tests/zine/fonts; echo > /tests/zine/Libs/gcown.library; echo > /tests/zine/fonts/gcown.font; mkdir -p /tests/zine/gcbeside; echo > /tests/zine/gcbeside.font; echo own-$((40+8))\r
 wait own-48 60
 send cd /tests/zine; zine -g ./gcalls; echo gcalls-rc=$?-$((40+39)); cd /\r
 wait -79 120
@@ -1922,7 +1922,7 @@ send zine -g /tests/zine/gfpu 3 & zine -g /tests/zine/gfpu 7; wait; echo gfpu-do
 wait gfpu-done-42 120
 send ZINE_GDEBUG=1 zine -g /tests/zine/ggad checks COUNT 3 QUIET; echo ggad-rc=$?-$((40+3))\r
 wait -43 120
-send mkdir -p /tests/zine/Libs /tests/zine/fonts; echo > /tests/zine/Libs/gcown.library; echo > /tests/zine/fonts/gcown.font; echo > /tests/zine/gcbeside.font; echo own-$((40+8))\r
+send mkdir -p /tests/zine/Libs /tests/zine/fonts; echo > /tests/zine/Libs/gcown.library; echo > /tests/zine/fonts/gcown.font; mkdir -p /tests/zine/gcbeside; echo > /tests/zine/gcbeside.font; echo own-$((40+8))\r
 wait own-48 60
 send zine -g /tests/zine/gcalls; echo gcalls-rc=$?-$((40+39))\r
 wait -79 120

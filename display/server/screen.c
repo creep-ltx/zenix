@@ -141,7 +141,7 @@ static s32 prel(const struct scrn *s, int k)
     return (s32)((u32)(s->flags & DPYSF_HAMTOP ? (k + 6) & 7 : k) * s->pstride);
 }
 /* ---- the check (section 5): the list's lines, its Copper time, every plane's fetch; also its words' count ---- */
-struct chk {
+struct chk {                            /* reach()'s */
     s32 p0[8], p1[8];                   /* each plane's pointer at its segment's start, relative to off (fields 0, 1) */
     int s[8];                           /* the segment's first frame line */
     s32 m[2];                           /* the modulos (client's values): odd planes (plane 0, 2...), even */
@@ -161,6 +161,42 @@ static void seg(const struct scrn *s, struct chk *k, int pl, int to)
         if (f) k->p1[pl] = p + (s32)n * a; else k->p0[pl] = p + (s32)n * a;
     }
     k->s[pl] = to;
+}
+/* every plane's fetch down the picture with the checked list l: [*lo, *hi) relative to off. The cnt CO_PLANEs from
+ * instruction first on count as if they had the offsets v (SS_COPPLANES) -> how many of them there are */
+static int reach(const struct scrn *s, const struct dpycop *l, int n, int first, int cnt, const s32 *v, s32 *lo, s32 *hi)
+{
+    struct chk k;
+    int line = 0, set = 0;
+    k.lo = 0x7FFFFFFF;
+    k.hi = -0x7FFFFFFF;
+    k.m[0] = k.m[1] = s->mod0;
+    for (int p = 0; p < s->depth; p++) {
+        k.p0[p] = prel(s, p);
+        k.p1[p] = k.p0[p] + s->fetch + s->mod0;
+        k.s[p] = 0;
+    }
+    for (int i = 0; i < n; i++) {
+        const struct dpycop *c = &l[i];
+        if (c->op == CO_WAIT)
+            line = c->a >> s->slace;
+        else if (c->op == CO_PLANE) {
+            s32 rel = i >= first && set < cnt ? v[set++] : (s32)((u32)c->b << 16 | c->c);
+            seg(s, &k, c->a, line);
+            k.p0[c->a] = rel;
+            k.p1[c->a] = rel + s->fetch + k.m[c->a & 1];
+        } else if (c->op == CO_MOD) {
+            for (int p = 0; p < s->depth; p++)
+                seg(s, &k, p, line);
+            k.m[0] = (s16)c->a;         /* (the pointers go on from where they are, in both fields) */
+            k.m[1] = (s16)c->b;
+        }
+    }
+    for (int p = 0; p < s->depth; p++)
+        seg(s, &k, p, s->h >> s->slace);
+    *lo = k.lo;
+    *hi = k.hi;
+    return set;
 }
 static int base_moves(const struct scrn *s);
 static int ddf_start(const struct scrn *s);
@@ -197,16 +233,7 @@ static int cgroup(const struct dpycop *l, int n, u16 *b3, int *moves)
 /* -> the translated list's instructions (moves and waits), or -1 with *bad the instruction's index (-1: the whole) */
 static int check(const struct scrn *s, const struct dpycop *l, int n, s32 *lo, s32 *hi, int *bad)
 {
-    struct chk k;
     int H = s->h >> s->slace, ncol = aga ? 256 : 32;
-    k.lo = 0x7FFFFFFF;
-    k.hi = -0x7FFFFFFF;
-    k.m[0] = k.m[1] = s->mod0;
-    for (int p = 0; p < s->depth; p++) {
-        k.p0[p] = prel(s, p);
-        k.p1[p] = k.p0[p] + s->fetch + s->mod0;
-        k.s[p] = 0;
-    }
     int line = -1, x = 0, pm = 1, pmmoves = 0, grp = 0, pre = 0, words = 0, wrapped = 0, beam;
     u16 b3 = 0x0C00;                    /* (the base part's last) */
     int pmmax = ((0xE2 - 0xD9) + ddf_start(s)) / 4 - 1;     /* moves between the line above's $D9 and DDFSTRT */
@@ -262,25 +289,16 @@ static int check(const struct scrn *s, const struct dpycop *l, int n, s32 *lo, s
         case CO_MOD: {
             if (!pm)
                 return -1;              /* only at a line's start (after a WAIT with b 0) or before the first WAIT */
-            int L = line < 0 ? 0 : line;
             if (c->op == CO_PLANE) {
                 s32 rel = (s32)((u32)c->b << 16 | c->c);
                 if (c->a >= s->depth || ((u32)rel & align()) || rel < 0 || (u32)rel >= s->bytes)
                     return -1;
-                seg(s, &k, c->a, L);
-                k.p0[c->a] = rel;
-                k.p1[c->a] = rel + s->fetch + k.m[c->a & 1];
-                pmmoves += 2;
             } else {
                 s32 m0 = (s16)c->a, m1 = (s16)c->b;
                 if (((u32)m0 & align()) || ((u32)m1 & align()) || !hold_ok(hwmod(s, m0)) || !hold_ok(hwmod(s, m1)))
                     return -1;
-                for (int p = 0; p < s->depth; p++)
-                    seg(s, &k, p, L);
-                k.m[0] = m0;            /* (the pointers go on from where they are, in both fields) */
-                k.m[1] = m1;
-                pmmoves += 2;
             }
+            pmmoves += 2;
             if (pmmoves > pmmax)
                 return -1;              /* they would not all be written before the line's first fetch */
             grp += 2;
@@ -296,10 +314,7 @@ static int check(const struct scrn *s, const struct dpycop *l, int n, s32 *lo, s
         return -1;                      /* (the end's moves start at (H - 1, $D9), as a pointer group would) */
     if (line < 0)
         pre += grp;
-    for (int p = 0; p < s->depth; p++)
-        seg(s, &k, p, H);
-    *lo = k.lo;
-    *hi = k.hi;
+    reach(s, l, n, 0, 0, 0, lo, hi);
     if (pre + base_moves(s) > VBLINE * (DIW_V - cop_wline - 2))
         return -1;                      /* more than the vertical blank can hold before the picture */
     return words;
@@ -587,14 +602,19 @@ static void owe_pay(struct scrn *s, int b)
 static void points(struct scrn *s, int b)
 {
     for (int f = 0; f <= s->slace; f++) {
-        u16 *c = SH(s->buf[b][f]), lo = 0xFFFF, hi = 0;     /* (D69: its shadow, one range sent) */
+        u16 *c = SH(s->buf[b][f]), lo = 0xFFFF, hi = 0;     /* (D69: its shadow; each run of them sent, not what is
+                                                             * between: a band's pointers are far below the base's) */
         for (int i = 0; i < s->nptr; i++) {
             u32 a = s->planes + s->off + (u32)(f ? s->ptrs[i].rel1 : s->ptrs[i].rel0);
             u16 at = s->ptrs[i].at;
+            if (hi && at > hi + 64) {   /* (in the list's order; cdirty joins what is nearer) */
+                cdirty(s->buf[b][f] + lo, (u32)(hi - lo + 1));
+                lo = 0xFFFF;
+            }
             c[at] = (u16)(a >> 16);
             c[at + 2] = (u16)a;
             if (at < lo) lo = at;
-            if (at + 2 > hi) hi = (u16)(at + 2);
+            hi = (u16)(at + 2);
         }
         if (s->nptr)
             cdirty(s->buf[b][f] + lo, (u32)(hi - lo + 1));
@@ -920,6 +940,40 @@ static int scr_set(struct umsg *m, struct scrn *s)
                 return r;
         }
         s->off = off;
+        flip(s);
+        return when();
+    }
+    case SS_COPPLANES: {                /* D139 15: the next count CO_PLANEs from instruction first get the offsets */
+        u32 first = a[1] & 0xFFFF, n = a[1] >> 16;
+        if (first > (u32)s->nlist || n > s->ncop)
+            return -EINVAL;
+        if (n && ((a[2] & 1) || dpy_peer(m, PEER_RD, a[2], n * 4) < 0))
+            return -EFAULT;
+        s32 *v = (s32 *)s->spare, lo, hi;       /* (kept in our memory: never read again there) */
+        memcpy(v, (const void *)a[2], n * 4);
+        for (u32 k = 0; k < n; k++)
+            if (((u32)v[k] & align()) || (u32)v[k] >= s->bytes)
+                return -EINVAL;
+        u32 set = (u32)reach(s, s->list, s->nlist, (int)first, (int)n, v, &lo, &hi);
+        if (set < n || (s32)s->off + lo < 0 || (u32)((s32)s->off + hi) > s->bytes) {
+            a[3] = set;
+            return -EINVAL;             /* (nothing changed) */
+        }
+        struct ptr *q = s->ptrs + s->depth;     /* (build's order: the base's, then the list's) */
+        for (u32 i = 0, k = 0; k < n; i++) {
+            struct dpycop *o = &s->list[i];
+            if (o->op != CO_PLANE)
+                continue;
+            if (i >= first) {
+                q->rel1 += v[k] - q->rel0;
+                q->rel0 = v[k];
+                o->b = (u16)((u32)v[k] >> 16);
+                o->c = (u16)v[k++];
+            }
+            q++;
+        }
+        s->lo = lo;
+        s->hi = hi;
         flip(s);
         return when();
     }

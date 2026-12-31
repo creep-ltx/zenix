@@ -57,7 +57,8 @@ DESCRIPTION
                 out of its arenas, lone halves, DMACON, INTENA, the
                 blitter, Paula, BEAMCON0, BPLCON0's ERSY, a SKIP...), then
                 a valid list; COPA_POKE of a colour and of words it may
-                not poke; an old grab after it; three lines "msgpingd:
+                not poke; which list writes wait for the vertical blank;
+                an old grab after it; four lines "msgpingd:
                 dpy ..." with the answers, then it writes COLOR00 itself,
                 which ends it (tools/mmu-test.sh).
     -dpyarena   the same grab, then a write into its Copper arena with the

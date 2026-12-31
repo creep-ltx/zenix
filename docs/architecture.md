@@ -1006,7 +1006,8 @@ pattern (section 6).
   grab** (D69, D60 stage 7, `kernel/chips.c` in the protection span): no register page; its blits are records the
   kernel checks against its own chip RAM and starts when the blitter is free (`CON_BLIT`), its
   Copper lists live in kernel-owned chip RAM ("arenas") it changes through `CON_COPPER`, every instruction checked
-  (docs/d69-checked-chips.md 5.3) and written while the Copper waits in a kernel stub. An ordinary program may blit too, with
+  (docs/d69-checked-chips.md 5.3) and written while the Copper waits in a kernel stub,
+  or at once where the Copper does not come (D69 18). An ordinary program may blit too, with
   or without protection (DESIGN D139: `CON_BLIT` without a descriptor, the same checks, records of at most 4,096 words, others run
   while it waits; a display server that writes the registers itself names a word it sets around them). So no process reaches chip RAM
   it does not own through the chips' DMA, the screen's reach aside (limits.md).

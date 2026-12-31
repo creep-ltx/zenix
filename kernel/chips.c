@@ -250,6 +250,7 @@ static struct ck {
     void *sblk;                         /* the stubs' block (kernel chip RAM) */
     u32 stub[2], blank;                 /* stub 0 (the long field's), stub 1, the blank list */
     struct { u32 base, size; u8 lit; } a[NARENA];   /* lit: a stub or a jump pair has named it (D69 9) */
+    u32 turn;                           /* the frame a jump or a list's end last changed (cwrite, stubs_to) */
     u16 *cbuf;                          /* COPA_WRITE's sources copied here first (UCOPW_WORDS): checked and written
                                          * from the kernel's copy (code review of revision 3: a shared region's other
                                          * holder could change them between the check and the write) */
@@ -416,10 +417,17 @@ KMMU static int in_window(u32 t0) { return t0 == ((u32)gfx_vwait(CONV_ASK) | 0x8
 
 KMMU static int changed(const struct ucopw *w, u32 x) { return *(volatile u16 *)x != nw(w, x); }
 
-KMMU static int pairfirst(const struct ucopw *w, u32 x)        /* old or new: the first half of a pair (never split from its second) */
+KMMU __attribute__((always_inline)) static inline int pairfirst(const struct ucopw *w, u32 x)        /* old or new: the first half of a pair (never split from its second) */
 {
     int a = kind(*(volatile u16 *)x, *(volatile u16 *)(x + 2)), b = kind(nw(w, x), nw(w, x + 2));
     return a == T_PH || a == T_JH || b == T_PH || b == T_JH;
+}
+/* the words to write in one group for the changed instruction at x (list from b on): its pair's other half with it. (Its own
+ * function: in cwrite gcc kept a span function's address in the frame, which check-init.py refuses) */
+KMMU __attribute__((noinline)) static u32 pairspan(const struct ucopw *w, u32 x, u32 b, u32 *y1)
+{
+    *y1 = pairfirst(w, x) ? x + 8 : x + 4;
+    return x > b && pairfirst(w, x - 4) ? x - 4 : x;
 }
 
 /* arena j becomes reachable (a stub names it, or a jump in a lit arena): so do the arenas its own jump pairs name
@@ -440,6 +448,65 @@ KMMU static void lscan(int j)           /* the arenas lit arena j's jump pairs n
             light(arena_of((u32)w[1] << 16 | w[3]));    /* (NARENA deep at most: each arena lit once) */
     }
 }
+
+/* where the Copper can be once it has started at a stub (D69 18): from each stub's entry instruction by instruction to the
+ * jump (through COP2LC as the list has just set it), on from there, to a list's end or a jump to a stub: SKIP is refused, so
+ * there is no other way. -> how many ranges in v, or -1 (more than NLIVE, or out of the arenas: everything counts) */
+#define NLIVE 16
+KMMU static u32 stub_entry(int f);
+struct live { u32 a, e; };
+KMMU static int flow(struct live *v)
+{
+    int n = 0;
+    for (int f = 0; f < 2; f++) {
+        u32 x = stub_entry(f), t = x;
+        for (int go = 1; go; x = t) {
+            int j = arena_of(x), k = 0;
+            while (k < n && v[k].a != x)
+                k++;
+            if (k < n)                  /* (been there: the way on is the same, COP2LC being x after a jump to x) */
+                break;
+            if (j < 0 || n == NLIVE)
+                return -1;
+            v[n].a = x;
+            for (u32 e = ck->a[j].base + ck->a[j].size; ; ) {
+                if (x >= e)
+                    return -1;          /* (never: an arena's last words are its end) */
+                u16 w0 = ((volatile u16 *)x)[0], w1 = ((volatile u16 *)x)[1];
+                x += 4;
+                if (!(x & 0xFC) && need_resched)
+                    resched();
+                if (w0 == 0x084)
+                    t = (u32)w1 << 16 | (u16)t;
+                else if (w0 == 0x086)
+                    t = (t & 0xFFFF0000u) | w1;
+                else if (w0 == 0x08A)
+                    break;
+                else if (w0 == 0x088 || (w0 == COP_END0 && w1 == COP_END1)) {
+                    go = 0;
+                    break;
+                }
+            }
+            v[n++].e = x;
+        }
+    }
+    return n;
+}
+KMMU __attribute__((noinline)) static u32 colds(const struct ucopw *w)     /* the segments the Copper cannot be in */
+{
+    struct live v[NLIVE];
+    int nv = flow(v);
+    u32 cold = 0;
+    for (u32 i = 0; nv >= 0 && i < w->n; i++) {
+        u32 d = w->seg[i].dst, hit = 0;
+        for (int k = 0; k < nv; k++)
+            hit |= d < v[k].e && v[k].a < d + 2 * w->seg[i].words;
+        if (!hit)
+            cold |= 1u << i;
+    }
+    return cold;
+}
+KMMU static int turns(u16 w0) { return w0 == COP_END0 || (w0 >= 0x084 && w0 <= 0x08A); }  /* an instruction flow() follows */
 
 /* COPA_WRITE */
 KMMU static long cwrite(u32 a3)
@@ -489,7 +556,8 @@ KMMU static long cwrite(u32 a3)
      * only: a frame may show the pair half old, half new, section 10), or a jump half's value with its other half
      * unchanged (old and new both checked targets): one 16-bit write each, so every state between is checked. This
      * keeps colours every frame (D55's SS_COLOURS), a screen's flip and a drag's step off the window */
-    int quick = 1;
+    u32 turned = 0;                     /* the segments with a change in an instruction flow() follows */
+    u32 nq = 0;                         /* the segments not to be written at once so */
     u32 nch = 0, dk = 0;                /* dk: the segments in arenas the Copper cannot reach yet (D69 9), no stub nor
                                          * jump pair of a lit arena having named them before this call */
     for (u32 i = 0; i < w.n; i++)
@@ -506,20 +574,21 @@ KMMU static long cwrite(u32 a3)
             if (o0 == n0 && o1 == n1)
                 continue;
             int ko = kind(o0, o1), kn = kind(n0, n1), c1 = o1 != n1;
+            turned |= (u32)(turns(o0) | turns(n0)) << i;
             if (ko == T_OK && kn == T_OK) {     /* (valid alone before and after: its neighbours do not depend on it,
                                                  * nor it on them: nothing more to check) */
                 if (o0 != n0 && c1 && lq)
-                    quick = 0;
+                    nq |= 1u << i;
                 if (!(++nch & 63) && need_resched)
                     resched();
                 continue;
             }
-            if (quick && lq) {          /* (one word of the instruction, its kind kept: see above) */
+            if (lq && !(nq >> i & 1)) { /* (one word of the instruction, its kind kept: see above) */
                 if ((o0 != n0 && c1) ||
                     !((ko == T_OK && kn == T_OK) || (c1 && ko == kn && (ko == T_PH || ko == T_PL)) ||
                       (c1 && ko == kn && ko == T_JL && !changed(&w, x - 4) && !changed(&w, x - 2)) ||
                       (c1 && ko == kn && ko == T_JH && !changed(&w, x + 4) && !changed(&w, x + 6))))
-                    quick = 0;
+                    nq |= 1u << i;
             }
             if ((kn == T_JH || kn == T_JL) && ck->a[j].lit) {  /* (from a lit arena: its target's arena lit
                                          * too, the Copper may go there now) */
@@ -553,13 +622,31 @@ KMMU static long cwrite(u32 a3)
                 resched();              /* (a long list checked: a better process runs; nothing here changes meanwhile) */
         }
     }
+    u32 tries = 0, t0 = 0, dark = dk;   /* dark: dk before the cold ones join it */
+    if (nq) {                           /* D69 18: a list in a lit arena that the Copper does not come to from the stubs (a
+                                         * screen's other buffer) is as good as dark once the Copper has been in a stub
+                                         * since the last turn changed: two frames later, or in a window */
+        u32 cold = colds(&w);
+        if (cold & nq) {
+            long now = gfx_vwait(CONV_ASK);
+            if (now < 0 || (((u32)now - ck->turn) & 0x7FFFFFFFu) < 2) {
+                u16 sr;
+                long mode = window(&sr, &t0, &tries);
+                if (mode < 0)
+                    return mode;
+                wclose(mode, sr);
+            }
+            dk |= cold;
+        }
+    }
+    int quick = !(nq & ~dk);
     for (u32 pass = 0; pass < 2; pass++) {      /* (the dark segments first, at once: nothing reaches them before a
                                          * jump written after them; then the rest at once if quick) */
         if (pass == 1)                  /* (an arena dark at the call's start but lit by it, its jump pairs now as
                                          * written: what they name lit too - code review of revision 3: lit while
                                          * still holding its old words, its new pairs were missed) */
             for (u32 i = 0; i < w.n; i++)
-                if ((dk >> i & 1) && ck->a[arena_of(w.seg[i].dst)].lit)
+                if ((dark >> i & 1) && ck->a[arena_of(w.seg[i].dst)].lit)
                     lscan(arena_of(w.seg[i].dst));
         if (pass && !quick)
             break;
@@ -573,9 +660,8 @@ KMMU static long cwrite(u32 a3)
             }
         }
     }
-    if (quick || dk == (1u << w.n) - 1) {
-        return 0;
-    }
+    if (quick)
+        goto out;
     /* in the window, in the caller's order; a pair (old or new) always whole in one group, so a frame that comes
      * between two groups sees only whole, checked groups. The groups are worked out first, GCH at a time, with
      * interrupts open; then written, each with interrupts masked and the beam looked at first (code review 1: a group
@@ -583,7 +669,7 @@ KMMU static long cwrite(u32 a3)
      * run (the kernel's list does), written at once */
 #define GCH 32
     struct { u32 y0; u16 n, v[6]; } g[GCH];
-    u32 tries = 0, t0 = 0, ng = 0;
+    u32 ng = 0;
     for (u32 i = 0, x = 0, started = 0; !r; ) {
         /* gather up to GCH groups from where the last chunk ended */
         ng = 0;
@@ -599,7 +685,7 @@ KMMU static long cwrite(u32 a3)
                 if (*(volatile u16 *)x == (x >= d ? src[(x - d) >> 1] : nw(&w, x)) &&
                     *(volatile u16 *)(x + 2) == (x + 2 < hi ? src[(x + 2 - d) >> 1] : nw(&w, x + 2)))
                     continue;           /* (unchanged: nothing to write; a pair's other half is written with it) */
-                u32 y0 = x > b && pairfirst(&w, x - 4) ? x - 4 : x, y1 = pairfirst(&w, x) ? x + 8 : x + 4;
+                u32 y1, y0 = pairspan(&w, x, b, &y1);
                 g[ng].y0 = y0;
                 g[ng].n = (u16)((y1 - y0) / 2);
                 for (u32 y = y0, k = 0; y < y1; y += 2)
@@ -642,6 +728,9 @@ KMMU static long cwrite(u32 a3)
             wclose(mode, sr);           /* (interrupts open between groups; a stopped Copper started again) */
         }
     }
+out:
+    if (turned & ~dk)                   /* (where the Copper can be: elsewhere its way stays the same) */
+        ck->turn = (u32)gfx_vwait(CONV_ASK);
     return r;
 }
 
@@ -674,6 +763,8 @@ KMMU __attribute__((noinline)) static long cpoke(u32 a3)
         if ((d & 3) || ((w0 & 0xFFC1) != 0x0180 && kind(w0, v) != T_OK))
             return -EINVAL;             /* (a colour's MOVE by its register alone, the rest by its kind) */
         *(volatile u16 *)x = v;
+        if (w0 == COP_END0)             /* (it may be a list's end now, or no longer: cwrite's flow() sees that) */
+            ck->turn = (u32)gfx_vwait(CONV_ASK);
     }
     return 0;
 }
@@ -695,6 +786,7 @@ KMMU static long stubs_to(u32 e0, u32 e1)
         s[5] = (u16)e[f];
     }
     wclose(r, sr);
+    ck->turn = (u32)gfx_vwait(CONV_ASK);
     return 0;
 }
 
@@ -790,6 +882,7 @@ KMMU static long cgrab(u32 hold, u32 spr)
     memset(k, 0, sizeof *k);
     k->cbuf = cb;
     k->hold = (const struct ghold *)hold;
+    k->turn = (u32)gfx_vwait(CONV_ASK);
     k->spr = spr;
     u32 s = ((u32)b + 15) & ~15u;
     if ((s & 0xFFFF) + 48 > 0x10000)

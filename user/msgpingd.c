@@ -249,6 +249,46 @@ static int bl1(int g, unsigned short con0, unsigned short con1, u32 apt, u32 dpt
     b.size = size;
     return sys_conblit(g, &b, 1 | CONB_WAIT);
 }
+/* D69 18: does this write wait for the vertical blank? Asked with the beam in the picture's upper half: 1 if a frame began
+ * before it was done, else 0; -99 when the write was refused */
+static int bline(int g) { u32 b = (u32)sys_concopper(g, COPA_BEAM, 0); return (int)((b >> 8 & 0x100) | (b >> 8 & 0xFF)); }
+static int waits(int g, u32 dst, const unsigned short *src, u32 n)
+{
+    int l;
+    while ((l = bline(g)) < 60 || l > 110)
+        ;
+    return cw1(g, dst, src, n) ? -99 : bline(g) < l;
+}
+/* the live list at A: a colour, a WAIT that never waits, two colours, a jump to A + 256 (its pair at a multiple of 8); A + 512 on: a
+ * hidden one.
+ * Every write changes both words of an instruction, so it goes at once only where the Copper cannot be */
+static void dflow(int g)
+{
+    u32 A = (u32)sys_concopper(g, COPA_NEW, 1024), H = A + 512;
+    unsigned short l[] = { 0x180, 0, 0xFFFF, 0, 0x182, 0, 0x188, 0, 0x084, (unsigned short)(A >> 16), 0x086, (unsigned short)(A + 256), 0x08A, 0 },
+                   h[] = { 0x180, 1, 0x188, 0, 0x084, (unsigned short)(H >> 16), 0x086, (unsigned short)H, 0x08A, 0 },
+                   x[] = { 0x184, 2 }, y[] = { 0x186, 3 };
+    struct ucopent e = { A, A };
+    int ok = cw1(g, A, l, 14) | sys_concopper(g, COPA_ENTRY, (u32)&e);
+    int entry = waits(g, H, h, 10), idle = 1, loop = 1;
+    for (int i = 0; i < 4 && idle; i++) {       /* (again: another process may have run meanwhile) */
+        sys_sleep(10);
+        idle = waits(g, H, i & 1 ? y : x, 2);
+    }
+    int live = waits(g, A + 8, x, 2);
+    sys_sleep(10);
+    int pk = pk1(g, A + 6, 0xFFFE), poke = waits(g, A + 8, y, 2);       /* (the list ends before it now: since when?) */
+    pk |= pk1(g, A + 6, 0);
+    sys_sleep(10);
+    pk |= cw1(g, H, h, 10) | cw1(g, A + 22, (const unsigned short[]){ (unsigned short)H }, 1);     /* the live jump to the hidden list */
+    sys_sleep(10);
+    int flip = waits(g, H, x, 2);               /* (a list that jumps to itself: the Copper is in it) */
+    for (int i = 0; i < 4 && loop; i++) {
+        sys_sleep(10);
+        loop = waits(g, H + 256, i & 1 ? y : x, 2);
+    }
+    dprintf(1, "msgpingd: dpy flow ok %d %d entry %d idle %d live %d poke %d flip %d loop %d\n", ok, pk, entry, idle, live, poke, flip, loop);
+}
 static void dpy(int arena)
 {
     int con = sys_open("/dev/tty1", O_RDWR);
@@ -292,6 +332,7 @@ static void dpy(int arena)
     e.entry0 = e.entry1 = a2;
     sys_concopper(gd, COPA_ENTRY, (u32)&e);
     int freed = sys_concopper(gd, COPA_FREE, A);
+    dflow(gd);
     sys_close(gd);
     unsigned short *l = chip + 1024;
     l[0] = 0xFFFF;

@@ -210,6 +210,8 @@ chips on it, without root (DESIGN D139, docs/d139-chips-for-programs.md):
 - **Sprites:** open the screen with `DPYSF_SPRITES`, put the sprites' data in the planes' memory and name the places
   with `SS_SPRITES`, or with `SS_PLANES`' a[2] for planes and sprites in one flip. A sprite moves when you write its
   control long, `dpy_sprite_at(x, y, lines)`; that is no call at all.
+- **A band of the screen** that swaps between two pictures: `CO_PLANE`s at its first line in the Copper list, and `SS_COPPLANES` with
+  their new offsets for each swap. `SS_COPPER` translates the whole list again.
 - **The joystick:** `dpy_joy()` once a frame: `DPYJ_*`, 0 while your program is not in front.
 - **The frame:** `dpy_vwait`.
 
