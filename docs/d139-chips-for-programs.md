@@ -247,3 +247,20 @@ Death's Wager swaps the pictures of one band of its screen. That is four `CO_PLA
 **Test.** tools/screen-test.sh: the mirrored half to the other picture and back, the upper half untouched, bad calls refused, and the
 time of both calls (an emulator's, for comparing the two only). With 286 instructions on FS-UAE: `SS_COPPER` 34 ms and
 `SS_COPPLANES` 7 ms on a 68020, 36 and 7 ms on a 68040 with memory protection (594 ms there before D69 18).
+
+## 16. Two flips for one frame
+
+On the A1200 with the PiStorm (2026-12-31) Death's Wager's swaps took 12 to 13 ms on average and 37 ms at most, on a processor that needs 1 ms for the
+rest of the frame. It was a wait: its sprites (`SS_SPRITES`) and the band (`SS_COPPLANES`) are two flips, and a flip waited until the one before was on
+view, up to a whole frame, because the buffer it writes is on view until then.
+
+Now a flip that brings **another kind** of change (the planes, a band's planes, the sprites) for the frame the last one waits for goes into the same
+buffer, which is not on view yet. Both are shown together and both calls name the same frame. **The same kind twice** still waits: a program that
+flips picture after picture without waiting for the frame keeps its pace, and each picture is seen.
+
+It needs: the last jump written below line 24, where the frame's own jump is behind it; time before the frame ends for twice what the last pointers and
+colours took to write; the buffer's list as it is (after `SS_COPPER` the first flip builds); no interlace. Else it waits as before. A flip delayed so long that the
+frame ends in the middle shows a mix of both for one frame; the words are checked ones either way.
+
+**Test.** tools/screen-test.sh, `dpytest scrtwo`: both halves of a mirrored screen to the other picture by two calls, ten times; the picture, the frames the
+calls name, and the second call's time.

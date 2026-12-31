@@ -86,6 +86,13 @@ shot copp1
 send d scrcopp 0; d scrcopp 1; d scrcopp 0; sleep 2; echo copq-$((40+2))\r
 wait copq-42 30
 shot copp0
+send d scrtwo 1; echo two-$((40+2))\r
+wait two-42 60
+send sleep 1; echo twp-$((40+2))\r
+wait twp-42 30
+shot two1
+send d scrtwo 0\r
+wait dpytest: scrtwo 0 60
 send d scrcopt\r
 wait dpytest: scrcopt 60
 send d scrcop mirror\r
@@ -270,10 +277,13 @@ spr() {     # spr SHOT SET N: the N first sprites of the set in their colours (l
 spal() { printf '%02X%02X%02X' $((($1 * 7 & 15) * 17)) $((($1 * 11 + 5 & 15) * 17)) $((($1 * 13 + 9 & 15) * 17)); }
 pen() { spal $((($1 / 40 + $2 / 32 * 8 + $3) % 16)); }
 # a band's pointers alone (D139 15): the mirrored half from the other picture and back, the upper half as it was
-copp() { local x y p=; for x in 20 100 220 300; do for y in 8 60 120; do p="$p $x,$y,$(pen $x $y 0)"; done
+copp() { local x y p=; for x in 20 100 220 300; do for y in 8 60 120; do p="$p $x,$y,$(pen $x $y ${3:-0})"; done
     for y in 136 180 250; do p="$p $x,$y,$(pen $x $((255 - y)) $2)"; done; done; T px "$1" 320 $p; }
 copp copp1 1 > "$OUT/q21"; rc=$?; copp copp0 0 > "$OUT/q22"; [ $((rc + $?)) = 0 ] && [ "$(grep -ac 'dpytest: scrcopp 1 no 1 1 1 1' "$L")" = 4 ]
 check "SS_COPPLANES: a band to the other picture and back; four bad ones refused ($(cat "$OUT/q21" "$OUT/q22" | tr '\n' ' '))" $?
+copp two1 1 1 > "$OUT/q23" && t=$(grep -ao 'dpytest: scrtwo . ok 1 us [0-9]*' "$L" | sed 's/.* //' | sort -n | tail -n 1) && [ "${t:-99999}" -lt 12000 ] &&
+    [ "$(grep -ac 'dpytest: scrtwo . ok 1' "$L")" = 2 ]
+check "SS_PLANES and SS_COPPLANES in one frame: shown together, the second at once (${t:-?} us, emulated; $(cat "$OUT/q23"))" $?
 grep -aq 'dpytest: scrcopt 290 instructions bad 0' "$L"; check "$(grep -ao 'scrcopt .*' "$L" | head -n 1) (emulated)" $?
 # colours written together (D139 7): the picture above, on and below the line they change at, and its own colours again
 grp() {     # grp SHOT N KIND: N colours from line 10 (KIND 24, 12: their upper halves, c: scrcol's), y 9 and 60 the palette's

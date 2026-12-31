@@ -324,6 +324,7 @@ const struct dpyptr *scr_ptr(void);     /* screen.c: the front screen's own poin
 extern u16 *ptr_spr;               /* the pointer's sprite (chip RAM; a screen with DPYSF_POINTER shows it) */
 void cop_show(const u16 *t0, const u16 *t1);    /* the jump words at these trampolines (0: the desktop's lists) */
 void cop_settle(void);          /* until the Copper runs only what the last flip named */
+int cop_pending(u32 t);         /* 1: what the last flip named is not on view for t E-clock ticks more */
 int dpy_peer(struct umsg *m, int op, u32 addr, u32 len);
 void input_reset(void);
 /* screen.c (not in the demo floppies' displayd, -DNO_SCREEN: no program there opens a screen of its own) */

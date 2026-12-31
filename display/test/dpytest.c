@@ -344,6 +344,26 @@ static int scrcmd(char **w, int n)
         say("dpytest: scrcopp %d no %d %d %d %d\n", ok, r1 == -EINVAL && b1 == 4, r2 == -EINVAL && b2 == 4, r3 == -EINVAL, r4 == -EINVAL);
         return 1;
     }
+    if (!strcmp(w[0], "scrtwo") && n >= 2) {    /* D139 16: both halves to picture N in one frame, by two calls; the second's time */
+        u32 v[4], off = (u32)atoi(w[1]) * sd.bpr * sd.h, t = 0;
+        int ok = 1;
+        for (int p = 0; p < 4; p++)
+            v[p] = off + 127u * sd.bpr + (u32)p * sd.pstride;
+        for (int j = 0; j < 10; j++) {
+            int f = sys_vblank(CONV_ASK);
+            f = dpy_vwait((unsigned)f + 3);
+            u32 t0 = sys_hrtime();
+            while (sys_hrtime() - t0 < 1800)    /* (2.5 ms: below the lists' jump) */
+                ;
+            int a = dpy_scr_set(SS_PLANES, off, 0, 0);
+            t0 = sys_hrtime();
+            int b = dpy_scr_set(SS_COPPLANES, sd.depth << 16, (u32)v, 0);
+            t += sys_hrtime() - t0;
+            ok &= a >= 0 && b == a;             /* (the same frame) */
+        }
+        say("dpytest: scrtwo %d ok %d us %u\n", atoi(w[1]), ok, t * 141 / 1000);
+        return 1;
+    }
     if (!strcmp(w[0], "scrcopt")) {             /* the time of a flip of a band's pointers in a list of 290 instructions */
         static struct dpycop l[290];
         u32 v[8], t[2] = { 0, 0 };

@@ -54,6 +54,7 @@ struct scrn {
     u16 sprat;                          /* the first one's pointer in the list (its high word), the others 4 words on */
     struct dpyptr ptr;                  /* D57 21.3: its own pointer (SS_POINTER) when hasptr */
     u8 hasptr;
+    u8 fresh;                           /* what the last flip brought (FL_*) */
 };
 static struct scrn *scrs[NSCR];         /* allocated while open: no memory taken for screens never opened */
 static int front = -1, last = -1;       /* the screen in front; the one in front last (Left Amiga+N brings it back) */
@@ -633,16 +634,33 @@ static void show_buf(struct scrn *s, int b)
     cop_show(s->tramp[b][0], s->tramp[b][s->slace]);
 }
 /* the next picture: the buffer not in use made current, then shown (in front) */
-static void flip(struct scrn *s)
+enum { FL_PLANES = 1, FL_COPPLANES = 2, FL_SPRITES = 4, FL_LIST = 8 };       /* what a flip brings */
+static u32 flip_took;                   /* the last time points and owe_pay took, E-clock ticks (0: not known) */
+static void pointed(struct scrn *s, int b)
 {
+    u32 t = sys_hrtime();
+    points(s, b);
+    owe_pay(s, b);                      /* (D69 17: its colours in place before it is shown) */
+    cw_flush();
+    flip_took = sys_hrtime() - t;
+}
+static void flip(struct scrn *s, int what)
+{
+    /* D139 16: another kind of change for the frame a flip already waits for (its sprites, then a band's planes): into the
+     * same buffer, not yet on view, when there is time for it twice over; the same kind again waits its turn, a frame each */
+    if (s->slot == front && !s->slace && !(s->fresh & what) && s->bgen[s->cur] == s->gen && flip_took &&
+        cop_pending(2 * flip_took + 500)) {
+        s->fresh |= (u8)what;
+        pointed(s, s->cur);
+        return;
+    }
     cop_settle();
+    s->fresh = (u8)what;
     int b = s->cur ^ 1;
     if (s->bgen[b] != s->gen)
         build_all(s, b);
-    else {
-        points(s, b);
-        owe_pay(s, b);                  /* (D69 17: its colours in place before it is shown) */
-    }
+    else
+        pointed(s, b);
     if (s->slot == front)
         show_buf(s, b);
     cw_flush();
@@ -924,7 +942,7 @@ static int scr_set(struct umsg *m, struct scrn *s)
             s->lo = lo;
             s->hi = hi;
             s->gen++;
-            flip(s);
+            flip(s, FL_LIST);
             return when();
         }
         a[3] = (u32)bad;
@@ -940,7 +958,7 @@ static int scr_set(struct umsg *m, struct scrn *s)
                 return r;
         }
         s->off = off;
-        flip(s);
+        flip(s, a[2] ? FL_PLANES | FL_SPRITES : FL_PLANES);
         return when();
     }
     case SS_COPPLANES: {                /* D139 15: the next count CO_PLANEs from instruction first get the offsets */
@@ -974,14 +992,14 @@ static int scr_set(struct umsg *m, struct scrn *s)
         }
         s->lo = lo;
         s->hi = hi;
-        flip(s);
+        flip(s, FL_COPPLANES);
         return when();
     }
     case SS_SPRITES: {
         int r = a[2] ? -EINVAL : spr_in(m, s, a[1]);
         if (r < 0)
             return r;
-        flip(s);
+        flip(s, FL_SPRITES);
         return when();
     }
     case SS_POINTER: {                  /* D57 21.3: the screen's own pointer picture */

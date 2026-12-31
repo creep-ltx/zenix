@@ -761,6 +761,7 @@ static void dyn_build(u16 *c0, int on, int f)   /* f: the field (0 long: lines 0
  * (the Copper may still run the old lists until then) */
 static u32 flip_t;
 static int flip_line = -1;
+static int flip_late;                   /* the last flip was written well below its frame's jump, so nothing of it shows before the next */
 static void dyn_settle(void)
 {
     if (flip_line < 0)
@@ -770,12 +771,15 @@ static void dyn_settle(void)
         ;
     flip_line = -1;
 }
+#define JUMP_BY 24                      /* the fixed lists' jump is made before this line: they begin at line 14 at the latest (the
+                                         * kernel's stubs) and are at most 64 moves, two lines */
 /* the jump words written: the beam and the time read only after them (a reading delayed by a preemption then only
  * makes the settle longer; read before, it could end early and let a running list be rewritten: the D55 reviews) */
-static void flip_mark(void)
+static void flip_mark(int was)          /* was: the beam's line before they were written */
 {
     flip_line = dpy_beam() + DIW_V;
     flip_t = sys_hrtime();
+    flip_late = was >= JUMP_BY && flip_line >= was;     /* (a whole frame between the two: seen as late too, and then it is) */
 }
 static void dyn_flip(int on)
 {
@@ -788,23 +792,31 @@ static void dyn_flip(int on)
         cw_flush();
         return;
     }
+    int was = dpy_beam() + DIW_V;
     cbarrier();                         /* (D69: the build and then the flip, in that order, in one call) */
     for (int f = 0; f < 2; f++)
         cw(cop_jmp[f], (u16)(u32)dyn[b][f]);
     cw_flush();
-    flip_mark();
+    flip_mark(was);
 }
 /* D55: show a screen's trampolines (t0, t1: the fields'), or the desktop's changing part again (0) */
 void cop_show(const u16 *t0, const u16 *t1)
 {
     dyn_settle();
+    int was = dpy_beam() + DIW_V;
     cbarrier();                         /* (D69: what was built before, sent before the jump words) */
     for (int f = 0; f < 2; f++)
         cw(cop_jmp[f], (u16)(u32)(t0 ? (f ? t1 : t0) : dyn[dyn_cur][f]));
     cw_flush();
-    flip_mark();
+    flip_mark(was);
 }
 void cop_settle(void) { dyn_settle(); }
+/* D139 16: what the last flip named is not on view yet and will not be for t E-clock ticks more: it may still be changed */
+int cop_pending(u32 t)
+{
+    s32 left = (frame_l - flip_line) * 45;      /* (a line is 45.4 or 45.5 ticks) */
+    return flip_line >= 0 && flip_late && left > 0 && sys_hrtime() - flip_t + t < (u32)left;
+}
 int hw_ok(void) { return aga && use_blit && cop_col2 && scr.depth == 4 && !shres; }    /* (D62: hires only) */
 void hw_show(const struct bm *b, const u8 *zero, int x, int y, int pen)
 {
