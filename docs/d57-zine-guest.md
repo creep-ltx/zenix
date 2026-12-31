@@ -5387,3 +5387,11 @@ for a player without audio.device, and the blits are done by the runtime, in the
 blitter without `OwnBlitter` is as before. Without memory protection nothing changes.
 
 **Checks:** `gblit a` (parts m and f): the six sums again with the channels held; MineRunner.
+
+### 29.29 A library asked for by a path that is not there (2026-12-31)
+
+The French Audio Gallery opens `libs/diskfont.library`, its own copy, and its archive has none. AmigaOS looks at the name behind the path among the libraries in
+memory, where Workbench has put `diskfont.library`, and gives that one. Here the open failed and the program, which does not check, jumped to nowhere. Now
+a path with no file behind it gives the runtime's own library of that name, if there is one; a file at the path is still what is loaded when there is one.
+
+**Checks:** `ggfx` "library path" (part a); Audio Gallery's title picture.

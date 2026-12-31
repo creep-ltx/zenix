@@ -435,6 +435,9 @@ static int opens(u32 v)
 static void check_interleaved(void)
 {
     ok("versions", opens(39) && opens(0xB960000) && opens(0xFFFFFFFF) && !opens(200) && !opens(0x100C8), 0, 0);
+    /* a path with no file behind it: the library of that name (Audio Gallery) */
+    u32 l1 = C(Sys, -552, _r[A1] = (u32)"nodir/diskfont.library", _r[D0] = 0), l2 = C(Sys, -552, _r[A1] = (u32)"diskfont.library", _r[D0] = 0);
+    ok("library path", l1 && l1 == l2 && !C(Sys, -552, _r[A1] = (u32)"nodir/nosuch.library", _r[D0] = 0), l1, l2);
     u8 *b = (u8 *)C(Gfx, -918, _r[D0] = 100, _r[D1] = 50, _r[D2] = 3, _r[D3] = 5);
     u32 gap = b ? *(u32 *)(b + 12) - *(u32 *)(b + 8) : 0, fl = C(Gfx, -960, _r[A0] = (u32)b, _r[D1] = 12);
     ok("interleaved", b && gap == 14 && *(u16 *)b == 42 && C(Gfx, -960, _r[A0] = (u32)b, _r[D1] = 8) == 112 && (fl & 12) == 12, gap, fl);

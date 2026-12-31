@@ -783,6 +783,8 @@ static u32 open_lib(const char *name, u32 ver)
     }
     {
         u32 lib = lib_file(name, 0, ver);
+        if (!lib && base_name(name) != name)    /* "libs/diskfont.library", no such file: AmigaOS gives the one in memory */
+            lib = lib_file(base_name(name), 1, ver);
         if (lib && G.lib[G.nlib - 1] == (u8 *)lib)
             trace_lib(G.nlib - 1);
         if (lib && too_old(P16(lib, ZO_Library_lib_Version), name, ver)) {
