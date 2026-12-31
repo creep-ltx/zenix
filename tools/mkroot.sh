@@ -13,7 +13,8 @@ T=$(mktemp -d)
 # succeeded: a failure (the programs no longer fit, say) must not leave a half-written image that the next make
 # takes for up to date. Any failure also removes the staging directory.
 TMPOUT="$OUT.tmp.$$"
-trap 'rm -rf "$T" "$TMPOUT"' EXIT
+HELD="$TMPOUT.held"
+trap 'rm -rf "$T" "$TMPOUT" "$HELD"' EXIT
 cp -r "$(dirname "$0")/../rootfs/." "$T/"
 # root's home (owner 2026-10-31): /root in a release build, / in a test build (tools/mkzup.py release_passwd)
 [ -z "$ZENIX_RELEASE" ] || python3 "$(dirname "$0")/mkzup.py" release-passwd > "$T/etc/passwd"
@@ -299,6 +300,10 @@ if [ -n "$ZENIX_IMAGE_EPOCH" ] && [ "$ZENIX_IMAGE_EPOCH" != 0 ]; then
     ID_SEED=",hash_seed=$(echo "$idsum" | sed 's/^.\{32\}\(.\{8\}\)\(.\{4\}\).\(.\{3\}\).\(.\{3\}\)\(.\{12\}\).*/\1-\2-4\3-8\4-\5/')"
 fi
 export ID_OPTS ID_SEED
+# LEAN=1: one program waits until /lost+found is one block (below): mke2fs's own takes 12 KB while it fills the image,
+# room the finished image has no use for (2026-12-31: the install floppy's RAM disk had 10 KB free and could not be made)
+hold=""
+if [ -n "$LEAN" ] && [ -f "$T/bin/fsck.ext2" ]; then hold=/bin/fsck.ext2; mv "$T$hold" "$HELD"; fi
 fakeroot sh -c '
     chown -R 0:0 "$1"
     chown 1000:100 "$1/home/user"
@@ -307,7 +312,7 @@ fakeroot sh -c '
     [ ! -d "$1/root" ] || chmod 700 "$1/root"
     for f in su sudo passwd reboot; do [ ! -f "$1/bin/$f" ] || chmod 4755 "$1/bin/$f"; done   # (a small image may lack them)
     [ ! -f "$1/bin/zine" ] || chmod 4755 "$1/bin/zine"     # root and the group zine (zine checks it)
-    chmod 644 "$1/etc/passwd" "$1/etc/group" "$1/etc/svctab" "$1/etc/daemons"
+    for f in passwd group svctab daemons; do [ ! -f "$1/etc/$f" ] || chmod 644 "$1/etc/$f"; done   # (LEAN: no daemons)
     mke2fs -q -t ext2 -E "revision=0$ID_SEED" $ID_OPTS -b 1024 -N "$2" -d "$1" -F "$3" "$4"
 ' sh "$T" "$INODES" "$TMPOUT" "$SIZE"
 # LEAN=1: mke2fs makes /lost+found 12 KB so that e2fsck need not grow it; fsck.ext2 grows a directory as any write
@@ -318,6 +323,12 @@ if [ -n "$LEAN" ]; then
     debugfs -w -R "sif lost+found mode 040700" "$TMPOUT" >/dev/null 2>&1
     [ "$(debugfs -R "stat lost+found" "$TMPOUT" 2>/dev/null | grep -c 'Size: 1024')" = 1 ] ||
         { echo "mkroot.sh: LEAN: /lost+found was not remade in one block" >&2; exit 1; }
+    if [ -n "$hold" ]; then     # (debugfs answers 0 whatever happens: the file is read back)
+        debugfs -w -R "write $HELD $hold" "$TMPOUT" >/dev/null 2>&1
+        for f in "mode 0100755" "uid 0" "gid 0"; do debugfs -w -R "sif $hold $f" "$TMPOUT" >/dev/null 2>&1; done
+        debugfs -R "cat $hold" "$TMPOUT" 2>/dev/null | cmp -s - "$HELD" ||
+            { echo "mkroot.sh: LEAN: $hold did not fit the image ($SIZE)" >&2; exit 1; }
+    fi
 fi
 e2fsck -fn "$TMPOUT" >/dev/null
 mv -f "$TMPOUT" "$OUT"
