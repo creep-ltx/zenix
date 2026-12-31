@@ -854,6 +854,7 @@ again:
 }
 
 static const char USAGE[] = "usage: zine [-g | -w | -t] [--blob FILE] [-c | -l] [-m] PROGRAM [ARGS...]\n"
+                            "       zine [-c | -l] DISK.adf...\n"
                             "       zine install [-c] [-t] [-s SCRIPT] ARCHIVE [NAME] | zine uninstall NAME | zine list\n"
                             "       zine add FILE... | zine workbench [FOLDER | none]\n"
                             "       zine assign [NAME: FOLDER... | NAME: none]\n"
@@ -897,6 +898,16 @@ int main(int argc, char **argv)
         die("zine: not allowed: root and the members of the group zine may (root can add: gpasswd -a %s zine)",
             getenv("USER") ? getenv("USER") : "NAME");
     const char *path = argv[1];
+    u32 pl = strlen(path);              /* (d138 8.10) disks not installed: the prefix tool unpacks them as the user, runs
+                                         * zine on the folder and removes it */
+    if (pl > 4 && path[pl - 4] == '.' && (path[pl - 3] | 32) == 'a' && (path[pl - 2] | 32) == 'd' && (path[pl - 1] | 32) == 'f') {
+        char *av[64] = { "prefix", "run", memmode == ZV_MEM_CHIP ? "-c" : memmode == ZV_MEM_LOW ? "-l" : "-" };
+        if (argc > 60)
+            die("zine: %s", zwhy("argument list too long"));
+        for (int i = 1; i < argc; i++)
+            av[i + 2] = argv[i];
+        return prefix_tool(av);
+    }
     static char setin[ZB_ARGMAX], sname[108];
     if (find_set(path, setin, sizeof setin)) {  /* (d138) the disks' own starter; what it starts is in its arguments */
         setboot = !setin[0] && (dset.way == DK_WAY_DISK || !(dset.d[0].kind & DK_FILES));
@@ -1325,7 +1336,10 @@ int main(int argc, char **argv)
     if (setdir && ((struct zv_hdr *)vol)->nsave + ((struct zv_hdr *)vol)->lost + ((struct zv_hdr *)vol)->dirty) {
         if (sys_setuid(ruid) < 0)       /* (d138 8.6) as the user, before anything the program left is followed */
             die("zine: %s", zwhy("permission denied"));
-        dk_keep(setdir, &dset, vol, vsize, imgs);
+        if (strstr(setdir, "/Work/.inst-"))     /* (8.10) not installed: the folder goes */
+            dprintf(1, "ZINE: what %s wrote on its disks is not kept (zine install keeps a set and what is written on it)\n", name);
+        else
+            dk_keep(setdir, &dset, vol, vsize, imgs);
     }
     int rc = 1;
     switch (b->how) {

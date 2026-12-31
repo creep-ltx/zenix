@@ -9,6 +9,7 @@ SYNOPSIS
     zine -w PROGRAM [FILE...]
     zine install [-c] [-t] [-s SCRIPT] ARCHIVE [NAME]
     zine install DISK.adf... [NAME]
+    zine [-c | -l] DISK.adf...
     zine -t SET [PROGRAM [ARGS...]]
     zine uninstall NAME
     zine assign [NAME: FOLDER... | NAME: none]
@@ -343,6 +344,11 @@ DESCRIPTION
     asked for a restart, which brings Zenix back), its new and changed
     files are put into the set's folders and named; deleted ones go.
     An image a disk's own program wrote on is put back whole.
+    zine DISK.adf... runs such disks without installing them, the one that
+    starts first: they are unpacked into the prefix, their program has the
+    machine, and they are removed when it ends, with what it wrote on them.
+    The names must end in .adf. After a restart from within the program the
+    unpacked disks go at the next start or install.
     Nothing is kept after a crash, or a restart by the keyboard (the only
     way out of most games that start themselves), and at
     most 64 KB more than the disks' own size. What one command starts

@@ -188,8 +188,10 @@ Amiga Programs gets **"Add disks..."**: a list, "Add file..." (the file window),
 are sorted by a trailing number or letter, and can be moved. "Add" runs `zine install`. Opening an `.adf` in the file view offers the same window.
 
 ### 8.10 Without installing
-`zine DISK1.adf DISK2.adf ...` unpacks into `Work/.inst-N` (N the waiting zine's own number), runs it and removes it; what was written is gone. A restart
-from within the game leaves the folder, and the next start or install clears it.
+`zine DISK1.adf DISK2.adf ...` (built 2026-12-31): zine hands every PROGRAM ending in `.adf` to the prefix tool (`run`, its own word), which unpacks the set
+as the user into `Work/.inst-N/NAME` (N the tool's own process number, NAME as an install would call it), runs `zine -t` on that folder without holding
+the install lock, and removes it. What was written is gone, and zine says so. A restart from within the game leaves the folder, and the next start or
+install clears it (`stale()`).
 
 ### 8.11 Tests
 The unpacking on the host against images a small writer in the test makes, hostile ones among them (`..`, a link to its own parent, blocks shared by many

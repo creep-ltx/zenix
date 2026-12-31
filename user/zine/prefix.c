@@ -1117,10 +1117,51 @@ static void disk_tools(const char *one, int text)
         dir_free(nm, k);
 }
 
+/* the images unpacked into dir, a set's folder (there already), with its file: s filled. 1 when a script of its own starts it */
+static int unpack_set(int n, char **img, const char *dir, const char *name, struct dk_set *s)
+{
+    char num[16], *q;
+    for (s->n = 0; s->n < n; s->n++) {
+        snprintf(num, sizeof num, "%d", s->n + 1);
+        q = pj(dir, num);
+        if (dk_unpack(img[s->n], q, !s->n, &s->d[s->n]) < 0)
+            fail(name, !strcmp(verb, "run") ? "not started" : "not installed");
+        if (!(s->d[s->n].kind & DK_FILES))
+            sys_rmdir(q);
+        free(q);
+        if (s->d[0].own || !(s->d[0].kind & DK_FILES))
+            s->d[s->n].kind |= DK_ADF;    /* (d138 9.2) such a program reads its other disks by sectors too */
+        if (s->d[s->n].kind & DK_ADF) {
+            snprintf(num, sizeof num, "%d.adf", s->n + 1);
+            q = pj(dir, num);
+            int r = copy_image(img[s->n], q);
+            if (r < 0)
+                fail(q, zstrerror(r));
+            free(q);
+        }
+        dprintf(1, "disk %d: %s%s\n", s->n + 1, s->d[s->n].vol[0] ? s->d[s->n].vol : img[s->n], s->d[s->n].kind & DK_FILES ? "" : " (no files: an image only)");
+    }
+    /* how it starts: by its script; from its boot block when there is none and the boot code is its own (step 2) */
+    char *one = pj(dir, "1"), *sd = sub(one, "S"), *sf = sd ? sub_kind(sd, "Startup-Sequence", 0) : 0, *st = sf ? zslurp(sf, 32768, 0) : 0;
+    int plain = st && !has(st, "loadwb");
+    s->way = !(s->d[0].kind & DK_FILES) || s->d[0].own ? DK_WAY_DISK : 0;
+    free(one), free(sd), free(sf), free(st);
+    int r = dk_write(dir, s);
+    if (r)
+        fail(dir, zstrerror(r));
+    return plain;
+}
+static void own_boot(const char *name, const struct dk_set *s)
+{
+    if (s->way)
+        dprintf(1, "%s: its first disk starts itself, with boot code of its own. If the screen stays black, it drives the floppy drive's "
+                   "hardware itself, which ZINE cannot give it\n", name);
+}
+
 static int install_disks(int n, char **img, const char *want)
 {
     struct dk_set s = { 0 };
-    char name[40], num[16];
+    char name[40];
     if (n > DK_MAX)
         fail(img[DK_MAX], "a set has 12 disks at most");
     dk_name(img[0], name, sizeof name, n);
@@ -1128,7 +1169,7 @@ static int install_disks(int n, char **img, const char *want)
         snprintf(name, sizeof name, "%s", want);
     if (!good_name(want ? want : name) || !strcmp(name, "added"))
         fail(want ? want : img[0], "not a name for a program (letters, digits, . _ - + and spaces, at most 30): zine install DISK.adf ... NAME");
-    char *w = pj(prefix, "Work"), *dest = pj(w, name), *q;
+    char *w = pj(prefix, "Work"), *dest = pj(w, name);
     free(w);
     if ((u32)snprintf(listp, sizeof listp, "%s/Installed/%s", prefix, name) >= sizeof listp ||
         (u32)snprintf(tmp, sizeof tmp, "%s/Work/.inst-%d", prefix, sys_getpid()) >= sizeof tmp)
@@ -1139,34 +1180,7 @@ static int install_disks(int n, char **img, const char *want)
     rm_r(tmp);
     if (sys_mkdir(tmp) < 0)
         fail(tmp, zwhy("cannot be made"));
-    for (s.n = 0; s.n < n; s.n++) {
-        snprintf(num, sizeof num, "%d", s.n + 1);
-        q = pj(tmp, num);
-        if (dk_unpack(img[s.n], q, !s.n, &s.d[s.n]) < 0)
-            fail(name, "not installed");
-        if (!(s.d[s.n].kind & DK_FILES))
-            sys_rmdir(q);
-        free(q);
-        if (s.d[0].own || !(s.d[0].kind & DK_FILES))
-            s.d[s.n].kind |= DK_ADF;    /* (d138 9.2) such a program reads its other disks by sectors too */
-        if (s.d[s.n].kind & DK_ADF) {
-            snprintf(num, sizeof num, "%d.adf", s.n + 1);
-            q = pj(tmp, num);
-            int r = copy_image(img[s.n], q);
-            if (r < 0)
-                fail(q, zstrerror(r));
-            free(q);
-        }
-        dprintf(1, "disk %d: %s%s\n", s.n + 1, s.d[s.n].vol[0] ? s.d[s.n].vol : img[s.n], s.d[s.n].kind & DK_FILES ? "" : " (no files: an image only)");
-    }
-    /* how it starts: by its script; from its boot block when there is none and the boot code is its own (step 2) */
-    char *one = pj(tmp, "1"), *sd = sub(one, "S"), *sf = sd ? sub_kind(sd, "Startup-Sequence", 0) : 0, *st = sf ? zslurp(sf, 32768, 0) : 0;
-    int plain = st && !has(st, "loadwb");
-    s.way = !(s.d[0].kind & DK_FILES) || s.d[0].own ? DK_WAY_DISK : 0;
-    free(one), free(sd), free(sf), free(st);
-    int r = dk_write(tmp, &s);
-    if (r)
-        fail(tmp, zstrerror(r));
+    int plain = unpack_set(n, img, tmp, name, &s);
     listfd = sys_open(listp, O_WRONLY | O_CREAT | O_TRUNC);
     if (listfd < 0)
         fail(listp, zwhy("cannot be written"));
@@ -1179,17 +1193,55 @@ static int install_disks(int n, char **img, const char *want)
         fail(dest, zwhy("cannot be made"));
     tmp[0] = 0;
     menu_add(name, dest, 2);
-    one = pj(dest, "1");
+    char *one = pj(dest, "1");
     disk_tools(one, plain || s.way);
     free(one);
-    if (s.way)
-        dprintf(1, "%s: its first disk starts itself, with boot code of its own. If the screen stays black, it drives the floppy drive's "
-                   "hardware itself, which ZINE cannot give it\n", name);
+    own_boot(name, &s);
     dprintf(1, "%s: installed, %d disk%s\n", name, n, n == 1 ? "" : "s");
     free(dest);
     undo = 0;
     cleanup();
     return 0;
+}
+
+/* zine DISK.adf...: the set lies in Work/.inst-N/NAME while its program has the machine, and goes with what was written on it
+ * (8.10). opt: zine's own option for the memory, or 0 */
+static int run_disks(int n, char **img, char *opt)
+{
+    struct dk_set s = { 0 };
+    char name[40];
+    for (int i = 0; i < n; i++)
+        if (!dk_image(img[i]))
+            fail(img[i], exists(img[i]) ? "not a floppy's image (a file of 901120 or 1802240 bytes)" : zwhy("no such file"));
+    if (n > DK_MAX)
+        fail(img[DK_MAX], "a set has 12 disks at most");
+    dk_name(img[0], name, sizeof name, n);
+    if (!good_name(name))
+        strcpy(name, "Disks");
+    if ((u32)snprintf(tmp, sizeof tmp, "%s/Work/.inst-%d", prefix, sys_getpid()) >= sizeof tmp)
+        tmp[0] = 0, fail(prefix, zwhy("name too long"));
+    stale();
+    rm_r(tmp);
+    char *dir = pj(tmp, name);
+    if (sys_mkdir(tmp) < 0 || sys_mkdir(dir) < 0)
+        fail(tmp, zwhy("cannot be made"));
+    unpack_set(n, img, dir, name, &s);
+    own_boot(name, &s);
+    unlock();                           /* (another install leaves the folder alone while this process lives: stale()) */
+    char *av[] = { "zine", "-t", opt ? opt : dir, opt ? dir : 0, 0 };
+    signal(SIGTERM, pass_on);
+    signal(SIGHUP, pass_on);
+    child = sys_spawn("/bin/zine", av, 0);
+    signal(SIGINT, SIG_IGN);            /* (Ctrl-C is zine's own; the folder is removed after it) */
+    int st = child;
+    while (child > 0 && (st = sys_wait(child)) == -EINTR)
+        ;
+    child = 0;
+    if (st < 0)
+        fail("/bin/zine", zwhy("cannot be run"));
+    free(dir);
+    cleanup();
+    return st;
 }
 
 /* ---- uninstall: only what the list names, only under the prefix's own folders (15.14 review 2) ---- */
@@ -1912,7 +1964,8 @@ int main(int argc, char **argv)
     verb = argv[1];
     int ins = !strcmp(verb, "install"), un = !strcmp(verb, "uninstall"), ls = !strcmp(verb, "list"),
         wb = !strcmp(verb, "workbench"), ad = !strcmp(verb, "add"),
-        as = !strcmp(verb, "assign"), se = !strcmp(verb, "set"), byl = 0;
+        as = !strcmp(verb, "assign"), se = !strcmp(verb, "set"), byl = 0,
+        ru = !strcmp(verb, "run");      /* zine's own word for zine DISK.adf...: run OPTION|- DISK.adf... */
     if (se && argc > 2 && (!strcmp(argv[2], "-l") || !strcmp(argv[2], "--")))
         byl = argv[2][1] == 'l', argc--, argv++;
     int copy = 0, text = 0;
@@ -1935,8 +1988,8 @@ int main(int argc, char **argv)
     int nd = 0;                         /* disk images: a set (d138); one more word is its name */
     while (ins && !copy && !text && !which && 2 + nd < argc && dk_image(argv[2 + nd]))
         nd++;
-    if ((ins && (argc < 3 || argc > (nd ? 3 + nd : 4))) || (un && argc != 3) || (ls && argc != 2) || (wb && argc > 3) || (ad && argc < 3) ||
-        (as && argc == 3) || (se && (argc < 3 || argc == 4)) || !(ins || un || ls || wb || ad || as || se))
+    if ((ins && (argc < 3 || argc > (nd ? 3 + nd : 4))) || (un && argc != 3) || (ls && argc != 2) || (wb && argc > 3) || (ad && argc < 3) || (ru && argc < 4) ||
+        (as && argc == 3) || (se && (argc < 3 || argc == 4)) || !(ins || un || ls || wb || ad || as || se || ru))
         zusage(USAGE);
     if (zp_where(prefix, sizeof prefix) < 0)
         fail("the prefix", zwhy("name too long"));
@@ -1965,7 +2018,7 @@ int main(int argc, char **argv)
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
     signal(SIGHUP, on_sig);
-    int r = se ? set(argv[2], argv[3], argv + 4, argc - 4, byl) : as ? assign(argv[2], argv + 3, argc - 3) : ad ? add(argc - 2, argv + 2) : wb ? workbench(argv[2]) : ins && nd ? install_disks(nd, argv + 2, argc == 3 + nd ? argv[2 + nd] : 0) : ins ? install(argv[2], argc == 4 ? argv[3] : 0, which, copy, text) : uninstall(argv[2], 0);
+    int r = ru ? run_disks(argc - 3, argv + 3, argv[2][1] ? argv[2] : 0) : se ? set(argv[2], argv[3], argv + 4, argc - 4, byl) : as ? assign(argv[2], argv + 3, argc - 3) : ad ? add(argc - 2, argv + 2) : wb ? workbench(argv[2]) : ins && nd ? install_disks(nd, argv + 2, argc == 3 + nd ? argv[2 + nd] : 0) : ins ? install(argv[2], argc == 4 ? argv[3] : 0, which, copy, text) : uninstall(argv[2], 0);
     cleanup();
     if (r < 0)
         zusage(USAGE);

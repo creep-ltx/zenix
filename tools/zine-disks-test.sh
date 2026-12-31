@@ -103,6 +103,14 @@ send zine install Blank.adf; echo blank-rc=$?\r
 wait blank-rc=\d 60
 send zine uninstall Blank; zine install Intro.adf; cat $W/Intro/disks; zine -t $W/Intro; zine uninstall Intro; echo intro-rc=$?\r
 wait intro-rc=\d 120
+send zine Game1.adf Game2.adf; echo loose-rc=$?\r
+wait loose-rc=\d 120
+send zine -c Boot1.adf Boot2.adf Boot3.adf; echo lboot-rc=$?\r
+wait lboot-rc=\d 180
+send ls -a $W; ls ~/.zine/default/Installed; echo left-rc=$?\r
+wait left-rc=\d 60
+send zine Game1.adf nosuch.adf; echo nofile-rc=$?\r
+wait nofile-rc=\d 60
 send zine install Bench.adf Game2.adf; cat $W/../../../.config/zdesk/amiga; echo bench-rc=$?\r
 wait bench-rc=\d 60
 stop
@@ -135,7 +143,7 @@ check "zine says what it kept" "$s" "^ZINE: kept on the set's disks: 2/"
 n=$(echo "$p" | grep -ac '^zdisks: .* ok$')
 [ "$n" = 22 ] && has '^prog-rc=5' && ok "a program of the set started by its own name has the set's disks" || no "a program of the set: $n ok; $(echo "$p" | tail -5)"
 has '^again-rc=[1-9]' && ok "a second install over a set is refused" || no "a second install: $(part again)"
-s=$(part boot); want=$(grep -c '^ *ok("' tools/tests/zine/zboot.c)
+s=$(part boot); want=$(grep -c '^ *ok("' tools/tests/zine/zboot.c); want2=$want
 n=$(echo "$s" | grep -ac '^zboot: .* ok$'); b=$(echo "$s" | grep -a '^zboot: .* BAD')
 [ "$n" = $((want + 1)) ] && [ -z "$b" ] && has '^boot-rc=0' && ok "a disk that starts itself: all $n checks" || no "a disk that starts itself: $n of $((want + 1)) ok; $b"
 s=$(part wrote)
@@ -145,6 +153,14 @@ check "a first disk without files starts itself" "$(part own)" '^start disk'
 has '^blank-rc=[0-9]' && ok "a blank image: $(part blank | grep -a '^zine' | head -1)"
 l=$(part intro)
 echo "$l" | grep -aq '^disk 1 files,adf Intro' && echo "$l" | grep -aq '^start disk' && echo "$l" | grep -aq '^ds: if and else' && ok "boot code of its own that goes on with AmigaDOS: the script is run" || no "own boot code with a script: $l"
+s=$(part loose); n=$(echo "$s" | grep -ac '^zdisks: .* ok$')
+[ "$n" = 22 ] && echo "$s" | grep -aq "^ZINE: what Game wrote on its disks is not kept" && ok "disks started without an install: all $n checks, and it says that nothing is kept" ||
+    no "without an install: $n of 22; $(echo "$s" | tail -4)"
+s=$(part lboot); n=$(echo "$s" | grep -ac '^zboot: .* ok$')
+[ "$n" = $((want2 + 1)) ] && has '^lboot-rc=0' && ok "a disk that starts itself, without an install and in chip memory: all $n checks" || no "without an install, from the boot block: $n of $((want2 + 1)); $(echo "$s" | grep -a BAD)"
+s=$(part left)
+echo "$s" | grep -aq '^\.\.$\|\.\.' && ! echo "$s" | grep -aq 'inst-\|Game\|Boot$' && ok "nothing of them is left" || no "left behind: $s"
+check "an image that is not there is said" "$(part nofile)" "nosuch.adf: no such file"
 l=$(part bench)
 check "a disk that opens the Workbench: its programs with icons are in the menu" "$l" "^Tool = zine -t '.*/Bench/1/Things/Tool'"
 u=$(echo "$log" | sed -n '/^own-rc/,/^un-end/p')
