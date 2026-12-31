@@ -401,7 +401,7 @@ static void sp_install(u32 *v)
 }
 
 /* ---- stopping the program (d29 16.38): Ctrl+Esc, or both mouse buttons held for three seconds ---- */
-static u32 zb_vt[256];                  /* the CPU's vector table while the program runs (blobs.S goes on from it) */
+u32 zb_vt[256];                         /* the CPU's vector table while the program runs (blobs.S goes on from it) */
 u8 zw_sdr, zw_up, zw_busy;              /* the keyboard's last byte; the right button was seen up; look every time */
 static void zw_start(void)
 {
@@ -423,26 +423,43 @@ void zw_look(u32 off, u32 pc, u32 sr)
 {
     static u8 ctrl, want;
     static u16 held, waited, right;
+    static u8 owed, own, no3;
     static u32 last;
     u32 lv = off / 4 - 24, l = line();
-    if (lv == 2 || lv == 3) {
-        u8 s = CIAA(CIA_SDR);
-        if (s != zw_sdr) {
-            zw_sdr = s;
-            u8 c = (u8)~s;
-            c = (u8)(c >> 1 | c << 7);
-            if ((c & 0x7F) == 0x63)
-                ctrl = !(c & 0x80);
-            else if (c == 0x45 && ctrl)
-                want = 1;
-        }
+    u8 s = CIAA(CIA_SDR);
+    if (lv == 2)
+        owed = 0;                       /* (its handler answers the keyboard) */
+    if (s != zw_sdr) {
+        own |= owed != 0;               /* the next byte came without ZINE's answer: the program gives its own */
+        owed = lv != 2 && !own;
+        zw_sdr = s;
+        if (lv > 3)
+            no3 = 3;                    /* (seen here first: count the beam until a level 3 comes) */
+        u8 c = (u8)~s;
+        c = (u8)(c >> 1 | c << 7);
+        if ((c & 0x7F) == 0x63)
+            ctrl = !(c & 0x80);
+        else if (c == 0x45 && ctrl)
+            want = 1;
     }
     u16 en = INTENAR, frame;
-    if ((en & 0x4020) == 0x4020 && (sr >> 8 & 7) < 3)
+    if (lv == 3)
+        no3 = 0;
+    else if (l < last && no3 < 3)
+        no3++;                          /* (two frames without a level 3: its interrupts do not come) */
+    if ((en & 0x4020) == 0x4020 && (sr >> 8 & 7) < 3 && no3 < 3)
         frame = lv == 3 && (INTREQR & 0x0020);
     else
         frame = l < last || (lv == 3 && l == last && !(INTREQR & 0x0040));  /* (small blits: several on one line) */
     last = l;
+    /* the keyboard sends nothing more until its byte is answered (HRM: within 143 ms). A program that takes no keyboard
+     * interrupt and never answers would let Ctrl through and not Esc: ZINE answers after two frames */
+    if (owed && (owed = (u8)(owed + frame)) > 2) {
+        owed = 0;
+        CIAA(CIA_CRA) |= 0x40;
+        zb_wait_lines(3);
+        CIAA(CIA_CRA) &= (u8)~0x40;
+    }
     if (!RMB_DOWN)
         right = 0;
     else if (!LMB_DOWN && zw_up && (right = (u16)(right + frame)) > 50)
@@ -452,7 +469,7 @@ void zw_look(u32 off, u32 pc, u32 sr)
         held = 0;
     else if ((held = (u16)(held + frame + !held)) > (Z.pal ? 150 : 180))
         want = 1;
-    zw_busy = want || held;
+    zw_busy = want || held || owed;
     if (!want)
         return;
     extern char _start[], zb_text_end[];

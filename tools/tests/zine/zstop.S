@@ -2,7 +2,7 @@
 /* zstop: takes the machine over with its own vertical blank handler at $6C and never ends by itself, for ZINE's stop
  * (d29 16.38). "b": both mouse buttons, played by the port's own pins as outputs: held 2 seconds, let go, then held for
  * good (so a stop that counts from the first press comes too early: the seconds in zine's line). "k": waits for Ctrl+Esc,
- * the keyboard ZINE's. First the VBR through Supervisor(): 0, as every program that puts vectors at 0 expects. Its return
+ * the keyboard ZINE's; "n": the same with no keyboard interrupt let through, so nobody answers the keyboard but ZINE. First the VBR through Supervisor(): 0, as every program that puts vectors at 0 expects. Its return
  * codes: 20 the VBR was not 0, 5 nobody stopped it for 30 seconds. */
 #include "zt.i"
     .text
@@ -20,6 +20,11 @@
     jsr     LVO_Supervisor(%a6)
     move.l  %a0,%d0
     bne.w   8f
+    lea     setvbr(%pc),%a5         /* 0 into the VBR, as demos do: still stopped by hand */
+    jsr     LVO_Supervisor(%a6)
+    sub.l   %a1,%a1
+    lea     setvbr2(%pc),%a5
+    jsr     LVO_Supervisor(%a6)
     jsr     LVO_Forbid(%a6)
     lea     0xdff000,%a3
     move.w  #0x7fff,0x9a(%a3)
@@ -30,6 +35,8 @@
     move.w  #0xc020,0x9a(%a3)
     cmp.b   #'k',%d7
     beq.s   3f
+    cmp.b   #'n',%d7
+    beq.s   4f
     moveq   #10,%d0
     bsr.s   frames
     bsr.s   press
@@ -73,4 +80,10 @@ getvbr:
     rte
 getvbr2:
     movec   %vbr,%a0
+    rte
+setvbr:
+    movec   %d0,%vbr
+    rte
+setvbr2:
+    movec   %a1,%vbr
     rte

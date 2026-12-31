@@ -121,14 +121,12 @@ zv_irq:
  * low page's vector, where programs put theirs. The interrupts look first for Ctrl+Esc and for both mouse buttons:
  * the right one up, no new byte from the keyboard and nothing counted is the way nearly always. ---- */
     .globl  zw_fwd, zw_irq1, zw_irq2, zw_irq3, zw_irq4, zw_irq5, zw_irq6
-.macro ZWATCH n, kb
+.macro ZWATCH n
 zw_irq\n:
     move.l  %d0,-(%sp)
-    .if \kb
     move.b  0xBFEC01,%d0            /* CIA-A's SDR: reading it changes nothing (the ICR is never read here) */
     cmp.b   zw_sdr,%d0
     bne.w   zw_slow
-    .endif
     btst.b  #2,0xDFF016             /* POTGOR: the right button (1: up) */
     bne.s   1f
     tst.b   zw_up                   /* down, and seen up before: a button (else a line the program holds down) */
@@ -141,12 +139,12 @@ zw_irq\n:
     move.l  (4*(24+\n)).w,(%sp)
     rts
 .endm
-    ZWATCH  1, 0
-    ZWATCH  2, 1
-    ZWATCH  3, 1
-    ZWATCH  4, 0
-    ZWATCH  5, 0
-    ZWATCH  6, 0
+    ZWATCH  1
+    ZWATCH  2
+    ZWATCH  3
+    ZWATCH  4
+    ZWATCH  5
+    ZWATCH  6
 zw_slow:
     movem.l %d1/%a0-%a1,-(%sp)
     moveq   #0,%d0                  /* (16 bytes of registers, then SR, PC, format/vector) */
@@ -201,6 +199,8 @@ zv_priv:
     move.l  (%sp)+,%a0
     cmp.w   #0x4E7A,(%a5)           /* "movec vbr,Rn; rte": 0, where the program's vectors are (the stop watch has the */
     beq.s   2f                      /* CPU's own table in ZINE's memory, 16.38) */
+    cmp.w   #0x4E7B,(%a5)           /* "movec Rn,vbr; rte" with 0: that table again */
+    beq.s   2f
 9:  jmp     (%a5)
 2:  cmp.w   #0x4E73,4(%a5)
     bne.s   9b
@@ -218,8 +218,13 @@ zv_priv:
 2:  move.l  (%sp)+,%d0
     jmp     (%a5)
 zw_vbr0:
-    jmp     1f(%pc,%d0.w*8)
-1:  .irp    n,0,1,2,3,4,5,6,7
+    btst    #0,1(%a5)
+    bne.s   zw_vbrw
+    jmp     zw_vbrr0(%pc,%d0.w*8)
+zw_vbrw:
+    jmp     zw_vbrw0(%pc,%d0.w*8)
+zw_vbrr0:
+    .irp    n,0,1,2,3,4,5,6,7
     move.l  (%sp)+,%d0
     moveq   #0,%d\n
     rte
@@ -231,6 +236,26 @@ zw_vbr0:
     rte
     nop
     .endr
+zw_vbrw0:
+    .irp    n,0,1,2,3,4,5,6,7
+    move.l  (%sp)+,%d0
+    tst.l   %d\n
+    bra.w   zw_vbrset
+    .endr
+    .irp    n,0,1,2,3,4,5,6
+    move.l  (%sp)+,%d0
+    tst.l   %a\n
+    bra.w   zw_vbrset
+    .endr
+zw_vbrset:
+    bne.s   zw_vbrgo
+    move.l  %d0,-(%sp)
+    move.l  #zb_vt,%d0
+    movec   %d0,%vbr
+    move.l  (%sp)+,%d0
+    rte
+zw_vbrgo:
+    jmp     (%a5)
 3:  move.l  %d0,%a0                 /* SetSR(new d0, mask d1) from user mode: the frame's SR is changed */
     moveq   #0,%d0
     move.w  (%sp),%d0

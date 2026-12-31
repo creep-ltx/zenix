@@ -2772,17 +2772,23 @@ take them as a click. zine says "NAME was stopped by hand" and returns 0; what a
 that were open.
 
 How: the CPU's vector table is ZINE's own (`zb_vt`), the VBR points at it. Each entry goes on through the low page's vector, where the program puts its
-own; the interrupts of levels 1 to 6 look at the right button's line and, at levels 2 and 3, at the keyboard's byte in CIA-A's SDR first (`ZWATCH`,
+own; the interrupts of levels 1 to 6 look at the right button's line and at the keyboard's byte in CIA-A's SDR first (`ZWATCH`,
 blobs.S). Neither read changes anything: the ICR is never read. When nothing is held that is all; else `zw_look` (blob.c) counts frames. `Supervisor()`
-on `movec vbr,Rn; rte` answers 0, so those programs keep to the low page too. A stop waits up to a second when ZINE's own code or another interrupt was
+on `movec vbr,Rn; rte` answers 0, and on `movec Rn,vbr; rte` with 0 puts ZINE's table back, so those programs keep to the low page too. A stop waits up to a second when ZINE's own code or another interrupt was
 interrupted (a file half written); an IDE read that is cut resets the drive. A right button's line that stays low alone for a second is no button until
 it is seen up again (a program's write to `POTGO` can leave it low, HRM).
 
 **What it cannot stop:** a program with every interrupt off that only watches the beam, one that moves the VBR to a table of its own, one that hangs at a
-high interrupt level. Then Ctrl-Amiga-Amiga restarts the machine as before. A program that lets no keyboard interrupt through may miss Ctrl+Esc; the
-buttons work with any interrupt.
+high interrupt level. Then Ctrl-Amiga-Amiga restarts the machine as before.
 
-Checked by `zine-input-test` (`zstop`: its own vector at `$6C`, the buttons' lines held low 2 s, let go, held; Ctrl+Esc; the VBR through `Supervisor`),
+**The keyboard's answer:** after each byte the keyboard waits to be answered (HRM: within 143 ms) and sends nothing more. Many demos never do, so Ctrl came
+through and Esc did not. When no level 2 interrupt has come two frames after a byte, ZINE answers; a program that answers by itself in time is seen by its
+next byte, and then ZINE leaves it alone.
+
+**Real disks (FS-UAE, 2026-12-31):** Ctrl+Esc stopped 13 of 16 games and demos of the trial that were running. The other three: one
+has a vector table of its own (Atrophy), two switch every interrupt off (Harrier Reloaded, Karmelia 4).
+
+Checked by `zine-input-test` (`zstop`: its own vector at `$6C`, the buttons' lines held low 2 s, let go, held; Ctrl+Esc with and without the keyboard's interrupt; the VBR through `Supervisor`),
 on the 68020 and the 68060.
 
 ## 17. Questions for the owner (what ZINE should be)

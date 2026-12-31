@@ -47,6 +47,12 @@ wait zine: filesystems synced 60
 shot key-Escape
 shot key-ctrl+Escape
 wait zstop-k-rc= 90
+send zine /tests/zine/zstop n; echo zstop-n-rc=$?\r
+wait ZINE: handing the machine to zstop 60
+wait zine: filesystems synced 60
+shot key-Escape
+shot key-ctrl+Escape
+wait zstop-n-rc= 90
 EOF
 ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zinput-serial} SHOT_LIMIT=400 python3 tools/shot.py $OUT/zinput.fs-uae $OUT/script.txt $OUT/run > $OUT/shot.out 2>&1
 log=$(tr -d '\r' < $OUT/run.serial.log 2>/dev/null)
@@ -74,5 +80,5 @@ echo "$log" | grep -aq '^ZINE: zinput ended (return code 0) after .*Zenix is bac
 b=$(echo "$log" | grep -a '^ZINE: zstop was stopped by hand after')
 n=$(echo "$b" | head -1 | sed 's/.* after \([0-9]*\) s.*/\1/')
 echo "$log" | grep -aq '^zstop-b-rc=0' && [ "${n:-0}" -ge 10 ] && echo "PASS both mouse buttons held for 3 s stop a program with its own vector at \$6C ($n s)" || { echo "FAIL buttons: $b"; pass=0; }
-echo "$log" | grep -aq '^zstop-k-rc=0' && [ "$(echo "$b" | wc -l)" = 2 ] && echo "PASS Ctrl+Esc stops it; the VBR reads 0 (movec to d0 and a0)" || { echo "FAIL Ctrl+Esc: $(echo "$log" | grep -a 'zstop' | tail -3)"; pass=0; }
+echo "$log" | grep -aq '^zstop-k-rc=0' && echo "$log" | grep -aq '^zstop-n-rc=0' && [ "$(echo "$b" | wc -l)" = 3 ] && echo "PASS Ctrl+Esc stops it, with and without the keyboard's interrupt; the VBR reads 0 (movec to d0 and a0)" || { echo "FAIL Ctrl+Esc: $(echo "$log" | grep -a 'zstop' | tail -3)"; pass=0; }
 [ $pass = 1 ] && echo "zine-input-test: all passed" || { echo "zine-input-test: FAILED (log $OUT/run.serial.log)"; exit 1; }
