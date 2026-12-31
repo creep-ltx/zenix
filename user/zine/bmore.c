@@ -336,7 +336,12 @@ extern const struct zb_mlib zb_mlibs[6];
 u32 zb_xlib[ZB_NXLIB];                  /* the bases, by number - 4 (kernel/zine.h ZINE_LIB_ numbers) */
 static const char *const xname[ZB_NXLIB] = { "utility.library", "mathffp.library", "mathtrans.library",
     "mathieeedoubbas.library", "mathieeedoubtrans.library", "mathieeesingbas.library", "mathieeesingtrans.library",
-    "diskfont.library", "keymap.library", "gadtools.library", "lowlevel.library" };
+    "diskfont.library", "keymap.library", "gadtools.library", "lowlevel.library", "icon.library" };
+/* icon.library (16.39): no icon is ever found (GetIcon, GetDiskObject, FindToolType... answer 0) and none is written */
+extern void zs_Ret0(void);
+static const u16 ic_lvo[] = { 6, 12, 18, 24, 42, 48, 54, 72, 78, 84, 90, 96, 102, 108, 120, 126, 132, 138 };
+static void (*const ic_fn[])(void) = { zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0,
+    zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0 };
 extern const u16 *const zb_df_lvo;      /* bfont.c (16.13) */
 extern void (*const *const zb_df_fn)(void);
 extern const u16 zb_df_n;
@@ -373,6 +378,7 @@ void zb_more_init(u32 (*take)(u32))
     zb_xlib[8] = xlib(take, xname[8], 8, zb_km_lvo, zb_km_fn, zb_km_n);       /* keymap_lib.fd: up to -48 */
     zb_xlib[9] = xlib(take, xname[9], 29, zb_gt_lvo, zb_gt_fn, zb_gt_n);      /* gadtools_lib.fd: up to -174 */
     zb_xlib[10] = xlib(take, xname[10], 22, zb_ll_lvo, zb_ll_fn, zb_ll_n);    /* lowlevel_lib.fd: up to -162 */
+    zb_xlib[11] = xlib(take, xname[11], 23, ic_lvo, ic_fn, sizeof ic_lvo / 2);   /* icon_lib.fd: up to -138 */
     extern u8 zm_fpu;                   /* bfpu.S: the math libraries' arithmetic on the FPU (16.13) */
     zm_fpu = (Z.attn & 0x70) != 0;      /* AFF_68881, AFF_68882, AFF_FPU40 */
     extern u32 zb_tracing;

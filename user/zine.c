@@ -142,11 +142,11 @@ static u32 load_sp(const char *path, u32 cpu, zu32 *size)
 }
 
 /* ZINE's own libraries by their number in the block's lib (kernel/zine.h): the four, then those of d29 16.12 */
-#define NLIBS 15
+#define NLIBS 16
 static const char *const libs[NLIBS] = { "exec.library", "graphics.library", "dos.library", "intuition.library",
     "utility.library", "mathffp.library", "mathtrans.library", "mathieeedoubbas.library",
     "mathieeedoubtrans.library", "mathieeesingbas.library", "mathieeesingtrans.library", "diskfont.library",
-    "keymap.library", "gadtools.library", "lowlevel.library" };
+    "keymap.library", "gadtools.library", "lowlevel.library", "icon.library" };
 /* the ones an Amiga has as files in LIBS: (Workbench 1.3 to 3.x): there as empty files, for a program that looks for its
  * library there before it opens it (The Home Accountant; d29 16.25) */
 static const char *const libfile[] = { "mathtrans.library", "mathieeedoubbas.library", "mathieeedoubtrans.library",

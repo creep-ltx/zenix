@@ -2794,6 +2794,11 @@ has a vector table of its own (Atrophy), two switch every interrupt off (Harrier
 Checked by `zine-input-test` (`zstop`: its own vector at `$6C`, the buttons' lines held low 2 s, let go, held; Ctrl+Esc with and without the keyboard's interrupt; the VBR through `Supervisor`),
 on the 68020 and the 68060.
 
+### 16.39 icon.library (2026-12-31)
+BubbleStones (a game made with a BASIC) opens `icon.library` again and again until it gets it, so it stood on a black picture. The library is there now, number
+15 in the stop line: every call answers 0, so no icon is found and none is written. A program that looks for its settings in its icon goes on with its
+own defaults; in a window (`zine -w`) the whole library is there. *Checked* by `gcalls` "icon library" in both modes.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

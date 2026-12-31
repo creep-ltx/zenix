@@ -1733,6 +1733,12 @@ static void check_mkdir(void)
     C(Dos, -72, _r[D1] = (u32)"RAM:gcdir/one");
     r |= (C(Dos, -72, _r[D1] = (u32)"RAM:gcdir") && !there("RAM:gcdir")) << 7;
     ok("create dir", r == 0xFF, r, C(Dos, -132));
+    /* icon.library is there with the whole machine too (it finds no icon; BubbleStones waits until it opens) */
+    void *ic = (void *)C(Sys, -552, _r[A1] = (u32)"icon.library", _r[D0] = 0);
+    u32 dob = ic ? C(ic, -78, _r[A0] = (u32)"RAM:gcnoicon") : 1;    /* GetDiskObject */
+    ok("icon library", ic && !dob, (u32)ic, dob);
+    if (ic)
+        C(Sys, -414, _r[A1] = (u32)ic);
 }
 /* GetPrefs and GetDefPrefs: the default Preferences, as many bytes as asked for (d29 16.34) */
 /* the sprites' numbers: 0 is the pointer's until it is freed, then the lowest first (measured on 3.1 and 3.2, d57 29.12) */
