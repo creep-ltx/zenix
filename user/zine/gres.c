@@ -396,6 +396,28 @@ static u32 battclock(void)
     return (u32)b;
 }
 
+/* potgo.resource (d57 29.14): AllocPotBits (-6), FreePotBits (-12), WritePotgo (-18): who has POTGO's bits for the second
+ * and third buttons. The mouse port's are the system's (measured on 3.1 and 3.2). POTGO itself is the kernel's, which
+ * keeps every bit high, so that the buttons can be read */
+static u16 pot_taken = 0x0F00;
+u32 g_AllocPotBits(u32 bits)
+{
+    u16 b = (u16)(bits & ~(u32)pot_taken & 0xFF01);
+    pot_taken |= b;
+    return b;
+}
+void g_FreePotBits(u32 bits) { pot_taken &= (u16)~bits; }
+static u32 potgo(void)
+{
+    extern void gs_AllocPotBits(void), gs_FreePotBits(void), gs_lnop(void);
+    static const u16 lvo[] = { 6, 12, 18 };
+    static void (*const fn[])(void) = { gs_AllocPotBits, gs_FreePotBits, gs_lnop };
+    static u8 *b;
+    if (!b)
+        b = gx_base_new("potgo.resource", NT_RESOURCE, 3, 64, lvo, fn, 3);
+    return (u32)b;
+}
+
 /* keymap.resource (devices/keymap.h): a Node and the List of the keymaps loaded. AmigaOS 3.2's ROM has "usa" and "usa1"
  * (Input asks for the second when nothing is set); both are the USA keymap here */
 static u32 keymapres(void)
@@ -432,7 +454,8 @@ u32 g_OpenResource(const char *name)
         }
         return (u32)cia[i];
     }
-    return !name ? 0 : !strcmp(name, "battclock.resource") ? battclock() : !strcmp(name, "keymap.resource") ? keymapres() : 0;
+    return !name ? 0 : !strcmp(name, "battclock.resource") ? battclock() : !strcmp(name, "keymap.resource") ? keymapres() :
+           !strcmp(name, "potgo.resource") ? potgo() : 0;
 }
 
 /* AddICRVector(iCRBit d0, interrupt a1) (-6): 0, or the interrupt that has the bit. One timer at a time. With memory protection

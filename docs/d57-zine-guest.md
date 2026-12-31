@@ -5264,3 +5264,8 @@ the program calls `FreeSprite(0)`; after that the lowest free number comes first
 A program's Requester is a window of its own on the desktop (23.28), and its focus came while it was being opened, before ZINE had noted whose it was: the program was told that
 its window was no longer active (`IDCMP_INACTIVEWINDOW`), which AmigaOS does not say, since the requester is in the window. Solar System Wars then went to the background. It is
 known from the start now. Checked by `ggad`.
+
+### 29.14 potgo.resource (2026-12-31)
+Solar System Wars also asks `potgo.resource` for the second button's bits. Window mode has it now: `AllocPotBits`, `FreePotBits`, and `WritePotgo`, which does nothing, since the
+kernel keeps POTGO as the buttons need it. The mouse port's bits ($0F00) are the system's and never given (measured on 3.1 and 3.2, the same); `zine -t` gave them, and does not
+any more. Checked by `gcalls button bits`.

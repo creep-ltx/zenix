@@ -158,7 +158,7 @@ static u32 slen(const char *s);
 /* misc.resource and potgo.resource (the RKRM's Resources chapter): who has the serial and the parallel port's parts (units
  * 0-3; no one else is here), and POTGO's bits for the second and third mouse or joystick button */
 static u32 misc_who[4], misc_base, potgo_base;
-static u16 pot_taken, pot_now;
+static u16 pot_taken = 0x0F00, pot_now;     /* (the mouse port's are the system's: measured on 3.1 and 3.2) */
 u32 c_AllocMisc(u32 unit, const char *who)
 {
     if (unit > 3)

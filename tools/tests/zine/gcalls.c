@@ -735,6 +735,18 @@ static void check_d1(void)
                      : "=&d"(a), "=&d"(b) : "d"((u32)"SYS:"), "a"(d) : "d0", "d1", "d2", "a0", "a1", "cc", "memory");
     ok("dos answers in d1", a && a == b, a, b);
 }
+/* potgo.resource: the mouse port's bits are the system's, the others free once (the same on 3.1 and 3.2) */
+static void check_pot(void)
+{
+    void *p = (void *)C(Sys, -498, _r[A1] = (u32)"potgo.resource");
+    u32 a = 0, b = 1, c = 0;
+    if (p) {
+        a = C(p, -6, _r[D0] = 0xFFFF), b = C(p, -6, _r[D0] = 0xFFFF);
+        C(p, -12, _r[D0] = 0xF000), c = C(p, -6, _r[D0] = 0xFFFF);
+        C(p, -12, _r[D0] = 0xF001);
+    }
+    ok("button bits", a == 0xF001 && !b && c == 0xF000, a, c);
+}
 /* misc.resource and potgo.resource: a part taken once, given back, and the button bits (the whole-machine mode) */
 static void check_misc(void)
 {
@@ -1896,6 +1908,7 @@ int gmain(void)
         check_flags();
         check_readargs();
         check_sprites();
+        check_pot();
         check_intserver();
         if (!drawing)
             check_cutcopy();
@@ -1958,6 +1971,7 @@ int gmain(void)
     check_flags();
     check_readargs();
     check_sprites();
+    check_pot();
     check_intserver();
     if (!drawing)
         check_cutcopy();
