@@ -199,6 +199,8 @@ void l_DoHookClipRects(u32 hook, u8 *rp, const s16 *r);     /* g47.c */
 #define GACT_STRINGCENTER 0x0200
 #define GACT_STRINGRIGHT 0x0400
 #define GACT_LONGINT 0x0800
+#define GACT_STRINGEXTEND 0x2000
+#define GFLG_STRINGEXTEND 0x0400        /* (the V37 bit for the same) */
 #define GTYP_BOOLGADGET 1
 #define GTYP_PROPGADGET 3
 #define GTYP_STRGADGET 4
@@ -223,7 +225,11 @@ void l_DoHookClipRects(u32 hook, u8 *rp, const s16 *r);     /* g47.c */
 #define SI_UndoPos 14
 #define SI_NumChars 16
 #define SI_DispCount 18
+#define SI_Extension 24                 /* a StringExtend (GACT_STRINGEXTEND): font, pens and pens while active (2 bytes each) */
 #define SI_LongInt 28
+#define SEX_Pens 4
+#define SEX_ActivePens 6
+#define SEX_SIZEOF 36
 #define SI_SIZEOF 36
 #define PI_Flags 0
 #define PI_HPot 2

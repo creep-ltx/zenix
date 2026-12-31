@@ -1304,6 +1304,13 @@ static void __attribute__((noinline)) check_old_look(void)
            rpx(r, 30, 8) == 3 && rpx(r, 5, 0) == 3 && rpx(r, 5, 10) == 3 && rpx(r, 5, 11) == 0,
            rpx(r, 150, 1) << 8 | rpx(r, 150, 8) << 4 | rpx(r, 30, 8), rpx(r, 5, 0) << 4 | rpx(r, 5, 10));
         ok("string pens", f == 3, f, 0);
+        static u32 ext[9];              /* a StringExtend's pens, 3 on 2, and the text flush right (29.33) */
+        *(u8 *)&ext[1] = 3, *((u8 *)&ext[1] + 1) = 2, si[6] = (u32)ext, gp[7] = 0x2400;
+        C(Int, -432, _r[A0] = (u32)g, _r[A1] = v, _r[A2] = 0, _r[D0] = 1);
+        u32 le = 0, ri = 0;
+        for (int x = 8; x < 68; x++)
+            *(x < 52 ? &le : &ri) |= 1u << rpx(r, x, 33);
+        ok("string extended", le == 4 && ri == 12, le, ri);
         C(Int, -72, _r[A0] = v);
     }
     C(Int, -696, _r[A0] = s, _r[A1] = dri), C(Int, -72, _r[A0] = w), C(Int, -66, _r[A0] = s);
@@ -2299,6 +2306,8 @@ int gmain(void)
         *(u32 *)(q + 4) = 40 << 16 | 12, *(u32 *)(q + 8) = (u32)"x", *(u32 *)(q + 22) = vi;
         u32 g1 = C(Gt, -30, _r[D0] = 1, _r[A0] = ctx, _r[A1] = (u32)nga), g2 = C(Gt, -30, _r[D0] = 1, _r[A0] = ctx, _r[A1] = (u32)nga);
         ok("new gadget last", g1 && g2 && *(u32 *)ctx == g2 && !*(u32 *)g2, g1, g2);
+        u32 sg = C(Gt, -30, _r[D0] = 12, _r[A0] = g2, _r[A1] = (u32)nga), ss = sg ? *(u32 *)(sg + 34) : 0, se = ss ? *(u32 *)(ss + 24) : 0;
+        ok("string has pens", se && *(u32 *)(se + 4) == 0x01000100 && *(u16 *)(sg + 14) == 0x2001, se ? *(u32 *)(se + 4) : 0, sg);
         C(Gt, -36, _r[A0] = gl);
         C(Gt, -132, _r[A0] = vi);
         C(Int, -516, _r[A0] = 0, _r[A1] = sc);

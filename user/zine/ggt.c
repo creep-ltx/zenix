@@ -541,7 +541,8 @@ void gt_draw(struct gw *g, u8 *gad)
     }
     if (P32(gad, GG_Render) == (u32)t->im && P32(t->im, 16))    /* its NextImage: the program's own, over ours */
         gx_image(rp, (const u8 *)P32(t->im, 16), x, y);
-    if (off && t->kind != LISTVIEW) {   /* ghosted (a list view may not be disabled: the autodoc) */
+    if (off && t->kind != LISTVIEW && !t->si) {     /* ghosted (a list view may not be disabled: the autodoc; a string
+                                         * gadget is inside its ridge, by gx_str_draw, 29.33) */
         P8(rp, RP_FgPen) = (u8)SHADOW;
         for (int yy = 0; yy < h; yy++)
             for (int xx = (yy & 1) * 2; xx < w; xx += 4)
@@ -905,7 +906,7 @@ u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
               kind == INTEGER ? c_GetTagData(GTIN_MaxChars, 10, (zu32 *)tags) + 2 : 0;
     if (max > 4096)
         max = 4096;
-    u32 extra = max ? SI_SIZEOF + 2 * ((max + 3) & ~3u) : 0;
+    u32 extra = max ? SI_SIZEOF + SEX_SIZEOF + 2 * ((max + 3) & ~3u) : 0;
     u8 *g = gnew(extra);
     if (!g)
         return 0;
@@ -945,12 +946,15 @@ u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
     if (max) {                          /* string, integer: an Intuition string gadget inside the ridge */
         u8 *si = (u8 *)t + sizeof(struct gtx);
         t->si = si;
-        P32(si, SI_Buffer) = (u32)(si + SI_SIZEOF);
-        P32(si, SI_Undo) = (u32)(si + SI_SIZEOF + ((max + 3) & ~3u));
+        P32(si, SI_Buffer) = (u32)(si + SI_SIZEOF + SEX_SIZEOF);
+        P32(si, SI_Undo) = (u32)(si + SI_SIZEOF + SEX_SIZEOF + ((max + 3) & ~3u));
         P16(si, SI_MaxChars) = (u16)max;
+        P32(si, SI_Extension) = (u32)(si + SI_SIZEOF);  /* there on AmigaOS, pens 1 and 0: Intra sets its own in it (29.33) */
+        P8(si, SI_SIZEOF + SEX_Pens) = P8(si, SI_SIZEOF + SEX_ActivePens) = 1;
         P32(g, GG_Special) = (u32)si;
         P16(g, GG_Type) = GTYP_GADTOOLS | GTYP_STRGADGET;
-        P16(g, GG_Activation) = GACT_RELVERIFY | (kind == INTEGER ? GACT_LONGINT : 0);
+        P16(g, GG_Activation) = (u16)(GACT_RELVERIFY | GACT_STRINGEXTEND | (kind == INTEGER ? GACT_LONGINT : 0) |
+                                  (c_GetTagData(0x80032010u, 0, (zu32 *)tags) & (GACT_STRINGCENTER | GACT_STRINGRIGHT)));   /* STRINGA_Justification */
         int oh = (s16)P16(g, GG_Height), ih = oh > 14 ? oh - 6 : 8;    /* (a line of text at least: 12 high has 2 above, 23.18) */
         t->total = (s16)oh, t->off = (s16)(oh > ih ? (oh - ih + 1) / 2 : 0);        /* the ridge's height and its room above */
         P16(g, GG_Left) = (u16)(P16(g, GG_Left) + 6), P16(g, GG_Top) = (u16)(P16(g, GG_Top) + t->off);
@@ -1006,7 +1010,7 @@ void g_FreeGadgets(u8 *g)
         if (gt_is(g) || generic(g)) {
             if (X(g)->tlen)
                 zx_FreeMem((u32)X(g)->text, X(g)->tlen);
-            u32 extra = X(g)->si ? SI_SIZEOF + 2 * ((P16(X(g)->si, SI_MaxChars) + 3) & ~3u) : 0;
+            u32 extra = X(g)->si ? SI_SIZEOF + SEX_SIZEOF + 2 * ((P16(X(g)->si, SI_MaxChars) + 3) & ~3u) : 0;
             X(g)->mark = 0;
             zx_FreeMem((u32)g, GG_SIZEOF + sizeof(struct gtx) + extra + 4);
         }

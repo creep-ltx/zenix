@@ -111,6 +111,17 @@ static void str_scroll(u8 *si, int chars)
     P16(si, SI_DispPos) = (u16)disp;
     P16(si, SI_DispCount) = (u16)chars;
 }
+/* how far right the text begins in the box: GACT_STRINGRIGHT, GACT_STRINGCENTER, while all of it fits (measured: flush
+ * right); the active one's cursor behind the text has a place too */
+static int str_off(const struct gw *g, const u8 *gad, const u8 *si, int w)
+{
+    int just = P16(gad, GG_Activation) & (GACT_STRINGCENTER | GACT_STRINGRIGHT), chars = w / 8;
+    if (!just || P16(si, SI_DispPos) || !P32(si, SI_Buffer))
+        return 0;
+    int n = (int)strlen((const char *)P32(si, SI_Buffer));
+    n += g->agad == gad && P16(si, SI_BufferPos) >= n;
+    return n >= chars ? 0 : just & GACT_STRINGRIGHT ? w - n * 8 : (w - n * 8) / 2;
+}
 void gx_str_draw(struct gw *g, u8 *gad)
 {
     u8 *si = (u8 *)P32(gad, GG_Special), *rp = gx_rp(g);
@@ -126,15 +137,22 @@ void gx_str_draw(struct gw *g, u8 *gad)
      * GadTools' in the middle of a cleared box */
     int gt = P16(gad, GG_Type) & 0x100, ty = gt ? y + (h - 8) / 2 : y;
     int fg = gt ? TEXTP : 1, bg = gt ? BGPEN : 0;       /* Intuition's: pens 1 and 0, whatever the screen's are (25.2, measured) */
-    fillr(rp, bg, x, y, x + (gt ? w : chars * 8) - 1, y + (gt ? h : 8) - 1);
+    const u8 *ex = P16(gad, GG_Activation) & GACT_STRINGEXTEND || P16(gad, GG_Flags) & GFLG_STRINGEXTEND ? (const u8 *)P32(si, SI_Extension) : 0;
+    if (ex) {                           /* the program's own pens (29.33); GadTools' untouched 1 and 0: the desktop's */
+        ex += act ? SEX_ActivePens : SEX_Pens;
+        if (!gt || ex[0] != 1 || ex[1])
+            fg = ex[0], bg = ex[1];
+    }
+    int xt = x + str_off(g, gad, si, w);
+    fillr(rp, bg, x, y, x + (gt || xt > x ? w : chars * 8) - 1, y + (gt ? h : 8) - 1);
     P8(rp, RP_FgPen) = (u8)fg, P8(rp, RP_BgPen) = (u8)bg, P8(rp, RP_DrawMode) = 1;
     if (n > disp) {
         int k = n - disp < chars ? n - disp : chars;
-        c_Move(rp, (u32)x, (u32)(ty + 6));
+        c_Move(rp, (u32)xt, (u32)(ty + 6));
         c_Text(rp, (const u8 *)buf + disp, (u32)k);
     }
     if (act && pos - disp < chars)      /* the cursor: the character under it in reverse */
-        complement(rp, x + (pos - disp) * 8, ty, x + (pos - disp) * 8 + 7, ty + 7);
+        complement(rp, xt + (pos - disp) * 8, ty, xt + (pos - disp) * 8 + 7, ty + 7);
     if (P16(gad, GG_Flags) & GFLG_DISABLED)
         ghost(rp, x, y, w, h);
     gx_gdirty(g, x, y, x + w, y + (h > 8 ? h : 8));
@@ -154,7 +172,7 @@ static void str_start(struct gw *g, u8 *gad, int px)
         memcpy(undo, buf, (u32)n + 1);
     }
     gx_gad_box(g, gad, &x, &y, &w, &h);
-    int pos = px < 0 ? P16(si, SI_BufferPos) : P16(si, SI_DispPos) + (px - x) / 8;
+    int pos = px < 0 ? P16(si, SI_BufferPos) : P16(si, SI_DispPos) + (px - x - str_off(g, gad, si, w)) / 8;
     P16(si, SI_BufferPos) = (u16)(pos < 0 ? 0 : pos > n ? n : pos);
     P16(si, SI_NumChars) = (u16)n;
     g->agad = gad;
@@ -732,8 +750,8 @@ int gx_gad_button(struct gw *g, int down, int px, int py, u32 qual)
             u8 *si = (u8 *)P32(gad, GG_Special);
             int x, y, w, h;
             gx_gad_box(g, gad, &x, &y, &w, &h);
-            int n = (int)strlen((const char *)P32(si, SI_Buffer)), pos = P16(si, SI_DispPos) + (px - x) / 8;
-            P16(si, SI_BufferPos) = (u16)(pos > n ? n : pos);
+            int n = (int)strlen((const char *)P32(si, SI_Buffer)), pos = P16(si, SI_DispPos) + (px - x - str_off(g, gad, si, w)) / 8;
+            P16(si, SI_BufferPos) = (u16)(pos < 0 ? 0 : pos > n ? n : pos);
             gx_str_draw(g, gad);
             return 1;
         }

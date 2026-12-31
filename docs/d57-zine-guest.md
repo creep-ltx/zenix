@@ -5420,3 +5420,12 @@ ChemicalDB's row and column names are text gadgets with no text of their own, on
 highlight pen. Here a label inside was drawn for buttons alone. Now for text and number gadgets too, and a button's label follows `NG_HIGHLABEL`.
 
 **Checks:** `gcalls` "label inside" (part a); ChemicalDB.
+
+### 29.33 A string gadget's StringExtend, and its text to the right (2026-12-31)
+
+Intra makes `GadTools` string gadgets and then sets the active text's pens in their `StringExtend`, which AmigaOS 3.1 always gives them, behind the `StringInfo`, with pens 1 and 0 (measured). Here
+the pointer was null, the pens went to address 6, over exec's base, and the program ended at its next call. The extension is there now, and its pens are used when they are not those two; a
+program's own string gadget with one is drawn in its pens as well. `STRINGA_Justification` at `CreateGadget` and the gadget's own `GACT_STRINGRIGHT` and `GACT_STRINGCENTER` place a text that fits. The
+extension's font, its edit hook and its work buffer are not used. A disabled one is dotted inside its ridge only, as there.
+
+**Checks:** `gcalls` "string extended", "string has pens" (part a); Intra.
