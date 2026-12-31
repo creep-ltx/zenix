@@ -714,3 +714,9 @@ a button that adds a file and one that opens the folder.
 
 "Yes, I want a plan for running ADF games, or basically an ADF that includes some demos also", and "an ADF is an ADF, and if it contains a game or
 a demo, it shouldn't really matter" (dictated). Approved: the plan and a trial (docs/d138-adf.md). Building any of it waits for another yes.
+
+## 2026-12-31: disk images, steps 1 and 2 (partner)
+
+"And yes, it's okay for you to start on the ADF" (dictated), to the question whether to build the first two steps of docs/d138-adf.md section 6: disks as
+files with the library in Amiga Programs, then disks from memory with ZINE's own trackdisk.device. Steps 3 and 4 (an emulator, a drive inside Emu68) are
+not part of it.

@@ -761,6 +761,9 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   window|full|none | start window|shell|machine]` and what it prints (`assign ...`, `stack N`, `screen WAY`, `start WAY` lines); `zine assign NAME: FOLDER...`
   with several folders; the prefix's file `programs`: `[PATH]` sections with `assign NAME: FOLDER...` and `stack N` lines, `#` comments, an unknown line
   passed over with a word. A line of the Amiga menu file belongs to its program's path. The variable `ZINE_PARENT` is between ZINE's own parts, not frozen.
+- **Sets of disks (2026-12-31; docs/d138-adf.md 8):** `zine install DISK.adf... [NAME]`, `zine -t SET [PROGRAM [ARGS...]]`; in the prefix
+  `Work/NAME/disks` (`disk NUMBER KINDS VOLUME` lines in order, KINDS `files`, `adf` or `files,adf`, VOLUME in UTF-8 to the line's end, `-` none; `start
+  files|disk`; `#` comments; a line whose first word is not known is skipped), the disks' folders `1`, `2`, ... and `NUMBER.adf`.
 - **Installer scripts and assigns (2026-12-30; docs/d57-zine-guest.md 26):** `zine install [-c] [-t] [-s SCRIPT] ARCHIVE [NAME]`, `zine assign
   [NAME: FOLDER | NAME: none]`; the package `installerlg` with `/lib/zine/installer/Installer` (the second folder of `C:`); a line `s LABEL` in
   `Installed/NAME`: an entry `;BEGIN LABEL` .. `;END` of the prefix's `SYS/S/User-Startup`; a folder in the prefix's `assigns` file may stand in

@@ -584,6 +584,40 @@ static void test_vol(void)
     CHECK(zv_check(b, sz) == -ZE_INVAL, "vol runs: a memory mode not known refused");
     h->mem = ZV_MEM_LOW;
     CHECK(zv_check(b, sz) == 0, "vol runs: the mode -l taken");
+    /* d138 8.5: a set of disks: each disk's root its own top, by name and by DFk:; the lower of two of one name */
+    sz = zv_need(20, 64, 20);
+    CHECK(sz <= sizeof blkw && zv_init(b, sz, 20, "Game1") == 0 && zv_add_disk(b, "") == 0, "vol set: disk 1 is the volume");
+    int g1 = zv_add(b, 0, "game", 0, 0644, 0, 0, 0), sub1 = zv_add(b, 0, "gfx", 1, 0755, 0, 0, 0);
+    int d2 = zv_add_disk(b, "Game2"), g2 = zv_add(b, d2, "gfx", 1, 0755, 0, 0, 0), p2 = zv_add(b, g2, "pic", 0, 0644, 0, 0, 0);
+    int d3 = zv_add_disk(b, "GAME2"), p3 = zv_add(b, d3, "pic3", 0, 0644, 0, 0, 0);
+    int d4 = zv_add_disk(b, "RAM"), p4 = zv_add(b, d4, "ram4", 0, 0644, 0, 0, 0);
+    int d5 = zv_add_disk(b, "");
+    CHECK(d2 > 0 && d3 > 0 && d4 > 0 && d5 > 0 && !strcmp(zv_ent(b, d5)->name, "DF4") && zv_check(b, sz) == 0,
+          "vol set: five disks, one without a name, zv_check takes them");
+    CHECK(zv_disk(b, g1) == 0 && zv_disk(b, p2) == 1 && zv_disk(b, d3) == 2 && zv_disk(b, p4) == 3 && zv_disk(b, 999) == 0,
+          "vol set: the disk an entry is on");
+    CHECK(zv_named(b, "df0", 3) == 0 && zv_named(b, "DF4", 3) == 4 && zv_named(b, "DF5", 3) < 0 && zv_named(b, "DF10", 4) < 0 &&
+          zv_named(b, "DF1x", 4) < 0 && zv_named(b, "game2", 5) == 1 && zv_named(b, "RAM", 3) < 0 && zv_named(b, "", 0) < 0,
+          "vol set: the disk a name means");
+    FIND(0, "Game2:gfx/pic", p2, 0);
+    FIND(0, "DF1:gfx/pic", p2, 0);
+    FIND(0, "df2:pic3", p3, 0);
+    FIND(0, "DF3:ram4", p4, 0);
+    FIND(0, "RAM:ram4", 0, -ZE_NODEV);
+    FIND(p2, "x", 0, -ZE_NOTDIR);
+    FIND(g2, ":gfx", g2, 0);
+    FIND(g2, "/gfx/pic", p2, 0);
+    FIND(g2, "//gfx", 0, -ZE_NOENT);
+    FIND(d2, "/", 0, -ZE_NOENT);
+    FIND(d2, "DF0:gfx", sub1, 0);
+    FIND(d2, "SYS:game", g1, 0);
+    FIND(0, "Game2", 0, -ZE_NOENT);
+    CHECK(zv_next(b, 0, 0) == (zu32)g1 && zv_next(b, 0, g1) == (zu32)sub1 && !zv_next(b, 0, sub1) && zv_next(b, d2, 0) == (zu32)g2,
+          "vol set: no disk's root is listed in another");
+    h->root[2] = (zu32)p2;
+    CHECK(zv_check(b, sz) == -ZE_INVAL, "vol set: a root that is none refused");
+    h->root[2] = (zu32)d3, h->ndisk = ZV_MAXDISK + 1;
+    CHECK(zv_check(b, sz) == -ZE_INVAL, "vol set: too many disks refused");
 }
 
 /* ---- the planner, on a small model of memory: chip 512 KB (the RAM disk and the klog area outside the pools), fast

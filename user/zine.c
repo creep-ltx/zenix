@@ -9,6 +9,7 @@ typedef int s32;
 #include "../kernel/zine.h"
 #include "zine/hunk.h"
 #include "zine/zvol.h"
+#include "zine/disks.h"
 #include "zine/lvo.h"
 #include "../kernel/diskproto.h"
 
@@ -289,6 +290,7 @@ static struct {
     int fonts;                          /* the walk of Zenix's Amiga fonts (16.13): at the top only NAME.font files and
                                          * folders; merged into the volume's FONTS, the program's own files first */
 } W;
+#define DISKSTART "/lib/zine/diskstart"  /* d138: starts a set of disks */
 #define FONTDIR "/usr/share/fonts/amiga"
 #define TAKELIB "/lib/zine/libs/tlayers.library"   /* layers.library for the whole-machine mode (d29 16.25) */
 #define ZA_ARCH 0x80000000u
@@ -337,6 +339,100 @@ static void utf8_of(char *o, const char *s)
     *o = 0;
 }
 
+/* A set of disks (docs/d138-adf.md 8.5): its folder without a '/' at the end, what its file says; prog: for the memory, the
+ * bytes of disk 1's largest program. setdir 0: an ordinary program */
+static struct dk_set dset;
+static char *setdir;
+static u32 setprog;
+
+/* 1 when path is a set's folder, or a program inside one of its disks: setdir, dset; *in then the program as the set's
+ * programs know it ("SYS:DIR/PROGRAM", "DF1:PROGRAM"), else "" */
+#define SAVEROOM 65536u
+static int find_set(const char *path, char *in, u32 max)
+{
+    static char p[400];
+    u32 n = strlen(path);
+    in[0] = 0;
+    while (n > 1 && path[n - 1] == '/')
+        n--;
+    if (n >= sizeof p)
+        return 0;
+    memcpy(p, path, n);
+    p[n] = 0;
+    if (dk_read(p, &dset)) {
+        setdir = p;
+        return 1;
+    }
+    for (u32 i = n; i-- > 1;) {         /* ".../2/x": the folder before the number */
+        if (p[i] != '/' || p[i - 1] < '0' || p[i - 1] > '9')
+            continue;
+        u32 s = i;
+        while (s && p[s - 1] >= '0' && p[s - 1] <= '9')
+            s--;
+        if (s && p[s - 1] != '/')
+            continue;
+        u32 k = (u32)atoi(p + s);
+        char was = p[s];
+        if (s > 1)
+            p[s - 1] = 0;
+        else if (!s)
+            strcpy(p, ".");
+        int yes = dk_read(p, &dset) && k >= 1 && k <= (u32)dset.n;
+        if (yes) {
+            const char *rest = path + i + 1;
+            if (strlen(rest) + 6 > max)
+                break;
+            if (k == 1)
+                strcpy(in, "SYS:");
+            else
+                snprintf(in, max, "DF%u:", k - 1);
+            strcat(in, rest);
+            setdir = p;
+            return 1;
+        }
+        if (s > 1)
+            p[s - 1] = '/';
+        p[s] = was;
+        if (!s && n > 1)
+            p[1] = path[1];
+    }
+    dset.n = 0;
+    return 0;
+}
+
+/* the size of W.path when it is a program (a hunk file) larger than the largest so far */
+static void set_prog(u32 size)
+{
+    u32 w = 0;
+    int fd;
+    if (size <= setprog || (fd = sys_open(W.path, 0)) < 0)
+        return;
+    if (sys_read(fd, &w, 4) == 4 && w == 0x3F3)
+        setprog = size;
+    sys_close(fd);
+}
+
+static void walk(u32 plen, u32 parent, int depth);
+/* the program's folder, or every disk of the set, each under its own root */
+static void walk_all(void)
+{
+    if (!setdir) {
+        walk(W.top - 1, 0, 0);
+        return;
+    }
+    for (int k = 0; k < dset.n; k++) {
+        int root = W.vol ? zv_add_disk(W.vol, dset.d[k].vol) : 0;
+        if (root < 0)
+            die("zine: the disks do not fit into %s", "ZINE's volume");
+        W.top = strlen(setdir) + 1;
+        snprintf(W.path, sizeof W.path, "%s/%d", setdir, k + 1);
+        if (dset.d[k].kind & DK_FILES)
+            walk(strlen(W.path), (u32)root, 0);
+        else if (!W.vol)
+            dprintf(2, "zine: disk %d has no files AmigaDOS can read: a program that asks for it will not find it\n", k + 1);
+    }
+}
+
 static void walk(u32 plen, u32 parent, int depth)
 {
     struct ustat st;
@@ -345,7 +441,7 @@ static void walk(u32 plen, u32 parent, int depth)
     if (sys_stat(W.path[0] ? W.path : "/", &st) || !may_read(&st) || (dfd = sys_open(W.path[0] ? W.path : "/", 0)) < 0)
         return;
     while (!W.over && sys_readdir(dfd, &de) > 0) {
-        if (de.name[0] == '.' || (!depth && !W.fonts && !strcmp(de.name, name)))
+        if (de.name[0] == '.' || (!depth && !W.fonts && !setdir && !strcmp(de.name, name)))
             continue;
         u32 l = strlen(de.name);
         if (plen + 1 + l >= sizeof W.path) {
@@ -378,6 +474,8 @@ static void walk(u32 plen, u32 parent, int depth)
                                            disk_runs(W.path, st.size, 0, 0);
         if (!W.vol) {
             W.n++;
+            if (setdir && !dir && !W.fonts && !strncmp(W.path + W.top, "1/", 2))
+                set_prog(st.size);
             if (nx) {                   /* 16.23: on the disk, not in the budget */
                 W.dn++, W.druns += nx, W.dbytes += st.size;
             } else if (!dir) {
@@ -715,7 +813,19 @@ int main(int argc, char **argv)
         die("zine: not allowed: root and the members of the group zine may (root can add: gpasswd -a %s zine)",
             getenv("USER") ? getenv("USER") : "NAME");
     const char *path = argv[1];
-    name = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
+    static char setin[ZB_ARGMAX], sname[108];
+    if (find_set(path, setin, sizeof setin)) {  /* (d138) the disks' own starter; what it starts is in its arguments */
+        if (!(dset.d[0].kind & DK_FILES) || (dset.way == DK_WAY_DISK && !setin[0]))
+            die("zine: %s: its first disk starts itself, without AmigaDOS: ZINE cannot do that yet", path);
+        static char abs[400];           /* (a set is named by its folder, also as "." ) */
+        if (!strrchr(setdir, '/') && setdir[0] == '.' && sys_getcwd(abs, sizeof abs) > 0)
+            strncpy(sname, strrchr(abs, '/') ? strrchr(abs, '/') + 1 : abs, sizeof sname - 1);
+        else
+            strncpy(sname, strrchr(setdir, '/') ? strrchr(setdir, '/') + 1 : setdir, sizeof sname - 1);
+        name = sname;
+        path = DISKSTART;
+    } else
+        name = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
     /* the file is read as it is checked (16.12): only its first 16 KB (the header) are in zine's memory, the rest
      * through a window; the whole file goes into memory only when it is kept in the volume (path A below) */
     struct ustat st;
@@ -747,7 +857,7 @@ int main(int argc, char **argv)
     u32 hunks = inf.bytes[0] + inf.bytes[1] + inf.bytes[2] + inf.node_max +
                 (inf.ovl ? inf.ovl_words * 4 + (inf.tabsize + 1) * 4 : 0);
     u32 avail = info.chip_free + info.fast_free;
-    int whole = len <= avail && hunks <= avail - len;
+    int whole = !setdir && len <= avail && hunks <= avail - len;
     P.chip_end = info.chip_total;
     void *lo = memmode == ZV_MEM_LOW ? fast_region(1u << 16, 1) : 0;
     if (lo)
@@ -755,7 +865,7 @@ int main(int argc, char **argv)
     if (memmode == ZV_MEM_CHIP || (memmode == ZV_MEM_LOW && !lo)) {
         avail = info.chip_free;         /* 16.23: the hunks in chip RAM (-c; -l with no fast RAM below 16 MB), the
                                          * file (path A) in fast RAM beside them */
-        whole = len <= info.fast_free && hunks <= avail;
+        whole = !setdir && len <= info.fast_free && hunks <= avail;
     }
     /* 16.18: a big plain program's file is not kept either (zh_lean, hunk.h): its copy in the volume would only take
      * memory from the program (on the 68020 test machine 3-4 MB of 8, which three AGA demos then missed) */
@@ -812,7 +922,7 @@ int main(int argc, char **argv)
      * 48 MB, in half the fast RAM the program leaves free (its hunks, and its file in path A: a program reads its
      * data files into memory of its own, so as much again stays for that). Over that: archives and disk images left
      * out first, then the largest files until the rest fits; each left out file is named (the first 5). */
-    u32 dl = (u32)(name - path);
+    u32 dl = setdir ? 0 : (u32)(name - path);
     if (dl >= sizeof W.path - 64)       /* audit 2026-12-24 ZINE-11: it silently took the current directory instead */
         die("zine: %s: the program's path is too long", path);
     memcpy(W.path, path, dl);
@@ -822,12 +932,22 @@ int main(int argc, char **argv)
     W.top = strlen(W.path);
     W.path[--W.top] = 0;                /* without its '/' (the walk puts one before each name) */
     W.sz = malloc(ZV_MAXFILES * sizeof *W.sz);
-    walk(W.top, 0, 0);                  /* pass 1: count */
     W.top++;
+    walk_all();                         /* pass 1: count */
     u32 nent = W.n, fneed = (memmode == ZV_MEM_CHIP ? 0 : inf.bytes[0] + inf.bytes[2]) + (whole ? len : 0);
+    if (setdir)                         /* the set's program is loaded later, from the volume, and may unpack itself */
+        fneed += 2 * setprog;
     u32 budget = info.fast_free > fneed ? (info.fast_free - fneed) / 2 : 0;
     W.thr = 0xFFFFFFFFu;
     u32 vbytes = W.bytes;
+    if (setdir && (W.over || !zv_fits(nent + (u32)dset.n + 1, vbytes, budget))) {     /* never with files missing */
+        if (W.over)
+            dprintf(2, "zine: %s holds more than %u files and folders, more than ZINE's volume takes\n", name, ZV_MAXFILES);
+        else
+            dprintf(2, "zine: %s's disks hold %u KB; ZINE's volume takes %u KB on this machine now: not started\n", name,
+                    (vbytes + 1023) >> 10, budget >> 10);
+        return 1;
+    }
     if (!W.over && W.sz && !zv_fits(nent + 1, vbytes, budget)) {
         u32 na = 0;                     /* without the archives and disk images */
         for (u32 i = 0; i < W.nsz; i++)
@@ -898,10 +1018,12 @@ int main(int argc, char **argv)
         for (u32 i = 0; i < W.nsz; i++) /* and 16 for each file the budget leaves out (it may stay on the disk) */
             if (!(W.sz[i] & ZA_ARCH) && W.sz[i] > W.thr)
                 druns += 16;
-    u32 vsize = zv_need(nent + fn + 3, vbytes + fbytes + pf + druns * sizeof(struct zv_run), nent + fn + 1);
+    if (setdir)                         /* (d138 8.6) what the program writes on the disks comes back in here */
+        druns += SAVEROOM / sizeof(struct zv_run);
+    u32 vsize = zv_need(nent + fn + 3 + (u32)dset.n, vbytes + fbytes + pf + druns * sizeof(struct zv_run), nent + fn + 1);
     u8 *data;
     W.vol = sys_memalloc(vsize);
-    if (!W.vol || zv_init(W.vol, vsize, nent + fn + 3, "ZINE"))
+    if (!W.vol || zv_init(W.vol, vsize, nent + fn + 3 + (u32)dset.n, setdir ? dset.d[0].vol[0] ? dset.d[0].vol : "DF0" : "ZINE"))
         die("zine: not enough memory for %s", name);
     if (whole) {                        /* path A: the file read straight into the volume */
         if (zv_add(W.vol, 0, name, 0, st.mode, zlocal(st.mtime), len, &data) < 0)
@@ -926,10 +1048,10 @@ int main(int argc, char **argv)
     else if (inf.ovl)                   /* a cruncher's data container (Spaceballs' Peek): d29 16.7 */
         dprintf(1, "ZINE: %s keeps %u KB of data after its overlay table and reads it itself through its overlay "
                 "file, from memory\n", name, (len - inf.end + 1023) >> 10);
-    if (nent) {
+    if (nent || setdir) {
         W.path[W.top - 1] = 0;
         W.dn = W.dbytes = 0;
-        walk(W.top - 1, 0, 0);          /* pass 2: fill */
+        walk_all();                     /* pass 2: fill */
         if (W.dn)
             dprintf(1, "ZINE: %u of %s's files (%u KB) stay on the disk: ZINE reads them from there as it asks\n",
                     W.dn, name, (W.dbytes + 1023) >> 10);
@@ -1005,7 +1127,9 @@ int main(int argc, char **argv)
             return 1;
         }
         free(work);
-        if (lean)
+        if (setdir)
+            dprintf(1, "ZINE: %s: %d disk%s (%u KB)\n", name, dset.n, dset.n == 1 ? "" : "s", (vbytes + 1023) >> 10);
+        else if (lean)
             dprintf(1, "ZINE: %s is loaded from its file now; its file (%u KB) is not kept during the session, which "
                     "leaves the program that much more memory\n", name, len >> 10);
         else
@@ -1028,6 +1152,10 @@ int main(int argc, char **argv)
         strncpy(b->name, name, sizeof b->name - 1);
         latin1_of(b->name);
         u32 n = 0;
+        if (setin[0]) {                 /* (d138) the set's program, before its arguments */
+            snprintf(b->args, ZB_ARGMAX, strchr(setin, ' ') ? "\"%s\"" : "%s", setin);
+            n = strlen(b->args);
+        }
         for (int i = 2; i < argc; i++) {
             u32 l = strlen(argv[i]);
             if (n + l + 2 > ZB_ARGMAX)
@@ -1086,6 +1214,11 @@ int main(int argc, char **argv)
     if (b->outlost)
         dprintf(1, "ZINE: %u more bytes of output were not kept\n", b->outlost);
     dprintf(1, "ZINE: %s had %u KB chip and %u KB fast RAM\n", name, b->chip_free >> 10, b->fast_free >> 10);
+    if (setdir && ((struct zv_hdr *)vol)->nsave + ((struct zv_hdr *)vol)->lost) {
+        if (sys_setuid(ruid) < 0)       /* (d138 8.6) as the user, before anything the program left is followed */
+            die("zine: %s", zwhy("permission denied"));
+        dk_keep(setdir, &dset, vol, vsize);
+    }
     int rc = 1;
     switch (b->how) {
     case ZH_RETURN:

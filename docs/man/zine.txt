@@ -8,6 +8,8 @@ SYNOPSIS
     zine -g PROGRAM [ARGS...]
     zine -w PROGRAM [FILE...]
     zine install [-c] [-t] [-s SCRIPT] ARCHIVE [NAME]
+    zine install DISK.adf... [NAME]
+    zine -t SET [PROGRAM [ARGS...]]
     zine uninstall NAME
     zine assign [NAME: FOLDER... | NAME: none]
     zine set [-l] PROGRAM [SETTING VALUE...]
@@ -308,6 +310,34 @@ DESCRIPTION
     the script again over the first. -s SCRIPT takes another of the
     archive's scripts (one for each language, often), -c copies the files
     and runs none, as without the package.
+
+    zine install DISK.adf... [NAME] adds a game or a demo that comes on
+    floppies: the images of its disks (ADF files, at most 12), the one that
+    starts first. Each disk's files are unpacked once into Work/NAME/1,
+    Work/NAME/2 and so on, and the set gets a line in the Amiga menu. The
+    images themselves are only read. zine -t ~/.zine/default/Work/NAME
+    starts it on the whole machine: what the first disk's
+    S/Startup-Sequence says is done (/lib/zine/diskstart, which knows the
+    Shell's own words and the common commands), and all its disks are
+    there at once, each by its volume's name and as DF0:, DF1: and so on.
+    A file asked for in DF0: that is not on the first disk is looked for
+    on the others, so a program that asks for the next disk finds it. With
+    PROGRAM, a program on the first disk is run instead; a program inside a
+    set's folder started by its own path has the set's disks too. When the
+    first disk opens the Workbench, its programs with a tool icon get lines
+    in the menu as well.
+    A set is not replaced by a second install: uninstall it first. A disk
+    without AmigaDOS files, or with boot code of its own, is kept as an
+    image too (NUMBER.adf); one that starts itself from its boot block
+    cannot be started yet, and is refused with a sentence. A set that does
+    not fit in memory is not started.
+    What a program writes on its disks is kept: when it has ended (or
+    asked for a restart, which brings Zenix back), its new and changed
+    files are put into the set's folders and named; deleted ones go.
+    Nothing is kept after a crash, or a restart by the keyboard, and at
+    most 64 KB more than the disks' own size. What one command starts
+    with Run is run to its end before the script goes on. zine uninstall
+    NAME takes the saved files too.
 
     zine add FILE... puts a library, a font or a device of yours into the
     prefix: a file named *.library, *.class, *.gadget, *.image or
@@ -632,6 +662,8 @@ EXAMPLES
     chmod +x mydemo; ./mydemo      (the same, by name)
     zine install Lister.lha        (into ~/.zine/default/Work/Lister)
     zine uninstall Lister
+    zine install Game1.adf Game2.adf "My Game"
+    zine -t "$HOME/.zine/default/Work/My Game"
     zine set Lister assign Data: /home/me/data
     wget https://aminet.net/mus/play/hippoplayerupdate.lha
     wget https://aminet.net/util/libs/ReqToolsUsr.lha
@@ -653,6 +685,8 @@ FILES
     ~/.zine/default/Installed/NAME
                                what zine install put where (added: what
                                zine add did)
+    ~/.zine/default/Work/NAME/disks
+                               a set of disks: disk NUMBER KINDS VOLUME
     ~/.zine/default/assigns    NAME: FOLDER lines (zine assign)
     ~/.zine/default/programs   each program's own settings (zine set)
     /lib/zine/installer/Installer
@@ -662,6 +696,7 @@ FILES
     ~/.config/zdesk/amiga      the Amiga menu's lines
     ~/.config/zine/screens     custom screens: window or full, the key
     /lib/zine/guest, /lib/zine/prefix, /lib/zine/need,
+    /lib/zine/diskstart,
     /lib/zine/libs/
                                the guest runtime, the prefix tool, the
                                window that asks for a file and the

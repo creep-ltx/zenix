@@ -454,10 +454,39 @@ static int stream_dev(const char *path)
     return 0;
 }
 
+/* disk k of a set by the name it has inside ZINE ("SYS:" the first, "DFk:"), into o (6 bytes and the end): its length */
+static u32 disk_name(u32 k, char *o)
+{
+    if (!k) {
+        zmemcpy(o, "SYS:", 5);
+        return 4;
+    }
+    u32 n = 0;
+    o[n++] = 'D', o[n++] = 'F';
+    if (k > 9)
+        o[n++] = '1', k -= 10;
+    o[n++] = (char)('0' + k), o[n++] = ':';
+    o[n] = 0;
+    return n;
+}
+
 /* path's key (zpath.h) in k: 1, or 0 when it has none (too long, above a device's top) */
 static int key_of(const char *path, char *k)
 {
-    return za_key(path, ((const struct zv_hdr *)Z.a.vol)->volname, k, ZPATH);
+    const struct zv_hdr *h = (const struct zv_hdr *)Z.a.vol;
+    const char *c = path;
+    char t[ZPATH + 8];
+    while (h->ndisk && *c && *c != ':')
+        c++;
+    int d = h->ndisk && *c == ':' ? zv_named(h, path, (u32)(c - path)) : -1;
+    if (d >= 0) {                       /* (d138) one name stands for a disk of a set: SYS: or "DFk:" */
+        u32 n = disk_name((u32)d, t), l = slen(c + 1);
+        if (n + l + 1 > sizeof t)
+            return 0;
+        zmemcpy(t + n, c + 1, l + 1);
+        path = t;
+    }
+    return za_key(path, h->volname, k, ZPATH);
 }
 
 /* dos CurrentDir (16.13): a name without a device is relative to the current directory, which a program may set
@@ -471,9 +500,13 @@ static const char *cd_path(const char *name)
 {
     if (!cd_ent || !name)
         return name;
-    for (const char *c = name; *c; c++)
+    int top = *name == ':';             /* ":x": from the top of the disk the current directory is on */
+    if (top && !((const struct zv_hdr *)Z.a.vol)->ndisk)
+        return name;
+    for (const char *c = name + top; *c; c++)
         if (*c == ':')
             return name;
+    name += top;
     char t[ZPATH];
     u32 n = 0, k = slen(name);
     if (cd_ent == CD_RAM) {
@@ -489,7 +522,7 @@ static const char *cd_path(const char *name)
     } else {
         const void *vol = (const void *)Z.a.vol;
         u32 pos = ZPATH;                /* the directories' names from the back */
-        for (u32 e = cd_ent, d = 0; e && d < 64; e = zv_ent(vol, e)->parent, d++) {
+        for (u32 e = cd_ent, d = 0; !top && e && d < 64 && zv_ent(vol, e)->dir != 2; e = zv_ent(vol, e)->parent, d++) {
             const struct zv_ent *en = zv_ent(vol, e);
             if (en->namelen + 1u > pos)
                 return name;
@@ -497,10 +530,9 @@ static const char *cd_path(const char *name)
             zmemcpy(t + pos, en->name, en->namelen);
             t[pos + en->namelen] = '/';
         }
-        if (pos < 4)
+        if (pos < 5)
             return name;
-        zmemcpy(t, "SYS:", 4);
-        n = 4;
+        n = disk_name(zv_disk(vol, cd_ent), t);
         for (u32 i = pos; i < ZPATH; i++)
             t[n++] = t[i];
     }
@@ -564,6 +596,46 @@ static int locate1(const char *name, u32 *ent, int *r, int *nodev)
     return 0;
 }
 
+/* d138 8.5: a name not found on the set's first disk (DF0:, or no device at all), or on a volume no disk has, is looked
+ * for on the others in order: the game has asked for the next disk in DF0:, or its disk was renamed. Said once a disk */
+static u8 one_disk;                     /* (a command's lookup: C: comes before the other disks) */
+static int other_disk(const char *name, u32 *ent, int *r, int *nodev)
+{
+    const struct zv_hdr *h = (const struct zv_hdr *)Z.a.vol;
+    static char p[ZPATH + 8];
+    static u16 told;
+    if (one_disk)
+        return 0;
+    const char *full = cd_path(name), *c = full;
+    while (*c && *c != ':')
+        c++;
+    u32 d = (u32)(c - full);
+    if (*c && !zv_same(full, d, "DF0") && !(full == cdbuf && zv_same(full, d, "SYS")) &&
+        !(*nodev && zv_named(h, full, d) < 0 && !stream_dev(full)))
+        return 0;
+    const char *rest = *c ? c + 1 : full;
+    u32 l = slen(rest);
+    if (!l || l >= ZPATH)
+        return 0;
+    zmemcpy(p + 5, rest, l + 1);        /* (it may lie in cdbuf, which locate1 writes; "DFk:" goes before it) */
+    for (u32 k = 1; k < h->ndisk; k++) {
+        char dn[6];
+        u32 n = disk_name(k, dn);
+        char *q = p + 5 - n;
+        int nd, qr, w;
+        zmemcpy(q, dn, n);
+        if ((w = locate1(q, ent, &qr, &nd))) {
+            if (!(told & 1u << k)) {
+                told |= (u16)(1u << k);
+                say3("ZINE: ", q, " taken for the same name on the first disk\n");
+            }
+            *r = qr, *nodev = 0;
+            return w;
+        }
+    }
+    return 0;
+}
+
 /* 16.13: a volume or device ZINE does not have ("Love:FLT-Lve2.Skl": the name of the disk the demo came on) is taken as
  * the program's own folder when the path is there, as the user's "Assign Love: <its folder>" would make it under
  * AmigaOS (Virtual Dreams' Love and sumea wait for their disk forever otherwise); said once a name. Not for the
@@ -571,6 +643,8 @@ static int locate1(const char *name, u32 *ent, int *r, int *nodev)
 static int locate(const char *name, u32 *ent, int *r, int *nodev)
 {
     int w = locate1(name, ent, r, nodev);
+    if (!w && ((const struct zv_hdr *)Z.a.vol)->ndisk > 1)
+        w = other_disk(name, ent, r, nodev);
     if (w || !*nodev)
         return w;
     const char *c = name;
@@ -1033,6 +1107,97 @@ u32 c_DeleteFile(const char *name)
     return 0;
 }
 
+/* Rename(old d1, new d2) (-78; d138 8.6: a game's saved file put in place of the old one): a file under another name,
+ * never over a file that is there (ERROR_OBJECT_EXISTS); no directory */
+u32 c_Rename(const char *old, const char *new)
+{
+    char p[ZPATH], k[ZPATH];
+    u32 ent = 0, e;
+    int r = -1, nodev = 0, q;
+    int w = old && new ? locate(old, &ent, &r, &nodev) : 0;
+    if (!w) {
+        Z.ioerr = 205;
+        return 0;
+    }
+    if (w == 1 ? ramf[r].dir : zv_ent((const void *)Z.a.vol, ent)->dir) {
+        say3("ZINE: ", Z.blk->name, " asked to rename ");
+        say3(old, ", a directory: ZINE renames files only, nothing renamed\n", "");
+        Z.ioerr = 209;                  /* ERROR_ACTION_NOT_KNOWN */
+        return 0;
+    }
+    if (w == 2) {                       /* the volume's: a copy of it in memory first */
+        u32 fh = c_Open(old, MODE_READWRITE);
+        if (!fh)
+            return 0;
+        c_Close(fh);
+        if (locate(old, &ent, &r, &nodev) != 1)
+            return 0;
+    }
+    if (ramf[r].open) {
+        Z.ioerr = 202;
+        return 0;
+    }
+    if (!za_expand(&assigns, cd_path(new), 0, p, sizeof p) || !key_of(p, k) || stream_dev(p)) {
+        Z.ioerr = 210;
+        return 0;
+    }
+    one_disk = 1;
+    int w2 = locate(k, &e, &q, &nodev);
+    one_disk = 0;
+    if (w2 && !(w2 == 1 && q == r)) {
+        Z.ioerr = 203;
+        return 0;
+    }
+    if (w2)
+        return (u32)-1;                 /* (to its own name) */
+    int m = ram_find(k);                /* (one marked gone) */
+    if (m < 0 && (m = ram_new(k)) < 0)
+        return 0;
+    ramf[m].buf = ramf[r].buf, ramf[m].cap = ramf[r].cap, ramf[m].size = ramf[r].size, ramf[m].gone = 0;
+    ramf[r].buf = ramf[r].cap = ramf[r].size = 0;
+    if (zv_find((const void *)Z.a.vol, 0, ramf[r].name, &e))
+        ram_free(r);
+    else
+        ramf[r].gone = 1;
+    return (u32)-1;
+}
+
+/* d138 8.6: called when the program has ended well, before Zenix's memory comes back: what it wrote on the disks of its set,
+ * as records in the volume's block, which nothing reads any more (struct zv_save) */
+void zb_saves(void)
+{
+    struct zv_hdr *h = (struct zv_hdr *)Z.a.vol;
+    if (!h->ndisk)
+        return;
+    u32 at = (sizeof *h + 3) & ~3u, end = h->size;
+    for (int i = 0; i < NRAM; i++) {
+        const char *n = ramf[i].name;
+        u32 c = 0;
+        if (!n || !c_TypeOfMem((u32)n))
+            continue;
+        while (c < ramf[i].nlen && n[c] != ':')
+            c++;
+        int d = zv_same(n, c, "SYS") ? 0 : zv_named(h, n, c);
+        if (c >= ramf[i].nlen || d < 0)
+            continue;                   /* RAM:, ENV:, ... */
+        struct zv_save s = { (u16)d, ramf[i].gone ? ZVS_GONE : ramf[i].dir ? ZVS_DIR : ZVS_FILE, ramf[i].nlen - c - 1,
+                             ramf[i].gone || ramf[i].dir ? 0 : ramf[i].size };
+        u32 room = end - at;
+        if (room < sizeof s + s.nlen + 8 || s.size > room - sizeof s - s.nlen - 8 ||
+            (s.size && (!c_TypeOfMem(ramf[i].buf) || !c_TypeOfMem(ramf[i].buf + s.size - 1)))) {
+            h->lost++;
+            say3("ZINE: ", n, ", written by the program, could not be kept\n");
+            continue;
+        }
+        u8 *p = (u8 *)h + at;
+        zmemcpy(p, &s, sizeof s);
+        zmemcpy(p + sizeof s, n + c + 1, s.nlen);
+        zmemcpy(p + sizeof s + s.nlen, (const void *)ramf[i].buf, s.size);
+        at += (sizeof s + s.nlen + s.size + 3) & ~3u;
+        h->nsave++;
+    }
+}
+
 /* SetProtection(name, mask), SetComment(name, comment), SetFileDate(name, date) (d29 16.24): a file's attributes. The
  * session's files are its own copies and nothing goes back to the disk (16.9), so the attribute is not kept: DOSTRUE
  * when the file (or directory) is there, else 0 with ERROR_OBJECT_NOT_FOUND. Elude's Shake Off The Dust saves its
@@ -1061,6 +1226,7 @@ u32 c_SetAttr(const char *name)
 #define ERROR_NO_MORE_ENTRIES 232
 #define ERROR_OBJECT_WRONG_TYPE 212
 #define ERROR_OBJECT_NOT_FOUND 205
+u32 zb_volnode(u32 k);                  /* bnext.c: disk k's volume in the DOS list, a BPTR */
 static struct { u32 fl; u8 kind; u32 ent; } locks[NLOCK];       /* fl: the FileLock's address, 0 free */
 
 static int lock_of(u32 lock)
@@ -1082,6 +1248,8 @@ static u32 lock_new(u8 kind, u32 ent, s32 mode)
             *(u32 *)(fl + ZO_FileLock_fl_Key) = kind == LK_RAMDIR ? 0 : ent;
             *(s32 *)(fl + ZO_FileLock_fl_Access) = mode == -1 ? -1 : -2;    /* EXCLUSIVE_LOCK, else SHARED_LOCK */
             *(u32 *)(fl + ZO_FileLock_fl_Task) = Z.hport;
+            if (((const struct zv_hdr *)Z.a.vol)->ndisk && kind == LK_VOL)
+                *(u32 *)(fl + ZO_FileLock_fl_Volume) = zb_volnode(zv_disk((const void *)Z.a.vol, ent));
             locks[i].fl = fl, locks[i].kind = kind, locks[i].ent = ent;
             if (kind == LK_RAM)
                 ramf[ent].open++;       /* not deleted while locked (ERROR_OBJECT_IN_USE) */
@@ -1187,10 +1355,11 @@ static void fib_fill(u8 *fib, u8 kind, u32 ent)
     u32 size = 0, prot = 0, *date = (u32 *)(fib + ZO_FileInfoBlock_fib_Date);
     if (kind == LK_VOL) {
         const struct zv_ent *e = zv_ent(vol, ent);
+        int top = !ent || e->dir == 2;
         const char *src = ent ? e->name : ((const struct zv_hdr *)vol)->volname;
         u32 n = slen(src) < 107 ? slen(src) : 107;
         zmemcpy(nm, src, n);
-        type = e->dir ? (ent ? 2 : 1) : -3;     /* ST_USERDIR, ST_ROOT */
+        type = e->dir ? (top ? 1 : 2) : -3;     /* ST_USERDIR, ST_ROOT */
         size = e->size, prot = e->prot;
         date[0] = e->days, date[1] = e->mins, date[2] = e->ticks;
     } else {
@@ -1280,6 +1449,13 @@ u32 c_Info(u32 lock, u32 *id)
     id[4] = h->size / 512;
     id[5] = 512;
     id[6] = 0x444F5300;                 /* ID_DOS_DISK */
+    if (h->ndisk) {                     /* (d138) a floppy of a set: writes are kept */
+        int i = lock_of(lock);
+        u32 k = i >= 0 && locks[i].kind == LK_VOL ? zv_disk(h, locks[i].ent) : 0;
+        id[1] = k, id[2] = 82;          /* id_UnitNumber; ID_VALIDATED */
+        id[3] = 1758, id[4] = 1200;
+        id[7] = zb_volnode(k);
+    }
     return (u32)-1;
 }
 
@@ -1313,7 +1489,8 @@ u32 c_ParentDir(u32 lock)
         return 0;
     }
     if (locks[i].kind == LK_VOL)
-        return locks[i].ent ? lock_new(LK_VOL, zv_ent((const void *)Z.a.vol, locks[i].ent)->parent, -2) : 0;
+        return locks[i].ent && zv_ent((const void *)Z.a.vol, locks[i].ent)->dir != 2 ?
+               lock_new(LK_VOL, zv_ent((const void *)Z.a.vol, locks[i].ent)->parent, -2) : 0;
     if (locks[i].kind == LK_RAM) {
         for (int d = 0; d < NRAM; d++)  /* in a folder CreateDir made */
             if (ramf[d].name && ramf[d].dir && ram_in((int)locks[i].ent, ramf[d].name))
@@ -1390,7 +1567,7 @@ u32 c_NameFromLock(u32 lock, char *buf, u32 len)
         const void *vol = (const void *)Z.a.vol;
         u32 pos = ZPATH - 1;
         t[pos] = 0;
-        for (u32 e = lock ? locks[i].ent : 0, d = 0; e && d < 64; e = zv_ent(vol, e)->parent, d++) {
+        for (u32 e = lock ? locks[i].ent : 0, d = 0; e && d < 64 && zv_ent(vol, e)->dir != 2; e = zv_ent(vol, e)->parent, d++) {
             const struct zv_ent *en = zv_ent(vol, e);
             if (en->namelen + 1u > pos)
                 goto long_;
@@ -1399,7 +1576,8 @@ u32 c_NameFromLock(u32 lock, char *buf, u32 len)
             pos -= en->namelen;
             zmemcpy(t + pos, en->name, en->namelen);
         }
-        const char *vn = ((const struct zv_hdr *)vol)->volname;
+        u32 dk = lock ? ((const struct zv_hdr *)vol)->root[zv_disk(vol, locks[i].ent)] : 0;
+        const char *vn = dk ? zv_ent(vol, dk)->name : ((const struct zv_hdr *)vol)->volname;
         u32 vl = slen(vn);
         if (vl + 2 + (ZPATH - 1 - pos) > ZPATH)
             goto long_;
@@ -1435,6 +1613,8 @@ s32 c_SameLock(u32 a, u32 b)
         return -1;
     if (locks[i].kind == locks[j].kind && locks[i].ent == locks[j].ent)
         return 0;
+    if (locks[i].kind == LK_VOL && locks[j].kind == LK_VOL)     /* (d138: the disks of a set are volumes apart) */
+        return zv_disk((const void *)Z.a.vol, locks[i].ent) == zv_disk((const void *)Z.a.vol, locks[j].ent) ? 1 : -1;
     return (locks[i].kind == LK_VOL) == (locks[j].kind == LK_VOL) ? 1 : -1;
 }
 
@@ -1939,6 +2119,7 @@ static u32 exec_line(const char *line, u32 n, u32 out, int *stop, u32 *next)
         return (u32)-1;
     }
     char where[ZPATH];
+    one_disk = 1;
     int found = zb_file_exists(c.name, where, sizeof where);
     int sep = 0;
     for (const char *s = c.name; *s; s++)
@@ -1949,6 +2130,9 @@ static u32 exec_line(const char *line, u32 n, u32 out, int *stop, u32 *next)
         zmemcpy(p + 2, c.name, slen(c.name) + 1);
         found = zb_file_exists(p, where, sizeof where);
     }
+    one_disk = 0;
+    if (!found)
+        found = zb_file_exists(c.name, where, sizeof where);
     if (!found) {
         say3(": no program ", c.name, sep ? " (a Shell says \"" : " in its folder or C: (a Shell says \"");
         say3(c.name, ": Unknown command\"), answered as failed\n", "");
@@ -3629,7 +3813,7 @@ F(Output); F(Input); F(Write); F(Read); F(PutStr); F(VPrintf); F(VFPrintf); F(FP
 F(SetIoErr); F(CompareDates); F(LockDosList); F(UnLockDosList); F(NextDosEntry); F(FindDosEntry); F(GetDeviceProc); F(FreeDeviceProc); F(DeviceProc); F(Delay); F(Execute); F(SystemTagList); F(CloseWorkBench); F(OpenWorkBench); F(rts);
 F(InitStruct); F(MakeLibrary); F(MakeFunctions); F(FindResident); F(InitResident); F(AddLibrary); F(RemLibrary);
 F(SumLibrary); F(AddResource); F(InitSemaphore); F(ObtainSemaphore); F(ReleaseSemaphore); F(AttemptSemaphore);
-F(DeleteFile); F(AudioBeginIO); F(AudioAbortIO); F(ConBeginIO); F(ConAbortIO); F(ViewAddress); F(InpBeginIO); F(ZiBeginIO); F(ZiAbortIO); F(RawKeyConvert); F(PeekQualifier); F(RetA0);
+F(DeleteFile); F(Rename); F(AudioBeginIO); F(AudioAbortIO); F(ConBeginIO); F(ConAbortIO); F(ViewAddress); F(InpBeginIO); F(ZiBeginIO); F(ZiAbortIO); F(RawKeyConvert); F(PeekQualifier); F(RetA0);
 X(Supervisor); X(Disable); X(Enable); X(Forbid); X(Permit); X(SetSR); X(GetCC); X(CacheClearU); X(ColdReboot); X(Exit);
 X(SuperState); X(UserState);
 F(RawIOInit); F(RawMayGetChar); F(RawPutChar); F(CreateIORequest); F(DeleteIORequest); F(AddPort); F(RemPort);
@@ -3692,12 +3876,12 @@ static void (*const gfx_fn[])(void) = { zs_LoadRGB4, zs_LoadView, zs_WaitBlit, z
     zs_WaitBOVP, zs_WritePixel, zs_ReadPixel, zs_FreeCprList, zs_FindDisplayInfo, zs_NextDisplayInfo,
     zs_GetDisplayInfoData, zs_UCopperListInit, zs_CMove, zs_CWait, zs_CBump, zs_FreeCopList, zs_FreeVPortCopLists,
     zs_ChangeSprite, zs_MoveSprite, zs_GetExtSpriteA, zs_AllocSpriteDataA, zs_ChangeExtSpriteA, zs_FreeSpriteData };
-static const u16 dos_lvo[] = { 42, 48, 54, 60, 132, 144, 198, 312, 342, 354, 360, 462, 948, 954, 30, 36, 66, 150,
+static const u16 dos_lvo[] = { 78, 42, 48, 54, 60, 132, 144, 198, 312, 342, 354, 360, 462, 948, 954, 30, 36, 66, 150,
     156, 222, 72, 216, 324, 330, 576, 534, 798, 858, 228, 234,
     84, 90, 96, 102, 108, 114, 126, 210, 192, 372, 378, 384, 390, 402, 420, 870, 876, 882, 468, 474, 498, 138,
     738, 654, 660, 666, 690, 684, 642, 648, 174, 240, 186, 180, 396, 306, 318, 336,
     612, 618, 624, 630, 636, 606, 600, 594, 120, 204 };
-static void (*const dos_fn[])(void) = { zs_Read, zs_Write, zs_Input, zs_Output, zs_IoErr, zx_Exit, zs_Delay,
+static void (*const dos_fn[])(void) = { zs_Rename, zs_Read, zs_Write, zs_Input, zs_Output, zs_IoErr, zx_Exit, zs_Delay,
     zs_FPutC, zs_FPuts, zs_VFPrintf, zs_Flush, zs_SetIoErr, zs_PutStr, zs_VPrintf, zs_Open, zs_Close, zs_Seek,
     zs_LoadSeg, zs_UnLoadSeg, zs_Execute, zs_DeleteFile, zs_IsInteractive, zs_FRead, zs_FWrite, zs_GetProgramName,
     zs_GetArgStr, zs_ReadArgs, zs_FreeArgs, zs_AllocDosObject, zs_FreeDosObject,

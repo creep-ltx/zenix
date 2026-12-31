@@ -2182,7 +2182,7 @@ $(BUILD)/zc-%.uo: user/zine/%.c $(ZINEH) | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 $(BUILD)/zine.uo: user/zine.c $(ZINEH) user/pw.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
-ZINECMD := $(BUILD)/zine.uo $(BUILD)/pw.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-lvo.uo $(BUILD)/zc-lvo40.uo
+ZINECMD := $(BUILD)/zine.uo $(BUILD)/gq-dkset.uo $(BUILD)/gq-dksave.uo $(BUILD)/pw.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-lvo.uo $(BUILD)/zc-lvo40.uo
 # (D72 2.4: zine runs foreign code in its own process, so it stays ZEXE: never linked against libzt.1 as ZEXL, whose
 # a5 an AmigaOS program would reach; the guest below likewise)
 $(BUILD)/zine.uelf: $(ZINECMD) $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
@@ -2321,8 +2321,13 @@ $(BUILD)/guest.zx: $(BUILD)/guest.uelf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	tools/mkzexe.py --split $< $@ $(STACK_DEFAULT)
 # the prefix tool (15.3): /lib/zine/prefix, run by zine install/uninstall/list as the user
-$(BUILD)/zprefix.uelf: $(BUILD)/gq-prefix.uo $(BUILD)/gq-zprefix.uo $(BUILD)/cfgfile.uo $(BUILD)/zx-amicat.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/gq-prefix.uo $(BUILD)/gq-zprefix.uo $(BUILD)/cfgfile.uo $(BUILD)/zx-amicat.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/zprefix.uelf: $(BUILD)/gq-prefix.uo $(BUILD)/gq-disks.uo $(BUILD)/gq-dkset.uo $(BUILD)/gq-adf.uo $(BUILD)/gq-zprefix.uo $(BUILD)/cfgfile.uo $(BUILD)/zx-amicat.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/gq-prefix.uo $(BUILD)/gq-disks.uo $(BUILD)/gq-dkset.uo $(BUILD)/gq-adf.uo $(BUILD)/gq-zprefix.uo $(BUILD)/cfgfile.uo $(BUILD)/zx-amicat.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+# (a set of disk images, d138: Ahiru's reader of AmigaDOS disks)
+$(BUILD)/gq-adf.uo: ports/ahiru/upstream/core/adf.c ports/ahiru/upstream/core/adf.h ports/ahiru/upstream/core/arc.h | $(BUILD)
+	$(CC) $(UCFLAGS) $(ARC_FLAGS) -Os -c $< -o $@
+$(BUILD)/gq-disks.uo $(BUILD)/gq-dkset.uo $(BUILD)/gq-dksave.uo: $(BUILD)/gq-%.uo: user/zine/%.c user/zine/disks.h user/zine/zvol.h ports/ahiru/upstream/core/adf.h ports/ahiru/upstream/core/arc.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) $(ARC_FLAGS) -Iuser -Os -c $< -o $@
 $(BUILD)/zprefix.zx: $(BUILD)/zprefix.uelf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	tools/mkzexe.py $< $@ $(STACK_DEFAULT)
@@ -2386,6 +2391,14 @@ $(BUILD)/zlibs/diskfont.library: user/zine/libs/diskfont.c user/zine/libs/dfhook
 	$(CC) $(ASFLAGS) -Iuser/zine/libs user/zine/libs/diskfont.S -o $(BUILD)/zlibs/diskfont-s.o
 	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/diskfont-s.o $(BUILD)/zlibs/diskfont-c.o $(BUILD)/zlibs/diskfont-b.o $(BUILD)/zlibs/diskfont-a.o $(BUILD)/zlibs/diskfont-lc.o -o $(BUILD)/zlibs/diskfont.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/diskfont.o $@
+# /lib/zine/diskstart (docs/d138-adf.md 8.4): the AmigaOS program that starts a set of disks
+$(BUILD)/diskstart: user/zine/diskstart.c user/zine/diskstart.S user/zine/libs/libs.ld tools/mkhunktest.py | $(BUILD)
+	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -Wextra -c user/zine/diskstart.c -o $(BUILD)/diskstart-c.o $(DEPTO) $(BUILD)/diskstart-c.o.dep
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/diskstart-c.o
+	$(CC) $(ASFLAGS) user/zine/diskstart.S -o $(BUILD)/diskstart-s.o
+	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/diskstart-s.o $(BUILD)/diskstart-c.o -o $(BUILD)/diskstart.o
+	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/diskstart.o $@
+$(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(BUILD)/diskstart
 # icon (23.11): the file manager's reader of colour pictures, with the inflater
 $(BUILD)/zlibs/icon.library: user/zine/libs/icon.c display/zfiles/amicon.c display/zfiles/amicon.h user/miniz/miniz_tinfl.c user/zine/libs/icon.S user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zlibs
@@ -2433,6 +2446,14 @@ $(BUILD)/zinetests/gcalls: tools/tests/zine/gcalls.c tools/tests/zine/ggadc.S to
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/gcalls-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gcalls-s.o $(BUILD)/zinetests/gcalls-c.o -o $(BUILD)/zinetests/gcalls.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/gcalls.o $@
+# zdisks (d138 8.11) in C, built as ggfx is: put on a test's first disk
+$(BUILD)/zinetests/zdisks: tools/tests/zine/zdisks.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
+	@mkdir -p $(BUILD)/zinetests
+	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/zdisks.c -o $(BUILD)/zinetests/zdisks-c.o $(DEPTO) $(BUILD)/zinetests/zdisks-c.o.dep
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/zdisks-c.o
+	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/zdisks-s.o
+	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/zdisks-s.o $(BUILD)/zinetests/zdisks-c.o -o $(BUILD)/zinetests/zdisks.o
+	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/zdisks.o $@
 # gsock (25) in C, built as ggfx is
 $(BUILD)/zinetests/gsock: tools/tests/zine/gsock.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests

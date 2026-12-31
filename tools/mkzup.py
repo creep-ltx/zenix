@@ -476,6 +476,7 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                 "zine": [("f", 0o755, "build:guest.zx", "/lib/zine/guest"),       # D57: guest mode
                          ("f", 0o755, "build:zprefix.zx", "/lib/zine/prefix"),     # 15.3: zine install
                          ("f", 0o755, "build:zneed.zx", "/lib/zine/need"),         # 24: asks for a missing file
+                         ("f", 0o644, "build:diskstart", "/lib/zine/diskstart"),   # D138: starts a set of disks
                          ("f", 0o644, "build:zlibs/icon.library", "/lib/zine/libs/icon.library"),   # 14.4: on demand
                          ("f", 0o644, "build:zlibs/locale.library", "/lib/zine/libs/locale.library"),
                          ("f", 0o644, "build:zlibs/asl.library", "/lib/zine/libs/asl.library"),

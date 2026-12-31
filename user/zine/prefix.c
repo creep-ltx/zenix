@@ -9,6 +9,7 @@
 #include "zprefix.h"
 #include "../cfgfile.h"
 #include "../../display/ztools/amicat.h"
+#include "disks.h"
 typedef unsigned char u8;
 
 #define MAXENT 4096                     /* entries an install */
@@ -221,8 +222,8 @@ static int move(const char *s, const char *d)
         sys_rmdir(s);
     return r;
 }
-/* the folder of name n (without regard to case) inside p, malloc'd, or 0 */
-static char *sub(const char *p, const char *n)
+/* the folder (dir 1) or the file of name n (without regard to case) inside p, malloc'd, or 0 */
+static char *sub_kind(const char *p, const char *n, int dir)
 {
     char **nm;
     int k = dir_list(p, &nm);
@@ -230,13 +231,14 @@ static char *sub(const char *p, const char *n)
     for (int i = 0; i < k && !r; i++)
         if (ieq(nm[i], n)) {
             r = pj(p, nm[i]);
-            if (!is_dir(r))
+            if (is_dir(r) != dir)
                 free(r), r = 0;
         }
     if (k >= 0)
         dir_free(nm, k);
     return r;
 }
+static char *sub(const char *p, const char *n) { return sub_kind(p, n, 1); }
 /* loose files beside the program that belong in SYS: (an author's "copy these to LIBS: and S:"): every *.library, and
  * the files known by name here */
 static void loose(const char *prog)
@@ -353,6 +355,7 @@ static int menu_write(const char *t)
 }
 /* the program a menu line starts, "LABEL = zine -w 'PATH'" (or -g, -t, a program by itself): 1, its path in out */
 static int hunk_file(const char *p);
+static int starts(const char *p) { return hunk_file(p) || dk_read(p, 0); }      /* a program, or a set of disks (d138) */
 static int line_path(const char *l, char *out)
 {
     const char *e = strchr(l, '\n'), *q = strstr(l, " = "), *p = "";
@@ -363,7 +366,7 @@ static int line_path(const char *l, char *out)
         u32 m = n - (u32)(q + 3 - l);
         memcpy(c, q + 3, m);
         c[m] = 0;
-        r = amicat_kind(c, c + m + 1, av, 0, hunk_file, &p) != AK_CMD && *p && strlen(p) < ZP_MAX;
+        r = amicat_kind(c, c + m + 1, av, 0, starts, &p) != AK_CMD && *p && strlen(p) < ZP_MAX;
         if (r)
             strcpy(out, p);
     }
@@ -395,7 +398,7 @@ static void menu_drop(char *t, const char *path)
             p += n;
     }
 }
-/* the menu line of a program at path: "LABEL = zine -w 'PATH'" (15.14 review 1: the path quoted for sh -c; the label
+/* the menu line of a program at path: "LABEL = zine -w 'PATH'" (wb 0: -g, 2: -t) (15.14 review 1: the path quoted for sh -c; the label
  * printable, no "=", at most 40 bytes) */
 static void menu_line(char *o, u32 cap, const char *label, const char *path, int wb)
 {
@@ -414,7 +417,7 @@ static void menu_line(char *o, u32 cap, const char *label, const char *path, int
             q[n++] = *p;
     q[n++] = '\'';
     q[n] = 0;
-    snprintf(o, cap, "%s = zine %s %s", k ? lb : "Amiga program", wb ? "-w" : "-g", q);
+    snprintf(o, cap, "%s = zine %s %s", k ? lb : "Amiga program", wb == 2 ? "-t" : wb ? "-w" : "-g", q);
 }
 
 /* ---- the program's entries: AmigaOS programs at its folder's top; with tool icons only those ---- */
@@ -488,7 +491,7 @@ static int menu_add(const char *label, const char *p, int wb)      /* one progra
     free(mt), free(line);
     return r;
 }
-static int entries(const char *prog, int icons)     /* icons: only programs with a tool icon */
+static int entries(const char *prog, int icons)     /* icons: only programs with a tool icon; 2: of a set of disks (d138) */
 {
     char **nm;
     int k = dir_list(prog, &nm), tools = 0, n = 0;
@@ -502,7 +505,7 @@ static int entries(const char *prog, int icons)     /* icons: only programs with
                 if (pass == 0)
                     tools += t;
                 else if (tools || icons ? t : n < MAXTOOLS)
-                    n += menu_add(nm[i], p, t);
+                    n += menu_add(nm[i], p, icons == 2 ? 2 : t);
                 else if (!tools && !icons)
                     dprintf(1, "zine: install: %s: not in the Amiga menu (at most %d programs without icons)\n", p,
                             MAXTOOLS);
@@ -881,6 +884,23 @@ static int run_script(const char *script, const char *name, int text)
     return st;
 }
 
+/* an unpack folder an install that crashed left (18): every .inst-N whose process is gone (a script runs without the
+ * lock, 26.2; a set of disks started without an install lies there while it runs, d138 8.10) */
+static void stale(void)
+{
+    char **nm, *w = path_join(prefix, "Work");
+    int k = w ? dir_list(w, &nm) : -1;
+    for (int i = 0; i < k; i++)
+        if (!strncmp(nm[i], ".inst-", 6) && !alive(atoi(nm[i] + 6))) {
+            char *q = path_join(w, nm[i]);
+            if (q && rm_r(q) == 0)
+                dprintf(1, "zine: install: an unpack folder left by an earlier install removed (%s)\n", nm[i]);
+            free(q);
+        }
+    if (k >= 0)
+        dir_free(nm, k);
+    free(w);
+}
 static int install(const char *arc, const char *want, const char *which, int copy, int text)
 {
     char up[16];
@@ -894,21 +914,7 @@ static int install(const char *arc, const char *want, const char *which, int cop
         tmp[0] = 0;
         fail(prefix, zwhy("name too long"));
     }
-    {   /* an unpack folder an install that crashed left (18): every .inst-N whose process is gone (a script runs without
-         * the lock, 26.2) */
-        char **nm, *w = path_join(prefix, "Work");
-        int k = w ? dir_list(w, &nm) : -1;
-        for (int i = 0; i < k; i++)
-            if (!strncmp(nm[i], ".inst-", 6) && !alive(atoi(nm[i] + 6))) {
-                char *q = path_join(w, nm[i]);
-                if (q && rm_r(q) == 0)
-                    dprintf(1, "zine: install: an unpack folder left by an earlier install removed (%s)\n", nm[i]);
-                free(q);
-            }
-        if (k >= 0)
-            dir_free(nm, k);
-        free(w);
-    }
+    stale();
     rm_r(tmp);
     if (sys_mkdir(tmp) < 0)
         fail(tmp, zwhy("cannot be made"));
@@ -993,6 +999,8 @@ static int install(const char *arc, const char *want, const char *which, int cop
         cleanup();
         return rc || !made;
     }
+    if (dk_read(dest, 0))
+        fail(name, "a set of disks has this name, with what its programs saved: zine uninstall it first, or give another name");
     if (exists(dest) || exists(listp)) {
         if (!exists(listp))
             fail(dest, "already there and not put there by zine install");
@@ -1063,6 +1071,146 @@ static int install(const char *arc, const char *want, const char *which, int cop
     }
     dprintf(1, "%s: installed in Work:%s (%d in the Amiga menu, %d libraries, %d font files, %d files kept)\n", name,
             name, menu, nlibs, nfonts, nkept);
+    free(dest);
+    undo = 0;
+    cleanup();
+    return 0;
+}
+
+/* ---- a set of disk images (docs/d138-adf.md 8): Work/NAME with the disks' folders 1, 2, ..., the images that may be
+ * needed again and the file `disks` ---- */
+static int copy_image(const char *s, const char *d)
+{
+    static char buf[4096];
+    int in = sys_open(s, O_RDONLY), out = in < 0 ? in : sys_open(d, O_WRONLY | O_CREAT | O_EXCL), n = out;
+    if (out >= 0) {
+        while ((n = sys_read(in, buf, sizeof buf)) > 0)
+            for (int at = 0, w; at < n; at += w)
+                if ((w = sys_write(out, buf + at, (u32)(n - at))) <= 0) {
+                    n = w ? w : -ENOSPC;
+                    goto end;
+                }
+    end:
+        sys_close(out);
+    }
+    if (in >= 0)
+        sys_close(in);
+    return n;
+}
+/* "Monkey Island Disk1.adf", "game_a.adf", "Game (Disk 1 of 4).adf" -> "Monkey Island", "game", "Game": what a set of n is called */
+static void set_name(const char *file, char *o, u32 cap, int n)
+{
+    const char *b = strrchr(file, '/') ? strrchr(file, '/') + 1 : file;
+    u32 k = 0;
+    for (; *b && k + 1 < cap; b++)      /* (only what good_name takes) */
+        o[k++] = (*b >= 'a' && *b <= 'z') || (*b >= 'A' && *b <= 'Z') || (*b >= '0' && *b <= '9') || strchr("._-+", *b) ? *b : ' ';
+    o[k] = 0;
+    if (ends(o, ".adf") || ends(o, ".img"))
+        o[k -= 4] = 0;
+#define SEP(c) ((c) == ' ' || (c) == '_' || (c) == '-' || (c) == '.')
+    while (k && SEP(o[k - 1])) o[--k] = 0;
+    for (u32 i = k; n > 1 && i > 0; i--)        /* the word disk (disc) and all after it; else a last number or letter */
+        if (((o[i - 1] | 32) == 'd') && (ieq(o + i - 1, "disk") || ieq(o + i - 1, "disc") ||
+            (strlen(o + i - 1) > 4 && (o[i] | 32) == 'i' && (o[i + 1] | 32) == 's' && ((o[i + 2] | 32) == 'k' || (o[i + 2] | 32) == 'c') &&
+             (SEP(o[i + 3]) || (o[i + 3] >= '0' && o[i + 3] <= '9') || !o[i + 4])))) {
+            if (i > 1)
+                o[k = i - 1] = 0;
+            n = 0;
+        }
+    if (n > 1 && k > 2 && o[k - 1] >= '0' && o[k - 1] <= '9')
+        o[--k] = 0;
+    else if (n > 1 && k > 2 && SEP(o[k - 2]))
+        o[k -= 2] = 0;
+    while (k && (SEP(o[k - 1]) || k > 30)) o[--k] = 0;
+    for (k = 0; SEP(o[k]); k++) ;
+    memmove(o, o + k, strlen(o + k) + 1);
+#undef SEP
+}
+/* the programs with a tool icon on a set's first disk (its top and the folders there) get lines of their own when its script
+ * starts none that we can tell: there is no script, or it opens the Workbench (8.4) */
+static void disk_tools(const char *one, int text)
+{
+    char **nm;
+    if (text)
+        return;
+    entries(one, 2);
+    int k = dir_list(one, &nm);
+    for (int i = 0; i < k; i++) {
+        char *p = pj(one, nm[i]);
+        if (is_dir(p))
+            entries(p, 2);
+        free(p);
+    }
+    if (k >= 0)
+        dir_free(nm, k);
+}
+
+static int install_disks(int n, char **img, const char *want)
+{
+    struct dk_set s = { 0 };
+    char name[40], num[16];
+    if (n > DK_MAX)
+        fail(img[DK_MAX], "a set has 12 disks at most");
+    set_name(img[0], name, sizeof name, n);
+    if (want)
+        snprintf(name, sizeof name, "%s", want);
+    if (!good_name(want ? want : name) || !strcmp(name, "added"))
+        fail(want ? want : img[0], "not a name for a program (letters, digits, . _ - + and spaces, at most 30): zine install DISK.adf ... NAME");
+    char *w = pj(prefix, "Work"), *dest = pj(w, name), *q;
+    free(w);
+    if ((u32)snprintf(listp, sizeof listp, "%s/Installed/%s", prefix, name) >= sizeof listp ||
+        (u32)snprintf(tmp, sizeof tmp, "%s/Work/.inst-%d", prefix, sys_getpid()) >= sizeof tmp)
+        tmp[0] = 0, fail(prefix, zwhy("name too long"));
+    if (exists(dest) || exists(listp))
+        tmp[0] = 0, fail(name, "there already: zine uninstall it first (what its programs saved goes with it), or give another name");
+    stale();
+    rm_r(tmp);
+    if (sys_mkdir(tmp) < 0)
+        fail(tmp, zwhy("cannot be made"));
+    for (s.n = 0; s.n < n; s.n++) {
+        snprintf(num, sizeof num, "%d", s.n + 1);
+        q = pj(tmp, num);
+        if (dk_unpack(img[s.n], q, !s.n, &s.d[s.n]) < 0)
+            fail(name, "not installed");
+        if (!(s.d[s.n].kind & DK_FILES))
+            sys_rmdir(q);
+        free(q);
+        if (s.d[s.n].kind & DK_ADF) {
+            snprintf(num, sizeof num, "%d.adf", s.n + 1);
+            q = pj(tmp, num);
+            int r = copy_image(img[s.n], q);
+            if (r < 0)
+                fail(q, zstrerror(r));
+            free(q);
+        }
+        dprintf(1, "disk %d: %s%s\n", s.n + 1, s.d[s.n].vol[0] ? s.d[s.n].vol : img[s.n], s.d[s.n].kind & DK_FILES ? "" : " (no files: an image only)");
+    }
+    /* how it starts: by its script; from its boot block when there is none and the boot code is its own (step 2) */
+    char *one = pj(tmp, "1"), *sd = sub(one, "S"), *sf = sd ? sub_kind(sd, "Startup-Sequence", 0) : 0, *st = sf ? zslurp(sf, 32768, 0) : 0;
+    int plain = st && !has(st, "loadwb");
+    s.way = !(s.d[0].kind & DK_FILES) || (!sf && s.d[0].own) ? DK_WAY_DISK : 0;
+    free(one), free(sd), free(sf), free(st);
+    int r = dk_write(tmp, &s);
+    if (r)
+        fail(tmp, zstrerror(r));
+    listfd = sys_open(listp, O_WRONLY | O_CREAT | O_TRUNC);
+    if (listfd < 0)
+        fail(listp, zwhy("cannot be written"));
+    dprintf(listfd, "# zine install %s: a set of %d disks (zine uninstall %s undoes it)\n", img[0], n, name);
+    static char uname[40];
+    strcpy(uname, name);
+    undo = uname;
+    note('d', dest);
+    if (sys_rename(tmp, dest) < 0)
+        fail(dest, zwhy("cannot be made"));
+    tmp[0] = 0;
+    menu_add(name, dest, 2);
+    one = pj(dest, "1");
+    disk_tools(one, plain || s.way);
+    free(one);
+    if (s.way)
+        dprintf(1, "%s: its first disk starts itself, without AmigaDOS: zine cannot start it yet\n", name);
+    dprintf(1, "%s: installed, %d disk%s\n", name, n, n == 1 ? "" : "s");
     free(dest);
     undo = 0;
     cleanup();
@@ -1226,6 +1374,7 @@ static int uninstall(const char *name, int quiet)
     if (mt && mchanged)
         menu_write(mt);
     free(mt);
+    int isset = 0;                      /* (d138) */
     char *last = t + strlen(t);         /* the d lines from the end: a folder made inside another goes first */
     while (last > t) {
         char *b = last - 1;
@@ -1237,7 +1386,7 @@ static int uninstall(const char *name, int quiet)
             char w[ZP_MAX];
             snprintf(w, sizeof w, "%s/Work/%s", prefix, name);
             if (!strcmp(p, w) && !strstr(head, ", by its installer:"))
-                rm_r(p);                /* the program's own folder, whole */
+                isset |= dk_read(p, 0), rm_r(p);                /* the program's own folder, whole */
             else if (allowed(p, name) && sys_rmdir(p) == -ENOTEMPTY && !quiet)  /* only when empty */
                 dprintf(1, "zine: uninstall: %s: kept (it holds files made since)\n", p);
         }
@@ -1247,7 +1396,9 @@ static int uninstall(const char *name, int quiet)
     sys_unlink(lp);
     if (!quiet)                         /* (an upgrade keeps them) */
         sect_edit(0, 0, 0, 0);
-    if (!quiet)
+    if (!quiet && isset)
+        dprintf(1, "%s: uninstalled, with its disks and what its programs saved on them\n", name);
+    else if (!quiet)
         dprintf(1, "%s: uninstalled (%d files removed)\n", name, removed);
     return 0;
 }
@@ -1658,10 +1809,10 @@ static int set(char *who, const char *what, char **v, int n, int label)
     path[0] = 0;
     if (!mt)
         return 1;
-    if (!label && (zrealpath(who, path, sizeof path) < 0 || !exists(path) || is_dir(path)))
+    if (!label && (zrealpath(who, path, sizeof path) < 0 || !exists(path) || (is_dir(path) && !dk_read(path, 0))))
         path[0] = 0;
     label = !path[0];
-    if (!label && !hunk_file(path))
+    if (!label && !starts(path))
         fail(who, "not an AmigaOS program");
     for (char *l = mt; *l;) {           /* its lines in the menu: by the label, or by the file */
         char *e = strchr(l, '\n'), *nx = e ? e + 1 : l + strlen(l), *q = strstr(l, " = ");
@@ -1682,7 +1833,7 @@ static int set(char *who, const char *what, char **v, int n, int label)
         if (lines != 1)
             fail(who, lines ? "more than one line of the Amiga menu has this name: give the program's file" :
                               "no AmigaOS program, and no line of the Amiga menu");
-        if (!line_path(mine, sp) || zrealpath(sp, path, sizeof path) < 0 || !hunk_file(path))
+        if (!line_path(mine, sp) || zrealpath(sp, path, sizeof path) < 0 || !starts(path))
             fail(who, "its line in the Amiga menu starts no program of its own");
     }
     const char *base = strrchr(path, '/') + 1;
@@ -1770,7 +1921,7 @@ static void unlock(void)
     sys_unlink(lockp);
 }
 
-static const char USAGE[] = "usage: zine install [-c] [-t] [-s SCRIPT] ARCHIVE [NAME]\n"
+static const char USAGE[] = "usage: zine install [-c] [-t] [-s SCRIPT] ARCHIVE [NAME] | zine install DISK.adf... [NAME]\n"
                             "       zine uninstall NAME | zine list\n"
                             "       zine add FILE... | zine workbench [FOLDER | none]\n"
                             "       zine assign [NAME: FOLDER... | NAME: none]\n"
@@ -1804,7 +1955,10 @@ int main(int argc, char **argv)
             else
                 zbadopt(argv[2], USAGE);
         }
-    if ((ins && (argc < 3 || argc > 4)) || (un && argc != 3) || (ls && argc != 2) || (wb && argc > 3) || (ad && argc < 3) ||
+    int nd = 0;                         /* disk images: a set (d138); one more word is its name */
+    while (ins && !copy && !text && !which && 2 + nd < argc && dk_image(argv[2 + nd]))
+        nd++;
+    if ((ins && (argc < 3 || argc > (nd ? 3 + nd : 4))) || (un && argc != 3) || (ls && argc != 2) || (wb && argc > 3) || (ad && argc < 3) ||
         (as && argc == 3) || (se && (argc < 3 || argc == 4)) || !(ins || un || ls || wb || ad || as || se))
         zusage(USAGE);
     if (zp_where(prefix, sizeof prefix) < 0)
@@ -1834,7 +1988,7 @@ int main(int argc, char **argv)
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
     signal(SIGHUP, on_sig);
-    int r = se ? set(argv[2], argv[3], argv + 4, argc - 4, byl) : as ? assign(argv[2], argv + 3, argc - 3) : ad ? add(argc - 2, argv + 2) : wb ? workbench(argv[2]) : ins ? install(argv[2], argc == 4 ? argv[3] : 0, which, copy, text) : uninstall(argv[2], 0);
+    int r = se ? set(argv[2], argv[3], argv + 4, argc - 4, byl) : as ? assign(argv[2], argv + 3, argc - 3) : ad ? add(argc - 2, argv + 2) : wb ? workbench(argv[2]) : ins && nd ? install_disks(nd, argv + 2, argc == 3 + nd ? argv[2 + nd] : 0) : ins ? install(argv[2], argc == 4 ? argv[3] : 0, which, copy, text) : uninstall(argv[2], 0);
     cleanup();
     if (r < 0)
         zusage(USAGE);

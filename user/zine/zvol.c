@@ -82,6 +82,8 @@ static int latin1(const char *s, char *out, int max)
     return n;
 }
 
+int zv_latin1(const char *s, char *out, zu32 max) { return latin1(s, out, max) >= 0; }
+
 int zv_init(void *blk, zu32 size, zu32 cap, const char *name)
 {
     if (!cap || zv_need(cap, 0, 0) == 0 || size < zv_need(cap, 0, 0))
@@ -97,6 +99,9 @@ int zv_init(void *blk, zu32 size, zu32 cap, const char *name)
     h->pre_seg = h->nkeep = h->now = 0;
     h->sp[0] = h->sp[1] = h->sp_size[0] = h->sp_size[1] = 0;
     h->mem = ZV_MEM_ALL;
+    h->ndisk = h->nsave = h->lost = 0;
+    for (zu32 i = 0; i < ZV_MAXDISK; i++)
+        h->root[i] = 0;
     if (latin1(name, h->volname, ZV_VOLMAX) < 0) {
         const char *z = "ZINE";
         int i = 0;
@@ -126,6 +131,64 @@ int zv_add_runs(void *blk, zu32 parent, const char *name, zu32 mode, zu32 mtime,
     if (!nx || nx > ZV_MAXRUNS)
         return ZV_E_SPACE;
     return add(blk, parent, name, 0, mode, mtime, size, 0, nx);
+}
+
+int zv_add_disk(void *blk, const char *name)
+{
+    struct zv_hdr *h = H(blk);
+    char df[5];
+    zu32 k = h->ndisk;
+    if (!k) {
+        h->ndisk = 1;
+        return 0;
+    }
+    if (k == ZV_MAXDISK)
+        return ZV_E_FULL;
+    df[0] = 'D', df[1] = 'F', df[4] = 0;
+    df[2] = (char)(k < 10 ? '0' + k : '1'), df[3] = (char)(k < 10 ? 0 : '0' + k - 10);
+    int e = add(blk, 0, name, 1, 0755, 0, 0, 0, 0);
+    if (e == ZV_E_NAME || e == ZV_E_LONG)
+        e = add(blk, 0, df, 1, 0755, 0, 0, 0, 0);
+    if (e < 0)
+        return e;
+    E(blk, (zu32)e)->dir = 2;
+    h->root[h->ndisk++] = (zu32)e;
+    return e;
+}
+
+zu32 zv_disk(const void *blk, zu32 i)
+{
+    const struct zv_hdr *h = H(blk);
+    if (h->ndisk < 2 || i >= h->nent)
+        return 0;
+    while (i && E(blk, i)->dir != 2)
+        i = E(blk, i)->parent;
+    for (zu32 k = 1; k < h->ndisk; k++)
+        if (h->root[k] == i)
+            return k;
+    return 0;
+}
+
+int zv_named(const void *blk, const char *s, zu32 n)
+{
+    static const char *const own[] = { "SYS", "PROGDIR", "C", "S", "L", "LIBS", "DEVS", "FONTS", "RAM", "Ram Disk", "T", "ENV",
+                                       "ENVARC", "CLIPS", "NIL", "CON", "RAW", "CONSOLE", "PRT", "SER", "PAR", "AUX" };
+    const struct zv_hdr *h = H(blk);
+    if (!h->ndisk || n < 1)
+        return -1;
+    if ((n == 3 || n == 4) && zv_same(s, 2, "DF") && s[2] >= '0' && s[2] <= '9') {
+        zu32 k = (zu32)(s[2] - '0');
+        if (n == 4)
+            k = k == 1 && s[3] >= '0' && s[3] <= '9' ? 10 + (zu32)(s[3] - '0') : ZV_MAXDISK;
+        return k < h->ndisk ? (int)k : -1;
+    }
+    for (zu32 i = 0; i < sizeof own / sizeof own[0]; i++)
+        if (zv_same(s, n, own[i]))
+            return -1;
+    for (zu32 k = 0; k < h->ndisk; k++)
+        if (zv_same(s, n, E(blk, h->root[k])->name))
+            return (int)k;
+    return -1;
 }
 
 zu8 *zv_tail(void *blk, zu32 *room)
@@ -192,8 +255,12 @@ int zv_check(const void *blk, zu32 len)
     const struct zv_hdr *h = H(blk);
     if (len < sizeof *h || h->magic != ZV_MAGIC || h->version != ZV_VERSION || h->size != len || !h->cap ||
         h->nent < 1 || h->nent > h->cap || zv_need(h->cap, 0, 0) == 0 || h->data != zv_need(h->cap, 0, 0) ||
-        h->data > len || h->used > len - h->data || !E(blk, 0)->dir || h->nkeep > ZV_NKEEP || h->mem > ZV_MEM_LOW)
+        h->data > len || h->used > len - h->data || !E(blk, 0)->dir || h->nkeep > ZV_NKEEP || h->mem > ZV_MEM_LOW ||
+        h->ndisk > ZV_MAXDISK || h->root[0])
         return -ZE_INVAL;
+    for (zu32 k = 1; k < h->ndisk; k++)
+        if (h->root[k] >= h->nent || E(blk, h->root[k])->dir != 2)
+            return -ZE_INVAL;
     for (zu32 i = 0; i < h->nent; i++) {
         const struct zv_ent *e = E(blk, i);
         if ((i && e->parent >= i) || (i && !E(blk, e->parent)->dir) || e->namelen > ZV_NAMEMAX ||
@@ -225,7 +292,7 @@ static zu32 child(const void *blk, zu32 dir, const char *s, zu32 n)
 {
     zu32 first = 0;
     for (zu32 i = 1; i < H(blk)->nent; i++)
-        if (E(blk, i)->parent == dir && zv_same(s, n, E(blk, i)->name)) {
+        if (E(blk, i)->parent == dir && E(blk, i)->dir != 2 && zv_same(s, n, E(blk, i)->name)) {
             if (exact(s, n, E(blk, i)->name))
                 return i;
             if (!first)
@@ -239,8 +306,8 @@ zu32 zv_twin(const void *blk, zu32 i)
     if (!i || i >= H(blk)->nent)
         return 0;
     const struct zv_ent *e = E(blk, i);
-    for (zu32 k = 1; k < i; k++)
-        if (E(blk, k)->parent == e->parent && zv_same(e->name, e->namelen, E(blk, k)->name))
+    for (zu32 k = 1; k < i && e->dir != 2; k++)
+        if (E(blk, k)->parent == e->parent && E(blk, k)->dir != 2 && zv_same(e->name, e->namelen, E(blk, k)->name))
             return k;
     return 0;
 }
@@ -255,7 +322,10 @@ int zv_find(const void *blk, zu32 cur, const char *path, zu32 *out)
     if (*c) {                           /* a device or volume */
         zu32 n = (zu32)(c - p);
         static const char *const sub[] = { "C", "S", "L", "LIBS", "DEVS", "FONTS" };
-        if (!n || zv_same(p, n, H(blk)->volname) || zv_same(p, n, "SYS") || zv_same(p, n, "PROGDIR"))
+        int d = n ? zv_named(blk, p, n) : (int)zv_disk(blk, cur);
+        if (d >= 0)
+            cur = H(blk)->root[d];
+        else if (!n || zv_same(p, n, H(blk)->volname) || zv_same(p, n, "SYS") || zv_same(p, n, "PROGDIR"))
             cur = 0;
         else {
             zu32 k;
@@ -276,7 +346,7 @@ int zv_find(const void *blk, zu32 cur, const char *path, zu32 *out)
             p++;
         zu32 n = (zu32)(p - s);
         if (!n) {                       /* "/" alone: the parent */
-            if (!cur)
+            if (!cur || E(blk, cur)->dir == 2)
                 return -ZE_NOENT;
             cur = E(blk, cur)->parent;
         } else {
@@ -300,7 +370,7 @@ int zv_find(const void *blk, zu32 cur, const char *path, zu32 *out)
 zu32 zv_next(const void *blk, zu32 dir, zu32 after)
 {
     for (zu32 i = after + 1; i < H(blk)->nent; i++)
-        if (E(blk, i)->parent == dir)
+        if (E(blk, i)->parent == dir && E(blk, i)->dir != 2)
             return i;
     return 0;
 }

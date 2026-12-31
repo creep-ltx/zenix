@@ -117,6 +117,7 @@ void zb_back(void) __attribute__((noreturn));
 void zb_stop(u32 how, u32 why) __attribute__((noreturn));
 void zb_libs_init(void);
 u32 zb_out(const char *s, u32 n);
+void zb_saves(void);                    /* blibs.c: d138 8.6 */
 int zb_say_text(const char *pre, u32 p, const char *post);
 void zb_say(const char *s);             /* a line of ZINE's own into the program's output */
 u32 zb_ticks50(void);                   /* 1/50 s since the program started */

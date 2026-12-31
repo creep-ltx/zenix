@@ -814,6 +814,7 @@ zs_AllocBitMap:
     CF  zs_InitSemaphore, c_InitSemaphore, 1, %a0
     CF  zs_AttemptSemaphore, c_AttemptSemaphore, 1, %a0
     CFDD zs_DeleteFile, c_DeleteFile, 1, %d1
+    CFDD zs_Rename, c_Rename, 2, %d1, %d2
     CF  zs_FGetC, c_FGetC, 1, %d1
     CF  zs_UnGetC, c_UnGetC, 2, %d1, %d2
     CF  zs_FGets, c_FGets, 3, %d1, %d2, %d3

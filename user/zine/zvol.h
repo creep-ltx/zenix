@@ -12,11 +12,12 @@
 #include "zcore.h"
 
 #define ZV_MAGIC    0x5a564f4cu         /* "ZVOL" */
-#define ZV_VERSION  5u
+#define ZV_VERSION  6u
 #define ZV_NAMEMAX  107                 /* bytes of a name (fib_FileName holds 108 with its end) */
 #define ZV_VOLMAX   30                  /* bytes of the volume's name */
 #define ZV_MAXFILES 2000u               /* section 5.6's limits (16.15: was 500): more, and only the program goes in */
 #define ZV_MAXBYTES (48u << 20)         /* the files' bytes (d29 16.12; was 16 MB): the block stays one SYS_memalloc */
+#define ZV_MAXDISK  12u                  /* a set of disks (d138): the volume's roots */
 #define ZV_NKEEP    8u                  /* regions of a program `zine` loaded itself (16.12) */
 
 /* AmigaDOS protection bits (dos/dos.h): the low four are set to forbid */
@@ -41,6 +42,12 @@ struct zv_hdr {
      * program's), 0 none: [0] the 68060's (user/zine/zsp060.S), [1] the 68040's (zsp040.S); their bytes */
     zu32 sp[2], sp_size[2];
     zu32 mem;                           /* d29 16.23: the program's memory (ZV_MEM_ALL, zine -c ZV_MEM_CHIP, -l ZV_MEM_LOW) */
+    /* d138 8.5: a set of disks: 0, or how many; root[k] disk k's root entry (k 0: entry 0, the volume itself). Each is
+     * there under its own name and as "DFk:" */
+    zu32 ndisk, root[ZV_MAXDISK];
+    /* d138 8.6: after the session, what the program wrote on the set's disks: nsave records (struct zv_save) from right
+     * after this header on, in place of the entries and the files; lost: files there was no room for */
+    zu32 nsave, lost;
 };
 #define ZV_MEM_ALL  0u                  /* every free chip and fast block */
 #define ZV_MEM_CHIP 1u                  /* chip RAM only, as AmigaOS's NoFastMem leaves a program */
@@ -52,13 +59,18 @@ struct zv_ent {
     zu32 prot;                          /* fib_Protection */
     zu32 days, mins, ticks;             /* the date (a DateStamp: days since 1978-01-01, minutes, 1/50 s) */
     zu32 off;                           /* the data, from the block's start */
-    zu16 dir;                           /* 1: a directory */
+    zu16 dir;                           /* 1: a directory; 2: the root of another disk of a set (in no directory) */
     zu16 namelen;
     char name[ZV_NAMEMAX + 1];          /* Latin-1, 0-ended */
     zu32 nx;                            /* d29 16.23: 0, or the file is read from the disk during the session: off
                                          * holds nx runs of its sectors on the IDE drive (struct zv_run) */
 };
 struct zv_run { zu32 lba, count; };     /* sectors of the whole drive; lba ZV_HOLE: count sectors of zeros */
+/* one record: this, the path (nlen bytes, '/' between names, Latin-1, no end), the bytes; the next at a multiple of 4 */
+struct zv_save { zu16 disk, kind; zu32 nlen, size; };   /* disk from 0 */
+#define ZVS_FILE 1
+#define ZVS_GONE 2                      /* deleted */
+#define ZVS_DIR  3
 #define ZV_HOLE     0xFFFFFFFFu
 #define ZV_MAXRUNS  0x10000u            /* runs of one file */
 
@@ -77,6 +89,9 @@ int zv_init(void *blk, zu32 size, zu32 cap, const char *name);
 int zv_add(void *blk, zu32 parent, const char *name, int dir, zu32 mode, zu32 mtime, zu32 size, zu8 **data);
 /* d29 16.23: a file of size bytes read from the disk: its nx runs (1..ZV_MAXRUNS) are already at zv_tail's place */
 int zv_add_runs(void *blk, zu32 parent, const char *name, zu32 mode, zu32 mtime, zu32 size, zu32 nx);
+/* d138: the next disk of a set (the first call makes the volume itself disk 0): its root, to add under; its name from name
+ * (UTF-8; "" or no AmigaDOS name: "DFk"). The entry's index, or a ZV_E_ code */
+int zv_add_disk(void *blk, const char *name);
 /* where the next entry's data goes, and the bytes of room there */
 zu8 *zv_tail(void *blk, zu32 *room);
 /* (-3 was ZV_E_CLASH, a name the same as another but for case: since 16.10 both are added; zv_twin finds it) */
@@ -91,13 +106,19 @@ const char *zv_reason(int e);
 int zv_check(const void *blk, zu32 len);
 const struct zv_ent *zv_ent(const void *blk, zu32 i);
 /* Finds path (Latin-1, AmigaDOS form) from the directory entry cur, each name the exact one first, else without case: "NAME:", "SYS:", "PROGDIR:" and ":" are the
- * root, "C:", "S:", "L:", "LIBS:", "DEVS:", "FONTS:" the root's directories of those names; '/' at the start or
+ * root (":" the root of cur's disk), "C:", "S:", "L:", "LIBS:", "DEVS:", "FONTS:" the root's directories of those names; '/' at the start or
  * twice goes up one. 0 and *out, or -ZE_NOENT, -ZE_NOTDIR, -ZE_NODEV (a device the volume is not: "NIL:", "CON:"). */
 int zv_find(const void *blk, zu32 cur, const char *path, zu32 *out);
+/* d138: the disk of entry i (0 without a set); the disk that a device's name (n bytes, no ':') means: "DFk" or a disk's
+ * name (two of one name: the lower one; a name ZINE uses itself, RAM or C, never means a disk), or -1 */
+zu32 zv_disk(const void *blk, zu32 i);
+int zv_named(const void *blk, const char *s, zu32 n);
 /* an entry before i in i's directory whose name is the same as i's but for case (the one a lookup that is not exact
  * finds), or 0 */
 zu32 zv_twin(const void *blk, zu32 i);
 /* the first entry after `after` in directory dir (ExNext's order), or 0 at the end; zv_next(blk, dir, 0) is the first */
 zu32 zv_next(const void *blk, zu32 dir, zu32 after);
 /* AmigaDOS's comparison: 1 when a and b (Latin-1, n bytes of a, b 0-ended) are the same name but for case */
+/* a name as Zenix holds it (UTF-8, or bytes that are none) as AmigaDOS has it: 1, or 0 when it is no AmigaDOS name */
+int zv_latin1(const char *s, char *out, zu32 max);
 int zv_same(const char *a, zu32 n, const char *b);

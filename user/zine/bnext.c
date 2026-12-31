@@ -563,18 +563,28 @@ s32 c_CompareDates(const u32 *a, const u32 *b)
  * ZINE's handler port (packets: 16.7). Lock answers the list's head, which is no entry (the manual: "a special
  * value"); the walk starts from it. DosList (dos/dosextens.h): dol_Next 0 (BPTR), dol_Type 4, dol_Task 8, dol_Lock
  * 12, dol_Name 40 (BSTR); 44 bytes, then the name here. ---- */
-#define DL_N 4                          /* the head and three entries */
+#define DL_N dl_n                       /* the head and three entries; for a set of disks (d138) also each other disk's volume
+                                         * and every disk's DFk */
+#define DL_MAX (4 + 2 * ZV_MAXDISK)
+static int dl_n;
 #define DL_SIZE 80
 static u8 *dl;                          /* DL_N records of DL_SIZE, made at the first lock */
 static int dl_make(void)
 {
     if (dl)
         return 1;
-    dl = (u8 *)zx_AllocMem(DL_N * DL_SIZE, MEMF_PUBLIC | MEMF_CLEAR);
+    const struct zv_hdr *h = (const struct zv_hdr *)Z.a.vol;
+    s8 type[DL_MAX] = { -1, 2, 0, 2 };  /* the head (DLT_PRIVATE), volume, device, volume */
+    const char *name[DL_MAX] = { "", h->volname, "RAM", "Ram Disk" };
+    static const char df[ZV_MAXDISK][5] = { "DF0", "DF1", "DF2", "DF3", "DF4", "DF5", "DF6", "DF7", "DF8", "DF9", "DF10", "DF11" };
+    dl_n = 4;
+    for (u32 k = 1; k < h->ndisk; k++)
+        type[dl_n] = 2, name[dl_n++] = zv_ent(h, h->root[k])->name;
+    for (u32 k = 0; k < h->ndisk; k++)
+        name[dl_n++] = df[k];           /* (type 0: a device) */
+    dl = (u8 *)zx_AllocMem((u32)DL_N * DL_SIZE, MEMF_PUBLIC | MEMF_CLEAR);
     if (!dl)
         return 0;
-    static const s8 type[DL_N] = { -1, 2, 0, 2 };           /* the head (DLT_PRIVATE), volume, device, volume */
-    const char *name[DL_N] = { "", ((const struct zv_hdr *)Z.a.vol)->volname, "RAM", "Ram Disk" };
     for (int i = 0; i < DL_N; i++) {
         u8 *e = dl + i * DL_SIZE;
         *(u32 *)e = i + 1 < DL_N ? (u32)(e + DL_SIZE) >> 2 : 0;
@@ -589,6 +599,7 @@ static int dl_make(void)
     }
     return 1;
 }
+u32 zb_volnode(u32 k) { return dl_make() ? (u32)(dl + (k ? 3 + (int)k : 1) * DL_SIZE) >> 2 : 0; }
 u32 c_LockDosList(u32 flags) { (void)flags; return dl_make() ? (u32)dl : 0; }
 void c_UnLockDosList(u32 flags) { (void)flags; }
 
@@ -597,7 +608,7 @@ static int dl_wanted(const u8 *e, u32 flags)
     s32 t = *(const s32 *)(e + 4);
     return (t == 0 && (flags & 4)) || (t == 2 && (flags & 8)) || (t >= 1 && t != 2 && (flags & 16));
 }
-static int dl_mine(u32 d) { return dl && d >= (u32)dl && d < (u32)dl + DL_N * DL_SIZE && !((d - (u32)dl) % DL_SIZE); }
+static int dl_mine(u32 d) { return dl && d >= (u32)dl && d < (u32)dl + (u32)DL_N * DL_SIZE && !((d - (u32)dl) % DL_SIZE); }
 
 u32 c_NextDosEntry(u32 d, u32 flags)
 {
@@ -635,7 +646,11 @@ u32 c_FindDosEntry(u32 d, const char *name, u32 flags)
 u32 c_SetIoErr(u32 e);
 u32 c_GetDeviceProc(const char *name, u32 old)
 {
-    (void)name;
+    const struct zv_hdr *h = (const struct zv_hdr *)Z.a.vol;
+    u32 n = 0;
+    while (h->ndisk && name && name[n] && name[n] != ':')
+        n++;
+    int k = n ? zv_named(h, name, n) : -1;
     if (old) {
         c_SetIoErr(232);
         return 0;
@@ -646,7 +661,7 @@ u32 c_GetDeviceProc(const char *name, u32 old)
         return 0;
     }
     d[0] = Z.hport;
-    d[3] = dl_make() ? (u32)dl + DL_SIZE : 0;
+    d[3] = zb_volnode(k > 0 ? (u32)k : 0) << 2;
     d[4] = ZDVP;
     return (u32)d;
 }

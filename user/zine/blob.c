@@ -823,6 +823,8 @@ void zb_back(void)
         zb_trace_dump();
     }
     b->how = zr_how;
+    if (zr_how == ZH_RETURN || zr_how == ZH_EXIT || zr_how == ZH_REBOOT)
+        zb_saves();                     /* (d138 8.6) while the program's memory and the volume's names are there */
     if (zr_how == ZH_RETURN || zr_how == ZH_EXIT)
         b->code = (s32)zr_code;
     if (zr_how == ZH_UNSUP) {
