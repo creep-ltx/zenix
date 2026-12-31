@@ -8,7 +8,7 @@ void card_panic_begin(void);            /* D65 (card.c) */
 #include "random.h"
 #include "lcopy.h"
 
-static u32 vector_table[256] __attribute__((aligned(4)));
+u32 vector_table[256] __attribute__((aligned(4)));
 volatile u32 ticks;
 volatile u32 par_acks;
 struct wclock wclock;           /* the wall clock (clock.h): the battery clock at boot, date -s; counted by the tick */
@@ -150,8 +150,10 @@ KCOLD void exc_c(u32 *rb)
 
     /* D54 section 8: the trace a step over a group 2 exception (TRAP #0, CHK, a division by zero) can raise in
      * supervisor mode, at the handler's first instruction: harmless, whoever runs */
-    if (vec == 9 && (sr & 0x2000) && (pc == (u32)trap0_entry || pc == (u32)exc_common))
-        return;
+    if (vec == 9 && (sr & 0x2000))      /* (D105: or an FPSP part's entry) */
+        for (int i = 2; i < 64; i++)
+            if (pc == vector_table[i])
+                return;
     if (!(sr & 0x2000) && current->pid != 0) {
         /* user-mode fault: kill just this process, free what it owned (an overflowed stack is the likely cause, and
          * then says so first) */
@@ -279,17 +281,18 @@ static void irq_other_report(void)
  * The keyboard and serial interrupts only queue raw codes and bytes (kbd.c, serial.c) and set kwork_pending; the
  * tick sets it for key repeat. kwork() does the real work - keymap, tty line discipline and echo, Ctrl-C/Ctrl-Z,
  * console switches, scrollback - in process context, with interrupts
- * enabled. It is called from four places only, each a point where no kernel code is half-way through anything:
+ * enabled. It is called from five places only, each a point where no kernel code is half-way through anything:
  *   - the idle loop (pid 0, between schedule() calls),
  *   - the end of every system call (syscall_c, just before the return to user mode),
  *   - the level-2 interrupt (tick or keyboard) when it interrupted *user* mode: the kernel is never preempted, so
  *     then no kernel code is running at all; the mask is lowered to 0 first (it is "return to user mode" work),
+ *   - the end of an FPSP part's work for a user program's instruction (fpspmod.c fsp_ret, D105): as the interrupt,
  *   - between the 256-byte pieces of a long terminal write (tty_write), where the terminal is consistent and no
  *     check-then-block is pending, so a program printing a lot does not overflow the input rings.
  * An interrupt that cuts into kernel code (a system call, or kwork itself) never runs it, and `busy` keeps it from
  * being re-entered, so tty, terminal, heap and blitter state are only ever changed by one piece of code at a time.
  * This also closes the lost wakeup (B5): a reader that finds no line and then blocks (tty_read; init's proc_wait for a
- * console that wants a login) is kernel code with none of the four points between its check and its block, so kwork -
+ * console that wants a login) is kernel code with none of the five points between its check and its block, so kwork -
  * the producer of input and of console requests, with SYS_console's CON_INPUT (D24 6.3), which runs in another
  * process's system call and so cannot run there either - cannot run there; input that arrives meanwhile waits in the ring and
  * its wake-up (ev_wake, D16) comes after the reader blocked. A new call of kwork() must keep it that way. */

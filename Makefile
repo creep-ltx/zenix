@@ -289,16 +289,38 @@ $(BUILD)/%.o: kernel/%.S | $(BUILD)
 # BLAKE2s-256 and length into kernel.elf (dbgmod_pin) before kernel.bin is made, so the kernel takes only this file.
 # The kernel keeps every symbol the part uses (dbgmod-keep.ld: EXTERN of dbgmod.o's undefined symbols, roots for
 # --gc-sections). No sibling calls in the part: a tail call into the kernel would be PC-relative (mkkmod refuses it).
+# DESIGN D105 step 2 (docs/d105-fpu.md 6): the two FPSP parts the same way, /lib/fpu/fpsp040.kmod and fpsp060.kmod:
+# Motorola's packages (user/zine/msp, unchanged) with the kernel's call-outs; each one object first (ld -r), every
+# symbol but its entry made local.
 KOPT_dbgmod := -fno-optimize-sibling-calls
-$(BUILD)/dbgmod-keep.ld: $(BUILD)/dbgmod.o
-	$(TOOLPREFIX)nm -u $< | awk '{ print "EXTERN(" $$2 ")" }' > $@
-$(BUILD)/kernel.elf $(BUILD)/dbg.kmod &: $(KOBJS) $(BUILD)/dbgmod.o $(BUILD)/dbgmod-keep.ld link/kernel.ld link/kmod.ld tools/mkkmod.py tools/mkzexe.py
+KOPT_fpspmod := -fno-optimize-sibling-calls
+FPSP040SRC := $(filter-out user/zine/msp/040/skeleton.S,$(wildcard user/zine/msp/040/*.S))
+$(BUILD)/fpsp060-k.o: kernel/fpsp060.S kernel/fpsp.h user/zine/msp/060/fpsp.sa | $(BUILD)
+	$(CC) -m68060 -x assembler-with-cpp -c -Ikernel $< -o $@
+$(BUILD)/fpsp040-k.o: kernel/fpsp040.S kernel/fpsp.h user/zine/msp/040/fpsp.h | $(BUILD)
+	$(CC) -m68040 -x assembler-with-cpp -c -Ikernel $< -o $@
+$(BUILD)/fpsp060-r.o: $(BUILD)/fpsp060-k.o $(BUILD)/fpspmod.o
+$(BUILD)/fpsp040-r.o: $(BUILD)/fpsp040-k.o $(BUILD)/fpspmod.o $(FPSP040SRC:user/zine/msp/040/%.S=$(BUILD)/zsp040-%.o)
+$(BUILD)/fpsp060-r.o $(BUILD)/fpsp040-r.o:
+	$(TOOLPREFIX)ld -r $^ -o $@
+$(BUILD)/fpsp060.o $(BUILD)/fpsp040.o: $(BUILD)/fpsp%.o: $(BUILD)/fpsp%-r.o
+	$(TOOLPREFIX)objcopy --keep-global-symbol=fpspmod_entry $< $@
+KPARTS := $(BUILD)/dbgmod.o $(BUILD)/fpsp040.o $(BUILD)/fpsp060.o
+KMODS := $(BUILD)/dbg.kmod $(BUILD)/fpsp040.kmod $(BUILD)/fpsp060.kmod
+$(BUILD)/dbgmod-keep.ld: $(KPARTS)
+	$(TOOLPREFIX)nm -u $^ | awk 'NF == 2 { print "EXTERN(" $$2 ")" }' | sort -u > $@
+$(BUILD)/kernel.elf $(KMODS) &: $(KOBJS) $(KPARTS) $(BUILD)/dbgmod-keep.ld link/kernel.ld link/kmod.ld tools/mkkmod.py tools/mkzexe.py
 	$(CC) $(CFLAGS) -nostartfiles -T link/kernel.ld -Wl,--build-id=none -Wl,-q -Wl,--gc-sections \
 	    $(KOBJS) $(BUILD)/dbgmod-keep.ld $(LIBGCC) -o $(BUILD)/kernel.elf
 	$(CC) $(CFLAGS) -nostartfiles -T link/kmod.ld -Wl,--build-id=none -Wl,-q \
 	    -Wl,--just-symbols=$(BUILD)/kernel.elf $(BUILD)/dbgmod.o -o $(BUILD)/dbgmod.elf
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/dbgmod.elf
 	TOOLPREFIX=$(TOOLPREFIX) tools/mkkmod.py $(BUILD)/kernel.elf $(BUILD)/dbgmod.o $(BUILD)/dbgmod.elf $(BUILD)/dbg.kmod
+	n=1; for p in fpsp040 fpsp060; do \
+	    $(CC) $(CFLAGS) -nostartfiles -T link/kmod.ld -Wl,--build-id=none -Wl,-q \
+	        -Wl,-e,fpspmod_entry -Wl,--just-symbols=$(BUILD)/kernel.elf $(BUILD)/$$p.o -o $(BUILD)/$$p.elf && \
+	    TOOLPREFIX=$(TOOLPREFIX) tools/mkkmod.py $(BUILD)/kernel.elf $(BUILD)/$$p.o $(BUILD)/$$p.elf $(BUILD)/$$p.kmod \
+	        $$n fpspmod_entry || exit 1; n=$$((n + 1)); done
 # The RAM floppy (zenix-ram.adf) holds the bootblock (1 KB), the kernel and the RAM disk (RAMDISK_K KB) in 880 KB: the
 # kernel may grow to KERNEL_MAX bytes. Every build says how much is left; tools/mkadf.py refuses an image that is over.
 # The mount tests' floppy (zenix-mount.adf) has a RAM disk of its own size (RAMDISK_MOUNT_K: it carries /sbin/zfsd,
@@ -2136,7 +2158,7 @@ $(BUILD)/%.uo: user/%.c user/libz.h user/usys.h | $(BUILD)
 # bench (docs/d136-bench.md): user/bench.c and user/bench/. flt.c is built twice, for the FPU (behind the system call
 # fpu) and for the software arithmetic; only whole numbers pass between it and the rest, which stays soft-float
 BENCHO := $(BUILD)/bench.uo $(patsubst %,$(BUILD)/bench-%.uo,engine cpu mem sys soft hard)
-$(BUILD)/bench-hard.uo: user/bench/flt.c user/bench/bench.h user/bench/want-flt.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/bench-hard.uo: user/bench/flt.c user/bench/bench.h user/bench/want-flt.h user/fpupart.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(filter-out -msoft-float -m68881,$(UCFLAGS)) -m68881 -fexcess-precision=standard -ffp-contract=off -fno-jump-tables -DBENCH_HARD -c $< -o $@
 $(BUILD)/bench-soft.uo: user/bench/flt.c user/bench/bench.h user/bench/want-flt.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(filter-out -msoft-float -m68881,$(UCFLAGS)) -msoft-float -ffp-contract=off -c $< -o $@
@@ -2633,7 +2655,7 @@ $(BUILD)/zenix-update.zup: $(BUILD)/kernel.bin $(BUILD)/pkg/list tools/mkzup.py 
 # the floppies, the demo floppies, the installer and the SD card's root-card.img are built apart and do not change.
 # A test that installs much asks for more (zine-guest-test.sh part d: ROOTHD_SIZE=28M)
 ROOTHD_SIZE := 20M
-$(BUILD)/zenix.hdf: $(CARDFILES) $(IMGDECS) $(BUILD)/dbg.kmod $(BUILD)/devel/usr/lib/libc.a $(BUILD)/tlspipe.zx $(BUILD)/cp437-8x8.psf $(BUILD)/zenix-8x8.zcf $(BUILD)/microknight7.zcf $(BUILD)/anchors $(GAMESDATA) $(USERZX) $(SBINZX) $(NETDRVZX) $(TESTPZX) $(TESTLIBC) $(shell find rootfs -type f) tools/mkroot.sh tools/mkman.py $(BUILD)/pkg/list $(if $(BOX),$(BUILD)/box.zx)
+$(BUILD)/zenix.hdf: $(CARDFILES) $(IMGDECS) $(KMODS) $(BUILD)/devel/usr/lib/libc.a $(BUILD)/tlspipe.zx $(BUILD)/cp437-8x8.psf $(BUILD)/zenix-8x8.zcf $(BUILD)/microknight7.zcf $(BUILD)/anchors $(GAMESDATA) $(USERZX) $(SBINZX) $(NETDRVZX) $(TESTPZX) $(TESTLIBC) $(shell find rootfs -type f) tools/mkroot.sh tools/mkman.py $(BUILD)/pkg/list $(if $(BOX),$(BUILD)/box.zx)
 	PKGDB=1 $(if $(BOX),BOX="$(BOXAPPS)") tools/mkroot.sh $@ $(BUILD) "$(UAPPS) $(SBINAPPS) $(NETDRVS:%=drv-%)" $(ROOTHD_SIZE) 2048
 
 # the same disk wrapped in an RDB, as a real hard disk or CF card has it
@@ -2658,7 +2680,7 @@ $(BUILD)/zenix-boot.hdf: $(BUILD)/zenix-bootfs.img $(BUILD)/zenix.hdf tools/mkca
 	python3 tools/mkcard.py ide $@ $(BUILD)/zenix-bootfs.img $(BUILD)/zenix.hdf
 # the SD card of an Emu68 Amiga: MBR, p1 FAT for Emu68 (empty here), p2 0x76 RDB with the boot volume, p3 a 512 MB
 # ext2 root with every program (written to a card by tools/write-card.sh)
-$(BUILD)/root-card.img: $(CARDFILES) $(IMGDECS) $(BUILD)/dbg.kmod $(BUILD)/devel/usr/lib/libc.a $(BUILD)/cp437-8x8.psf $(BUILD)/zenix-8x8.zcf $(BUILD)/microknight7.zcf $(BUILD)/anchors $(GAMESDATA) $(USERZX) $(SBINZX) $(NETDRVZX) $(TESTPZX) $(TESTLIBC) $(shell find rootfs -type f) tools/mkroot.sh tools/mkman.py $(BUILD)/pkg/list
+$(BUILD)/root-card.img: $(CARDFILES) $(IMGDECS) $(KMODS) $(BUILD)/devel/usr/lib/libc.a $(BUILD)/cp437-8x8.psf $(BUILD)/zenix-8x8.zcf $(BUILD)/microknight7.zcf $(BUILD)/anchors $(GAMESDATA) $(USERZX) $(SBINZX) $(NETDRVZX) $(TESTPZX) $(TESTLIBC) $(shell find rootfs -type f) tools/mkroot.sh tools/mkman.py $(BUILD)/pkg/list
 	PKGDB=1 tools/mkroot.sh $@ $(BUILD) "$(UAPPS) $(SBINAPPS) $(NETDRVS:%=drv-%)" 512M 8192
 $(BUILD)/zenix-card.img: $(BUILD)/zenix-bootfs.img $(BUILD)/root-card.img tools/mkcard.py tools/mkrdb-multi.py
 	python3 tools/mkcard.py sd $@ $(BUILD)/zenix-bootfs.img $(BUILD)/root-card.img

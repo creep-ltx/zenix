@@ -97,6 +97,7 @@ struct mmu_ops {
     void (*mark)(struct proc *, int);   /* D60 stage 5: 0 MMU=D41's system process (D41 7), 1 the bundle asked for */
     void (*unkeep)(void);               /* D60 stage 6: ipc_replyrecv returns: the pages kept at its reply out */
     long (*chips)(u32, u32, u32);       /* D69: chips.c's CON_BLIT, CON_COPPER (op, a2, a3), CHIPS_GRAB, CHIPS_END */
+    u32 (*phys)(u32, int);              /* D105 5.6: where current's own access (int: a write) to this address goes, 0 nowhere */
 };
 long chips_span_(u32 op, u32 a2, u32 a3);
 #define CHIPS_GRAB 0x100                /* gcon.c: a checked grab begins (a2 its holds, a3 its sprite) -> stub 0's

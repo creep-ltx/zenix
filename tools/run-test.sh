@@ -33,6 +33,7 @@ SERIAL="${ZENIX_SERIAL:-/tmp/zenix-serial}"
 # ZENIX_EMU=amiberry: the same machine in Amiberry instead (DESIGN D41's CPU matrix: the partner trusts its correctness
 # more), headless (SDL's offscreen video, no sound, a runtime folder of its own for its IPC socket), its serial port on
 # TCP joined to the tap's PTY by tools/serial-tcp.py. A1200 configs only (tools/fsuae_conf.py to_amiberry).
+# ZENIX_AMIBERRY: another Amiberry than the installed one (its program file).
 EMUKIND="${ZENIX_EMU:-fs-uae}"
 case "$EMUKIND" in
 fs-uae)
@@ -84,7 +85,7 @@ if [ "$EMUKIND" = amiberry ]; then
     # Amiberry ignores SIGTERM: the time limit and the stop below end it with SIGKILL
     env -u DISPLAY -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$DIR/xdg" SDL_VIDEODRIVER=offscreen SDL_VIDEO_DRIVER=offscreen \
         SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy \
-        timeout -s KILL "$SECS" amiberry -G -f "$CONF" >"$DIR/amiberry.out" 2>&1 9>&- &
+        timeout -s KILL "$SECS" "${ZENIX_AMIBERRY:-amiberry}" -G -f "$CONF" >"$DIR/amiberry.out" 2>&1 9>&- &
     EMU=$!
     python3 "$(dirname "$0")/serial-tcp.py" "$SERIAL" "$PORT" >"$DIR/bridge.out" 2>&1 9>&- &
     BRIDGE=$!

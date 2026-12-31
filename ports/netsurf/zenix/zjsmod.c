@@ -24,6 +24,9 @@
 #include "html/html.h"
 #include "netsurf/browser_window.h"
 #include "zjsmod.h"
+#ifndef ZJSMOD_HOST
+#include "fpupart.h"
+#endif
 #include "../../../display/lib/zpart.h"
 #include "zweb.h"
 #include "zt.h"
@@ -133,6 +136,7 @@ static bool load(void)
         }
 #ifndef ZJSMOD_HOST
         if (pass == 0) {
+            fpu_part_load();            /* (a real 68040/060: what its FPU lacks) */
             int r = sys3(104, 1, 0, 0); /* fpu(FPU_ON): before any FPU instruction */
             if (r < 0) {
                 zweb_log("js: the FPU cannot be used (%d): the standard build", r);

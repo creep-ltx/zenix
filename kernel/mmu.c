@@ -727,6 +727,16 @@ KMMU static u32 dget(u32 *r, u32 l)
     return pg ? pg[(l >> PG_SH) & (NPTE - 1)] : 0;
 }
 
+/* D105 5.6 (fpspmod.c: a 68040 or 68060): the byte that current's own read (write) of a reaches, 0 if it would fault: its
+ * tree's answer, so exactly what the instruction it stands in for could do */
+KMMU static u32 mmu_phys_(u32 a, int wr)
+{
+    if (sm_has(&sysm, current->slot))
+        return a;
+    u32 *r = trees[current->slot].root, d = r ? dget(r, a) : 0;
+    return !(d & D_VALID) || (wr && (d & D_WP)) ? 0 : (d & ~PGM) | (a & PGM);
+}
+
 /* page l's descriptor in tree r set to v (0: invalid, its emptied tables given back); the same flush rules as tflip.
  * -1: no memory for a table */
 static u8 dkeep;                        /* dset: an emptied table stays (a window's page: the next request needs it) */
@@ -1808,8 +1818,8 @@ KMMU static int mmu_grant_(struct proc *p, u32 lo, u32 hi, u32 how)
     int pi = (int)(p->slot);
     struct grant *g = 0;
     if (how == G_STUB && dget(trees[pi].root, lo & ~PGM))
-        lo += 7;                        /* (its page is there: the operand goes on into the next one, whose fault a 68040 and
-                                         * 68060 report with the address it begins at) */
+        lo = (lo | PGM) + 1;            /* (its page is there: the operand goes on into the next one, whose fault a 68040 and
+                                         * 68060 report with the address it begins at; an FPU operand has 12 bytes) */
     lo &= ~PGM;
     if (how == G_STUB) {                /* (bit 11: free for the system on a 040 and 060, unused in a 030's 4 KB page) */
         u16 s = enter();
@@ -2500,8 +2510,8 @@ KMMU static int used_blk(u32 a, u32 owner)     /* a lies in a block in use (of o
 }
 KMMU static const char *zine_bad(void)
 {
-    if (ksum() != ksum0 || dbg_part_bad() || card_part_bad())
-        return "code";                  /* (D68: the debugger's part, when loaded, against its sum at the load; D69 11a: a
+    if (ksum() != ksum0 || kmod_bad() || card_part_bad())
+        return "code";                  /* (D68, D105: the parts loaded on demand, against their sums at the load; D69 11a: a
                                          * graphics card's driver the same) */
     if (mem_sane())
         return "blocks";
@@ -2927,9 +2937,10 @@ static long nop_cv(u32 a, u32 b, u32 c) { (void)a; (void)b; (void)c; return -ENO
 static void nop_pb(struct port *a, u32 b, struct port *c, u32 d, u32 e) { (void)a; (void)b; (void)c; (void)d; (void)e; }
 static long nop_dv(u32 op, void *c, u32 a) { (void)op; (void)c; (void)a; return -EOPNOTSUPP; }
 static long nop_ch(u32 op, u32 a, u32 b) { (void)op; (void)a; (void)b; return -EOPNOTSUPP; }   /* D69 */
+static u32 nop_ph(u32 a, int w) { (void)w; return a; }
 static const struct mmu_ops mmu_ops_off = { nop_p, nop_p, nop_p, nop_b, nop_v, nop_3, nop_h0, nop_v, nop_f,
                                             nop_r, nop_m, nop_g, nop_k, nop_k, nop_c, nop_v, nop_h,
-                                            nop_gr, nop_ug, nop_pe, nop_sh, nop_sf, nop_cv, nop_cv, nop_pb, nop_dv, nop_mk, nop_v, nop_ch };
+                                            nop_gr, nop_ug, nop_pe, nop_sh, nop_sf, nop_cv, nop_cv, nop_pb, nop_dv, nop_mk, nop_v, nop_ch, nop_ph };
 const struct mmu_ops *mmu_ops = &mmu_ops_off;
 
 /* the live table: read-only data in the span (.zhwmmu.rodata), the only place that holds span functions' addresses;
@@ -2939,7 +2950,7 @@ __attribute__((section(".zhwmmu.rodata"))) static const struct mmu_ops mmu_ops_o
     mmu_hand_, mmu_before_reset_, mmu_fault_,
     mmu_rec_, mmu_unrec_, mmu_give_, mmu_take_, mmu_end_, mmu_callok_, mmu_unsync_, mmu_held_,
     mmu_grant_, mmu_ungrant_, mmu_peer_, mmu_shm_, mmu_shmfree_, mmu_callv_, mmu_ramdisk_,
-    mmu_postbuf_, drv_span_, mmu_mark_, mmu_unkeep_, chips_span_ };
+    mmu_postbuf_, drv_span_, mmu_mark_, mmu_unkeep_, chips_span_, mmu_phys_ };
 
 /* the only writer of mmu_on besides mmu_before_reset_ (tools/check-init.py): armed exactly while it is set */
 KMMU __attribute__((noinline)) static void mmu_arm(u8 f)

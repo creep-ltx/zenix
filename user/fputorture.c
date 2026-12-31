@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include "libz.h"
+#include "fpupart.h"
 /* fputorture CHECK...: the kernel's FPU for processes (DESIGN D105, docs/d105-fpu.md 5, 10.1). Each check prints
  * "fputorture CHECK: PASS|FAIL (...)" (or INFO); the exit status is the number of failures. tools/fpu-test.sh runs
  * them in the emulator. The FPU is used only through inline assembly (fmove.l of integers, fmovem), so this program
@@ -15,7 +16,15 @@
  *           (and puts them back, as the FPU C library's signal entry does): the count comes out exact
  *   stray   a process without fpu(FPU_ON) writes FP0 and FPCR while an FPU process counts: on a 68060 it is killed
  *           (DFP); elsewhere INFO (lazy saving, D105 5.7); stray-protected (the test says protection is on): the
- *           kernel saved the owner before (decision 1) and its registers are right */
+ *           kernel saved the owner before (decision 1) and its registers are right
+ *   sp      (a real 68040 or 68060) Motorola's package (step 2): FTWOTOX, FETOX, FLOG2, FMOD and packed decimal both
+ *           ways give the right numbers, and the kernel counted its entries
+ *   spnull  a process whose first FPU instruction is one its FPU lacks (FMOVECR with an EA field, D0 a false frame's
+ *           format): the FPU's state is a null frame, which the 68040's package refuses: it ends, the system goes on
+ *   spmem   an operand the package reads or writes in another process's memory: killed (139), and that memory is as it
+ *           was; the next FPU process starts reset
+ *   spsig   two processes that do nothing but such instructions for 3 s, one with a SIGALRM every tick: every answer
+ *           right, the signals arrive, both get their share */
 
 typedef int s32;
 #define FPU_INFO 0
@@ -241,6 +250,132 @@ static int stray(void)
     return 0;
 }
 
+/* the instructions a 68040/060 lacks: 0, or which one was wrong (every answer exact) */
+static s32 pk[3] __attribute__((aligned(4)));
+static int spcalc(void)
+{
+    s32 r;
+    __asm__ volatile("ftwotox.l #3,%%fp0\n\tfmove.l %%fp0,%0" : "=d"(r));
+    if (r != 8)
+        return 1;
+    __asm__ volatile("fetox.l #0,%%fp0\n\tfmove.l %%fp0,%0" : "=d"(r));
+    if (r != 1)
+        return 2;
+    __asm__ volatile("flog2.l #4096,%%fp0\n\tfmove.l %%fp0,%0" : "=d"(r));
+    if (r != 12)
+        return 3;
+    __asm__ volatile("fmove.l #100,%%fp0\n\tfmod.l #7,%%fp0\n\tfmove.l %%fp0,%0" : "=d"(r));
+    if (r != 2)
+        return 4;
+    __asm__ volatile("fmove.l #1995,%%fp0\n\tfmove.p %%fp0,(%0){#17}" : : "a"(pk) : "memory");
+    if (pk[0] != 0x00030001 || pk[1] != (s32)0x99500000 || pk[2]) {     /* +1.995E+3 */
+        dprintf(1, "fputorture: packed 1995 is %x %x %x\n", pk[0], pk[1], pk[2]);
+        return 5;
+    }
+    __asm__ volatile("fmove.p (%1),%%fp0\n\tfmove.l %%fp0,%0" : "=d"(r) : "a"(pk) : "memory");
+    return r == 1995 ? 0 : 6;
+}
+
+static int sp_needed(const char *name)
+{
+    int kind = fpu(FPU_INFO) & 0xFF;
+    if (kind == 3 || kind == 4)
+        return 1;
+    dprintf(1, "fputorture %s: INFO (this FPU has the instructions itself)\n", name);
+    return 0;
+}
+
+static void check_sp(void)
+{
+    if (!sp_needed("sp"))
+        return;
+    int n0 = sys3(104, FPU_INFO, 1, 0), p = child("_sp", 0), s = p < 0 ? -1 : sys_wait(p);
+    int n1 = sys3(104, FPU_INFO, 1, 0);
+    result("sp", s == 0 && n1 - n0 >= 6, "the package's answers (%d: 0, else which was wrong), its entries %d", s, n1 - n0);
+}
+
+static int spnull(void)
+{
+    if (fpu(FPU_ON) < 0)
+        return 200;
+    __asm__ volatile("move.l #0x5024,%%d0\n\t.short 0xF201,0x5C00" : : : "d0");
+    return 0;
+}
+
+static void check_spnull(void)
+{
+    if (!sp_needed("spnull"))
+        return;
+    int p = child("_spnull", 0), s = p < 0 ? -1 : sys_wait(p), f = child("_fresh", 0), t = f < 0 ? -1 : sys_wait(f);
+    result("spnull", (s == 0 || s == 139) && !t, "it ended %d (0 or 139), the next one %d", s, t);
+}
+
+/* _spmem r|wADDRESS: FTWOTOX of the long there, or packed decimal to it */
+static int spmem(const char *a)
+{
+    if (fpu(FPU_ON) < 0)
+        return 200;
+    u32 at = strtoul(a + 1, 0, 16);
+    if (*a == 'r')
+        __asm__ volatile("ftwotox.x (%0),%%fp0" : : "a"(at) : "memory");
+    else
+        __asm__ volatile("fmove.l #1995,%%fp0\n\tfmove.p %%fp0,(%0){#17}" : : "a"(at) : "memory");
+    __asm__ volatile("fnop");
+    return 0;
+}
+
+static void check_spmem(void)
+{
+    if (!sp_needed("spmem"))
+        return;
+    s32 *m = malloc(12);                /* (this process's: the child has no right to it) */
+    char a[16];
+    int st[3];
+    m[0] = 0x3FFF0000, m[1] = (s32)0x80000000, m[2] = 0;
+    for (int i = 0; i < 2; i++) {
+        snprintf(a, sizeof a, "%c%x", "rw"[i], (u32)m);
+        int p = child("_spmem", a);
+        st[i] = p < 0 ? -1 : sys_wait(p);
+    }
+    int f = child("_fresh", 0);
+    st[2] = f < 0 ? -1 : sys_wait(f);
+    result("spmem", st[0] == 139 && st[1] == 139 && !st[2] && m[0] == 0x3FFF0000 && m[1] == (s32)0x80000000 && !m[2],
+           "a read %d, a write %d (139), the memory %x %x %x, the next one %d", st[0], st[1], m[0], m[1], m[2], st[2]);
+    free(m);
+}
+
+/* _spsig 0|1: 3 s of spcalc (1: with a SIGALRM every tick); 0, or what was wrong */
+static int spsig(int sig)
+{
+    if (fpu(FPU_ON) < 0)
+        return 200;
+    if (sig) {
+        struct sigaction sa;
+        memset(&sa, 0, sizeof sa);
+        sa.sa_handler = on_alarm;
+        sigaction(SIGALRM, &sa, 0);
+        sys_alarm(1);
+    }
+    int r = 0, n = 0;
+    u32 t0 = sys_ticks();
+    for (; !r && sys_ticks() - t0 < 300; n++)
+        for (int i = 0; !r && i < 20; i++)
+            r = spcalc();
+    if (sig)
+        signal(SIGALRM, SIG_IGN);
+    dprintf(1, "fputorture: spsig %d: %d rounds, %d signals\n", sig, n, alarms);
+    return r ? r : n < 10 ? 20 : sig && alarms < 50 ? 21 : 0;
+}
+
+static void check_spsig(void)
+{
+    if (!sp_needed("spsig"))
+        return;
+    int a = child("_spsig", "0"), b = child("_spsig", "1");
+    int sa = a < 0 ? -1 : sys_wait(a), sb = b < 0 ? -1 : sys_wait(b);
+    result("spsig", !sa && !sb, "without signals %d, with %d (0; 1-6 an answer wrong, 20 no share, 21 too few signals)", sa, sb);
+}
+
 static void check_stray(int protected)
 {
     int k = child("_keep", "31"), s = child("_stray", 0);
@@ -275,9 +410,19 @@ int main(int argc, char **argv)
             return sigcount();
         if (!strcmp(c, "stray"))
             return stray();
+        if (!strcmp(c, "sp"))
+            return fpu(FPU_ON) < 0 ? 200 : spcalc();
+        if (!strcmp(c, "spnull"))
+            return spnull();
+        if (!strcmp(c, "spmem"))
+            return spmem(argv[2]);
+        if (!strcmp(c, "spsig"))
+            return spsig(atoi(argv[2]));
         return 99;
     }
-    int info = fpu(FPU_INFO);
+    int lr = fpu_part_load(), info = fpu(FPU_INFO);
+    if (lr)
+        dprintf(1, "fputorture: the FPSP part: %d\n", lr);
     if (info < 0 || !(info & 0x100)) {
         dprintf(1, "fputorture info: %s (FPU_INFO %x)\n", info < 0 ? "FAIL" : "INFO: no usable FPU", info);
         return info < 0 ? 1 : 0;
@@ -289,6 +434,10 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "exc")) check_exc();
         else if (!strcmp(argv[i], "sig")) check_sig();
         else if (!strcmp(argv[i], "stray")) check_stray(0);
+        else if (!strcmp(argv[i], "sp")) check_sp();
+        else if (!strcmp(argv[i], "spnull")) check_spnull();
+        else if (!strcmp(argv[i], "spmem")) check_spmem();
+        else if (!strcmp(argv[i], "spsig")) check_spsig();
         else if (!strcmp(argv[i], "stray-protected")) check_stray(1);
         else { dprintf(2, "fputorture: %s: no such check\n", argv[i]); return 2; }
     }

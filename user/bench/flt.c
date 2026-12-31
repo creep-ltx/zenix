@@ -116,6 +116,9 @@ WORK u32 F(bodies)(void)
 #define WANT(k, v) static const u32 want_##k = v;
 #endif
 #include "want-flt.h"
+#if defined BENCH_HARD && !defined BENCH_HOST
+#include "../fpupart.h"
+#endif
 #define RUN(k) static u32 F(run_##k)(u32 n) { u32 bad = 0; do bad += F(k)() != want_##k; while (--n); return bad; }
 RUN(add) RUN(mul) RUN(div) RUN(sqrt) RUN(matrix) RUN(mandel) RUN(bodies)
 
@@ -133,6 +136,7 @@ const int TN = sizeof T / sizeof T[0];
 #if defined BENCH_HARD && !defined BENCH_HOST
 int bench_hard_on(void)
 {
+    fpu_part_load();                            /* (a real 68040/060: what its FPU lacks) */
     int r = sys3(104, 1, 0, 0);                 /* fpu(FPU_ON): from here the kernel keeps our registers */
     if (r < 0) return r;
     __asm__ volatile("fmove.l %0,%%fpcr" : : "d"(0x80));    /* to nearest, double: C's rounding */

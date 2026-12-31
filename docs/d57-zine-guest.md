@@ -5281,4 +5281,9 @@ window mode such a program was killed. The kernel hands vector 61 to the guest n
 addressing mode (`gx_ea`, which also got the 68020's long forms, for the blitter's writes too). A division by zero and a `CHK2` out of its range go on as the CPU's own exceptions.
 
 Checked by `gint`: 27 forms, each with 100 random operands, the registers, the memory and the defined flags in one sum. It ran on AmigaOS 3.1 and 3.2.1 (68020) for the reference, and
-must give the same on the 68030 and the 68060 (part f). Still stopped in window mode: the FPU instructions and number formats a 68040 or 68060 lacks (D105 step 2).
+must give the same on the 68030 and the 68060 (part f). The FPU's: 29.17.
+
+### 29.17 The FPU instructions a 68040 and 68060 lack (2026-12-31)
+FSIN, logarithms, packed decimal, denormals: AmigaOS's `68040.library` and `68060.library` do them, and in window mode a program that met one was ended. ZINE now loads the kernel's
+part with Motorola's package before the guest starts (D105 18), and the guest never notices. Nothing on a 68881, a 68882 or the PiStorm's own FPU, which have them.
+Checked by `zfpux` (38 instructions) in `tools/fpu-test.sh` parts `sp40` and `sp60`.

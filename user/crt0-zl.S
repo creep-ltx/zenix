@@ -23,7 +23,13 @@ _entry:
     moveq   #0,%d2
     moveq   #0,%d3
     trap    #0
-    tst.l   %d0
+    cmp.l   #-11,%d0                    /* EAGAIN: a real 68040/060, its FPSP part first (5.3) */
+    bne.s   1f
+    bsr.w   fpu_part
+    moveq   #104,%d0
+    moveq   #1,%d1
+    trap    #0
+1:  tst.l   %d0
     bmi.s   9f
     fmove.l #0x80,%fpcr
 #endif
@@ -56,6 +62,50 @@ _entry:
     moveq   #0,%d2
     trap    #0
 3:  bra.s   3b
+fpu_part:                               /* as user/fpupart.h does it (this runs before the C library) */
+    moveq   #104,%d0                    /* FPU_INFO */
+    moveq   #0,%d1
+    moveq   #0,%d2
+    moveq   #0,%d3
+    trap    #0
+    move.l  #fpu_p40,%d1
+    subq.b  #3,%d0                      /* FK_040 */
+    beq.s   1f
+    move.l  #fpu_p60,%d1
+1:  moveq   #8,%d0                      /* open */
+    trap    #0
+    move.l  %d0,%d4                     /* the file */
+    bmi.s   3f
+    moveq   #11,%d0                     /* lseek: its length */
+    move.l  %d4,%d1
+    moveq   #2,%d3
+    trap    #0
+    move.l  %d0,%d5
+    moveq   #11,%d0                     /* ... and back */
+    moveq   #0,%d3
+    trap    #0
+    moveq   #18,%d0                     /* memory for it */
+    move.l  %d5,%d1
+    trap    #0
+    move.l  %d0,%d6
+    beq.s   2f
+    moveq   #10,%d0                     /* read (a short one: the hash says so) */
+    move.l  %d4,%d1
+    move.l  %d6,%d2
+    move.l  %d5,%d3
+    trap    #0
+    moveq   #104,%d0                    /* FPU_LOAD */
+    moveq   #2,%d1
+    trap    #0
+    moveq   #19,%d0
+    move.l  %d6,%d1
+    trap    #0
+2:  moveq   #9,%d0                      /* close */
+    move.l  %d4,%d1
+    trap    #0
+3:  moveq   #0,%d2
+    moveq   #0,%d3
+    rts
 fpu_puts:                               /* a2: a string to the error stream */
     move.l  %a2,%a0
 4:  tst.b   (%a0)+
@@ -70,6 +120,8 @@ fpu_puts:                               /* a2: a string to the error stream */
     rts
     .section .rodata                    /* (the words below are no code: mkzexe's a5 check reads .text) */
 fpu_msg:   .asciz ": this build needs an FPU ("
+fpu_p40:   .asciz "/lib/fpu/fpsp040.kmod"
+fpu_p60:   .asciz "/lib/fpu/fpsp060.kmod"
 fpu_nodev: .asciz "this machine has none"
 fpu_nosp:  .asciz "its FPSP part is not loaded"
 fpu_old:   .asciz "the kernel is too old"

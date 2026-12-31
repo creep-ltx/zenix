@@ -693,7 +693,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   not given; the kernel sums them for ZINE's check).
 - **D105 (the FPU for processes, branch d105-fpu, 2026-12-18; docs/d105-fpu.md 5, 12):** `SYS_fpu` 104, `fpu(op, a,
   b)`: `FPU_INFO` 0 (-> the kind `FK_*` 0-5 in bits 0-7, `FPUI_USABLE` 0x100, `FPUI_NEEDSP` 0x200), `FPU_ON` 1 (-> 0,
-  -ENODEV, -EAGAIN, -ENOMEM; a second call 0), `FPU_LOAD` 2 (claimed, step 2). An FPU process's state is kept across
+  -ENODEV, -EAGAIN, -ENOMEM; a second call 0), `FPU_LOAD` 2 (a: the part's file in memory, b: its length; -> 0, also when it is loaded already, -ENODEV, -ENOSYS (a kernel built without it), -ENOEXEC, -ENOMEM, -EFAULT; the files `/lib/fpu/fpsp040.kmod` and `fpsp060.kmod`, one build with the kernel: their format is not frozen). `FPU_INFO` with a = 1: the exceptions the part took. An FPU process's state is kept across
   every switch, signal and ZINE session; an FPU fault (vectors 48-55, 60, an FPU instruction this CPU lacks, a 68060's
   FPU instruction without `FPU_ON`) is a fault as before (killed, 139): D16's "faults have no handlers" holds.
   `struct sigframe` is unchanged. An FPU build's start code: `FPU_ON` before any FPU instruction, FPCR `0x80`, a refusal

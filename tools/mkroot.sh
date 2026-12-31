@@ -125,6 +125,12 @@ case " $PROGS " in *" zdb "*)
     if [ -f "$B/dbg.kmod" ]; then mkdir -p "$T/lib/zdb" && cp "$B/dbg.kmod" "$T/lib/zdb/"
     else echo "mkroot: $B/dbg.kmod missing: zdb on this image has no kernel part (make $B/kernel.elf)" >&2; exit 1; fi ;;
 esac
+# DESIGN D105 step 2: the kernel's FPSP parts for a real 68040 or 68060 (base's; not on the floppies, whose root is a RAM
+# disk on every machine), Motorola's notice with them
+if [ -z "$DEMO$NOCARD" ] && [ -f "$B/fpsp040.kmod" ] && [ -f "$B/fpsp060.kmod" ]; then
+    mkdir -p "$T/lib/fpu" && cp "$B/fpsp040.kmod" "$B/fpsp060.kmod" "$T/lib/fpu/"
+    [ -z "$NOMAN" ] && lic user/zine/msp/060/README kernel-m68060fpsp && lic user/zine/msp/040/README kernel-m68040fpsp
+fi
 # ZINE (DESIGN D29): its blob, the small AmigaOS /bin/zine loads (only on images with /bin/zine), and on test images
 # the null blob and the test programs (AmigaOS hunk executables written for the purpose) in /tests/zine
 if [ -f "$B/zine.blob" ] && [ -f "$T/bin/zine" ]; then mkdir -p "$T/lib/zine" && cp "$B/zine.blob" "$T/lib/zine/"; fi

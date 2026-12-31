@@ -327,7 +327,8 @@ LICENSES = [("net/lwip/COPYING", "lwIP"), ("user/miniz/LICENSE", "miniz"), ("too
             ("display/fonts/microknight7.COPYING", "microknight7"),
             ("user/xfer/LICENSE", "zmodem"), ("crypto/bearssl/LICENSE", "BearSSL"), ("crypto/monocypher/LICENCE", "Monocypher"),
             ("tools/certdata.COPYING", "certdata"), ("crypto/openssh/LICENCE", "OpenSSH-bcrypt"),
-            ("libc/picolibc/COPYING.picolibc", "picolibc")]
+            ("libc/picolibc/COPYING.picolibc", "picolibc"),
+            ("user/zine/msp/060/README", "kernel-m68060fpsp"), ("user/zine/msp/040/README", "kernel-m68040fpsp")]
 # the notices of code from other projects that only one family's programs carry (as tools/mkroot.sh puts them)
 # (the text-UI library's notice once a package: sumi's is "tui" since it shipped first, the others' "PROG-tui"; two
 # packages may not own one file, zpkg 4.3)
@@ -683,6 +684,10 @@ def std_packages(build, uapps):
     # the system bundle with the kernel (one boot's transaction, the previous set too)
     if os.path.exists(os.path.join(build, "dbg.kmod")):
         base += [("d", 0o755, 0, 0, None, "/lib/zdb"), ("f", 0o644, 0, 0, os.path.join(build, "dbg.kmod"), "/lib/zdb/dbg.kmod")]
+    # DESIGN D105 step 2: the kernel's FPSP parts for a real 68040 or 68060, pinned and travelling as the debugger's
+    if os.path.exists(os.path.join(build, "fpsp060.kmod")):
+        base += [("d", 0o755, 0, 0, None, "/lib/fpu")]
+        base += [("f", 0o644, 0, 0, os.path.join(build, f), "/lib/fpu/" + f) for f in ("fpsp040.kmod", "fpsp060.kmod")]
     base += [("d", 0o755, 0, 0, None, d) for d in ("/usr", "/usr/share", "/usr/share/licenses")]
     # picolibc's notice cut to the files Zenix builds, as tools/mkroot.sh writes it (tools/picolibc-notice.py's head says
     # what the licences ask: 124 KB instead of the whole of picolibc's 237 KB list, a third of this package)

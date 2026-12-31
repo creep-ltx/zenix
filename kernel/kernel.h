@@ -145,6 +145,7 @@ extern int tty_mirror;      /* 100 Hz, CIA-A timer A */
 
 /* start.S */
 void set_vbr(void *table);
+extern u32 vector_table[256];             /* main.c */
 u16 irq_save(void);
 u16 irq_save2(void);
 void irq_restore(u16 sr);
@@ -1452,7 +1453,7 @@ extern u8 gfpu_060;                             /* gfpu.S: the FPU is a 68060's 
 #define SYS_fpu        104
 #define FPU_INFO        0    /* -> the kind (FK_*) | FPUI_USABLE | FPUI_NEEDSP (any process, no effect) */
 #define FPU_ON          1    /* the caller becomes an FPU user -> 0, -ENODEV, -EAGAIN (the FPSP part first), -ENOMEM */
-#define FPU_LOAD        2    /* a: the FPSP part's file in memory, b: its length (step 2) */
+#define FPU_LOAD        2    /* a: the FPSP part's file in memory, b: its length -> 0, -ENODEV, -ENOEXEC, -ENOMEM, -EFAULT */
 #define FK_NONE         0
 #define FK_68881        1
 #define FK_68882        2
@@ -1483,6 +1484,9 @@ void fpu_adopt(struct proc *c, u8 *f);          /* proc.c: c an FPU user (interr
 long fpu_call(u32 op, u32 a, u32 b);            /* proc.c: SYS_fpu */
 void fpu_fault(u32 fv);                         /* proc.c: exc_c (the frame's format/vector word): an FPU fault
                                                  * named, the FPU left as no one's */
+/* step 2 (6): what an FPSP part's entry answers (fpsp040.S, fpsp060.S): the exceptions it took so far (FPU_INFO with
+ * a = 1), then n vectors and their entries. Kernel-internal: the part and the kernel are one build, pinned by hash */
+struct fspinfo { const u32 *count; u32 n; struct { u32 vec, at; } v[]; };
 long fpu_probe(void *buf);                      /* gfpu.S: boot: the idle FSAVE frame's first long, -1 without FPU */
 long fpu_fullset(void);                         /* gfpu.S: boot: 1 if FSIN runs (no FPSP needed), 0 if it traps */
 void fpu_dfp(int set);                          /* gfpu.S: a 68060's DFP bit (dfp_now its shadow) */
@@ -1501,7 +1505,12 @@ long dbg_sys(u32 op, u32 pid, u32 arg); /* SYS_debug: DBG_LOAD here, the rest th
 int dbg_exc_r(u32 *rb, u32 vec, u32 pc, u32 faddr); /* exc_c: 1 = handled (return through exc_common's rte) */
 int dbg_readable(u32 mode, u32 uid, u32 gid, const struct proc *c);  /* may c's real id read a file of this mode? */
 void dbg_crash(const struct proc *p, const u32 *rb); /* exc_c: the register and frame lines (section 17) */
-int dbg_part_bad(void);                 /* D68 7: the loaded part's code no longer its sum at the load (ZINE's check) */
+#define KMOD_DBG    0                   /* the kernel's parts loaded on demand (dbg.c kmod_pin): the debugger's, */
+#define KMOD_FPSP40 1                   /* ... D105: a 68040's FPSP, a 68060's */
+#define KMOD_FPSP60 2
+#define NKMOD       3
+long kmod_load(int k, u32 len, u32 buf, const void **entry); /* dbg.c: part k's file, only the one built with this kernel */
+int kmod_bad(void);                     /* D68 7: a loaded part's code no longer its sum at the load (ZINE's check) */
 int card_part_bad(void);                /* D69 11a: a card driver's code no longer its sum at the load (ZINE's check) */
 /* DESIGN D68 (docs/d68-debugger-on-demand.md section 6): the debugger's part (kernel/dbgmod.c, /lib/zdb/dbg.kmod) is
  * loaded on first use; the hooks call it through dbgm, each only behind a bit only the part sets (DBGF_TRACED,

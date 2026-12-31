@@ -50,7 +50,7 @@ zenix/
 | Memory | `mem.c` (chip and fast RAM, an owner for every block), `seg.c` (shared code segments), `cache.c` (the CPU's caches, DESIGN D37) |
 | Memory protection (DESIGN D41, D60, D69) | `mmu.c`, `mmu.h` (the MMU of a 68030, 68040 or 68060: on by default where there is one, never translating), `chips.c` (the checked blitter and Copper) |
 | Events and signals (DESIGN D16) | `event.c`, `signal.c` |
-| Services and modules | `svc.c` (servers started on demand, DESIGN D11), `dbg.c` (the debugger's resident part; the rest is the module `dbgmod.c`, `/lib/zdb/dbg.kmod`, DESIGN D54 and D68), `card.c` (a graphics card's driver loaded into the kernel, DESIGN D65; the drivers are in `card/`), `zine.c` and `gfpu.S` (ZINE's kernel part, DESIGN D29 and D57) |
+| Services and modules | `svc.c` (servers started on demand, DESIGN D11), `dbg.c` (the debugger's resident part; the rest is the module `dbgmod.c`, `/lib/zdb/dbg.kmod`, DESIGN D54 and D68), `card.c` (a graphics card's driver loaded into the kernel, DESIGN D65; the drivers are in `card/`), `zine.c` and `gfpu.S` (ZINE's kernel part, DESIGN D29 and D57), `fpsp040.S`, `fpsp060.S`, `fpsp.h`, `fpspmod.c` (a real 68040's and 68060's missing FPU instructions, the modules `/lib/fpu/*.kmod`, DESIGN D105) |
 | Messages | `ipc.c` (named ports, synchronous zero-copy calls, priority inheritance) |
 | The network's kernel part (DESIGN D19) | `sock.c` (sockets: the calls to netd and the waiting), `drv.c` (the network's drivers: claims, DMA memory, quiesce, their blocks to netd), `netproto.h` (the protocol), `random.c` (the entropy pool) |
 | System calls | `syscall.c` (the TRAP #0 table, every pointer checked), `errno.h` |

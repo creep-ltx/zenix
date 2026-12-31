@@ -285,7 +285,7 @@ $(NSB)/fe/zjsimp.c: $(NSB)/jspart.names tools/mkpart.py
 	tools/mkpart.py --table $< zjsimp $@
 $(NSB)/fe/zjsimp.o: $(NSB)/fe/zjsimp.c
 	$(CC) $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -w -c $< -o $@
-$(NSB)/fe/zjsmod.o: $(NS)/zenix/zjsmod.c $(NS_FE_HDRS) $(NS)/netsurf.mk
+$(NSB)/fe/zjsmod.o: $(NS)/zenix/zjsmod.c user/fpupart.h $(NS_FE_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(NS_FE_FLAGS) -c $< -o $@
 # the part files, each checked: the 68020-60 rule, no float returned by a function of the program it calls (the

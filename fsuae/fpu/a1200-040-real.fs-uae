@@ -1,0 +1,31 @@
+[fs-uae]
+accuracy = 1
+amiga_model = A1200
+kickstart_file = $ZENIX_KICKSTART_DIR/kicka1200.rom
+floppy_drive_0 = ../../build/zenix.adf
+floppy_drive_speed = 0
+hard_drive_0 = ../../build/zenix.hdf
+hard_drive_0_controller = ide0
+serial_port = /tmp/zenix-serial
+uae_serial_direct = true
+window_width = 960
+window_height = 768
+zoom = full
+chip_memory = 2048
+fast_memory = 8192
+# DESIGN D37: 64 MB of 32-bit fast RAM at 0x08000000 too (processor-slot RAM, as on an accelerator): the data cache
+# is on for it; the Zorro II 8 MB in the first 16 MB stays uncached
+uae_mbresmem_size = 64
+# FS-UAE seems to honour the transparent translation registers' cache modes only with its MMU model on:
+# without it, with the data cache bit set, the CIA-A tick was lost now and then (D37 section 8)
+uae_mmu_model = 68040
+uae_cpu_model = 68040
+joystick_port_0 = none
+joystick_port_1 = none
+# with its FPU, and as the real chip: the instructions and data types a real 68040 lacks trap (FS-UAE runs them itself
+# otherwise, as Emu68 does), for Motorola's package as a kernel part (DESIGN D105 step 2)
+uae_fpu_model = 68040
+uae_fpu_no_unimplemented = true
+uae_int_no_unimplemented = true
+# the FPU's 80 bits (tools/fpu-test.sh runs this in Amiberry)
+uae_fpu_softfloat = true

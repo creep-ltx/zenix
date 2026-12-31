@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
 # DESIGN D68 (docs/d68-debugger-on-demand.md section 11): the debugger's kernel part on the PC.
-#  - the build's /lib/zdb/dbg.kmod: its BLAKE2s-256 and its length are the ones in kernel.bin (dbgmod_pin), its magic
-#    ZKMD, every relocation inside the image;
+#  - the build's /lib/zdb/dbg.kmod: its BLAKE2s-256 and its length are the ones in kernel.bin (kmod_pin), its magic
+#    ZKMD, every relocation inside the image; the same for D105's /lib/fpu/fpsp040.kmod and fpsp060.kmod;
 #  - tools/mkkmod.py --check refuses each kind of part it is there to refuse, naming the symbol: a tail call into the
 #    kernel (PC-relative: built without -fno-optimize-sibling-calls), a reference into a span given back at boot (kmain,
 #    .zinit), a symbol the kernel does not define, a global the part defines (it would shadow the kernel's), writable
@@ -15,28 +15,30 @@ export TOOLPREFIX=$P
 T=$(mktemp -d "${TMPDIR:-/tmp}/zenix-kmod.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
 fail=0
-for f in kernel.elf kernel.bin dbgmod.elf dbg.kmod; do
+for f in kernel.elf kernel.bin dbgmod.elf dbg.kmod fpsp040.kmod fpsp060.kmod; do
     [ -f "$B/$f" ] || { echo "FAIL $B/$f missing (make)"; exit 1; }
 done
 python3 - "$B" "$P" <<'PY' || fail=1
 import hashlib, struct, subprocess, sys
 b, p = sys.argv[1], sys.argv[2]
 k = open(b + "/kernel.bin", "rb").read()
-m = open(b + "/dbg.kmod", "rb").read()
 a = next(int(l.split()[0], 16) for l in subprocess.run([p + "nm", b + "/kernel.elf"], capture_output=True, text=True,
-                                                        check=True).stdout.splitlines() if l.endswith(" dbgmod_pin"))
+                                                        check=True).stdout.splitlines() if l.endswith(" kmod_pin"))
 ok = True
 def check(c, what):
     global ok
     print(("PASS " if c else "FAIL ") + what)
     ok &= bool(c)
-check(k[a:a + 32] == hashlib.blake2s(m, digest_size=32).digest(), "kernel.bin carries dbg.kmod's BLAKE2s-256")
-check(struct.unpack(">I", k[a + 32:a + 36])[0] == len(m), "kernel.bin carries dbg.kmod's length (%d)" % len(m))
-check(m[4:8] == b"ZKMD", "the part's magic is ZKMD (never taken for a program)")
-img, mem, n, ro = struct.unpack(">IIII", m[8:24])
-rel = struct.unpack(">%dI" % n, m[ro:ro + 4 * n])
-check(ro == img and ro + 4 * n == len(m) and mem >= img and all((r & ~1) + 4 <= img for r in rel),
-      "every relocation inside the image (%d, %d of them to the kernel)" % (n, sum(r & 1 for r in rel)))
+for f in ("dbg.kmod", "fpsp040.kmod", "fpsp060.kmod"):     # (the order of kernel.h's KMOD_*)
+    m = open(b + "/" + f, "rb").read()
+    check(k[a:a + 32] == hashlib.blake2s(m, digest_size=32).digest(), "kernel.bin carries %s's BLAKE2s-256" % f)
+    check(struct.unpack(">I", k[a + 32:a + 36])[0] == len(m), "kernel.bin carries %s's length (%d)" % (f, len(m)))
+    check(m[4:8] == b"ZKMD", "%s: the part's magic is ZKMD (never taken for a program)" % f)
+    img, mem, n, ro = struct.unpack(">IIII", m[8:24])
+    rel = struct.unpack(">%dI" % n, m[ro:ro + 4 * n])
+    check(ro == img and ro + 4 * n == len(m) and mem >= img and all((r & ~1) + 4 <= img for r in rel),
+          "%s: every relocation inside the image (%d, %d of them to the kernel)" % (f, n, sum(r & 1 for r in rel)))
+    a += 36
 sys.exit(0 if ok else 1)
 PY
 CF="-m68020-60 -msoft-float -ffreestanding -fno-builtin -nostdlib -Os -Ikernel"

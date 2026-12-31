@@ -285,7 +285,7 @@ audio      700     36
 a3000     2400    100
 blk        460     16
 rtc       2400     12
-proc     20450    504
+proc     20600    510
 syscall   8400      0
 # 2026-12-26 (D132, /dev/crashlogN: Emu68's flight recorder as files): crashlog new 400; vfs 12,400 -> 12,650 (the name,
 # its open, its stat, its read); about 600 bytes of kernel together.
@@ -325,9 +325,9 @@ card      4000     96
 # volume's own tables and read-only after damage, FS-06 the blocks held back in the cache, FS-08 long names, FS-09,
 # FS-04; all in the built-in ext2 server): embed 52,000 -> 55,000; vfs + 50 (FS-07, FS-04); kernel.bin about + 3,000;
 # the RAM floppy's RAM disk 619 -> 616 KB for it (Makefile).
-dbg       1300     24
+dbg       1440     44
 dbgmod    3750     20
-mmu      26150    360
+mmu      26300    360
 embed    55250      0
 # 2026-12-27: +300, Emu68's own ROM boards left out of the board check (cache.c, 40 bytes; the kernel may grow, lean).
 # 2026-12-27: vfs 12,650 -> 13,700, /dev and /dev/pts listed and their files' stat (one table for open, stat and lists).
@@ -357,5 +357,8 @@ embed    55250      0
 # 2026-12-30 (a guest's read over a page's edge into memory not its own, 68040 and 68060): mmu 26,100 -> 26,150, TOTAL 280,000 -> 280,100.
 # 2026-12-31 (d29 9.7: the battery clock's whole time of day after a zine -t session): zine 2,350 -> 2,440, TOTAL 280,100 -> 280,230.
 # 2026-12-31 (d57 29.16: a 68060's missing integer instructions handed to the guest): signal 4,850 -> 4,880 (4,851), TOTAL as it was.
-TOTAL   280230
+# 2026-12-31 (D105 step 2, a real 68040's and 68060's missing FPU instructions as parts loaded on demand): dbg 1,300 ->
+# 1,440, bss 24 -> 44 (the loader for three parts, a pin of 36 bytes each), proc 20,450 -> 20,600 (FPU_LOAD), mmu 26,150 ->
+# 26,300 (where a program's own access goes: in the protection span); kernel.bin 280,720, TOTAL 280,230 -> 280,750.
+TOTAL   280750
 ROOM       800

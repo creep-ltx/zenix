@@ -5,6 +5,7 @@
  * the stop line for a library call guest mode does not have yet. */
 #include "guest.h"
 #include "../zhost.h"
+#include "../fpupart.h"
 #include "hunk.h"
 #include "lvo.h"
 #include "zscreen.h"
@@ -1809,6 +1810,7 @@ int main(int argc, char **argv)
     if (gx_mem_init() < 0)
         gx_die("starting", zwhy("out of memory"));
     bases();
+    fpu_part_load();                    /* D105 step 2: FSIN and its kind on a real 68040 or 68060 */
     long attn = sys3(103, GUEST_ON_OP, (u32)G.exec, 0);    /* K1-K3 (12.3) */
     if (attn < 0)
         gx_die("guest mode", zwhy(attn == -ENOSYS ? "not supported by this kernel" : "refused by the kernel"));

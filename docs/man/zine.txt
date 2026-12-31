@@ -81,6 +81,8 @@ DESCRIPTION
     FCOS, FETOX, FMOVECR, packed decimal, denormals, ...; on the 68060
     also 64-bit MULU.L/DIVU.L, MOVEP, CAS2, CHK2), as 68040.library and
     68060.library do under AmigaOS; the program's output says so first.
+    In a window (-w, -g) the kernel does the same, with
+    /lib/fpu/fpsp040.kmod and fpsp060.kmod, and nothing is said.
     Not on Emu68 (it runs them itself), and not on an EC/LC part
     without an FPU (only the 68060's integer ones there); a program
     that needs an FPU then crashes, the crash line naming the

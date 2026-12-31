@@ -1,8 +1,8 @@
 # D105: the FPU for ordinary processes (design note)
 
 Status: **revision 2, decided (section 16); the kernel's part and the FPU builds built and merged (`SYS_fpu`,
-`make FPU=1`, the package `zenith-web-js-fpu`). Open: the FPSP kernel parts for a real 68040/060 (step 2, section
-6), which keeps the soft build until then; the kernel's part is not yet measured on the PiStorm.** (revision 1 2026-12-18; revision 2 the same day, after the two
+`make FPU=1`, the package `zenith-web-js-fpu`); the FPSP kernel parts for a real 68040/060 (step 2) built 2026-12-31,
+as section 18 says, checked in Amiberry, not yet on a real one. The kernel's part is not yet measured on the PiStorm.** (revision 1 2026-12-18; revision 2 the same day, after the two
 independent reviews, section 17) (the partner 2026-12-18, docs/decisions.md "programs use the machine's
 hardware": "Zenix programs should use every tool the machine has ... in a safe manner. First step: the FPU for
 processes (68881/2, 68040/060 with Motorola's FPSP), designed in a note with two independent reviews before any kernel
@@ -111,7 +111,7 @@ on 68881/2, 68040 and Emu68 a process that did *not* make the call but executes 
 assembly; the compiler emits none in a soft-float build, and the build checks it, 8.4) runs on the owner's registers.
 Section 5.7 weighs this and offers an option for the partner (section 16, decision 1).
 
-## 5. The kernel's design (*proposed*)
+## 5. The kernel's design (built; step 2's differences: section 18)
 
 ### 5.1 State
 
@@ -335,7 +335,7 @@ part, only on a real 68040/060 while any FPU program has run since the boot: abo
 FPSP's 54.4 KB without the integer package, which Zenix programs never need: they are built without 64-bit MULU.L) of
 kernel memory, never on the 68020/030, the PiStorm or a floppy. No other process pays anything.
 
-## 6. The FPSP as kernel parts (*proposed*)
+## 6. The FPSP as kernel parts (built: section 18)
 
 - Two files, `/lib/fpu/fpsp040.kmod` and `/lib/fpu/fpsp060.kmod`, built as D68's part is (`tools/mkkmod.py`, linked
   against this very kernel, their BLAKE2s-256 pinned into `kernel.bin`; mkkmod and the loader generalised from "the
@@ -738,3 +738,43 @@ byte 2 and the 6888x frame sizes; Emu68's FSAVE/FRESTORE/FMOVEM behaviour; 104 i
 **Rejected**: nothing. One point needed a choice between the reviews: A said PREC = double also rounds the exponent
 (MC68881UM 6.1.4's note, checked: it does, except FSGLMUL/FSGLDIV), B's M5 said the exponent range stays wider in
 registers; A is right per the manual, and B's remaining point (a denormal result is rounded twice) is kept.
+
+## 18. Step 2 as built (2026-12-31)
+
+A real 68040 or 68060 now does every FPU instruction a 68881 has, in Zenix's own FPU programs and in AmigaOS programs in
+a window (`zine -w`, `-g`). Sections 5.5, 5.6 and 6 hold, but for this:
+
+- **The files:** `kernel/fpsp.h` (the parts' header, the vector stubs, the ways out), `fpsp040.S` and `fpsp060.S` (the
+  packages' call-outs), `fpspmod.c` (their C half). `/lib/fpu/fpsp040.kmod` is 42,324 bytes (39,632 in memory),
+  `fpsp060.kmod` 56,084 (55,864), both in base with Motorola's licences. `dbg.c`'s `kmod_load` takes any of the three
+  parts by its pin (`kmod_pin`), `kmod_bad` sums the loaded ones after a ZINE session. The kernel grew by about 520 bytes.
+- **Who loads it:** the first FPU program after a start: an FPU build's start code (`crt0-zl.S`), the browser's JavaScript,
+  `bench`, and ZINE before a guest starts (`user/fpupart.h`). `FPU_LOAD` a second time does nothing.
+- **Operands (5.6) without MOVES:** with protection on the kernel asks the program's own tree where an access of its goes
+  (`mmu_ops->phys`, with the write permission) and copies there; an operand over a page's edge asks for both pages before
+  a byte moves. The answer is the same as MOVES's and no fault fix-up in `exc_c` is needed. Without protection: the
+  `user_ok_call_*` checks.
+- **The 68040's failure** (`f_fail`): the registers and the stack as the CPU's frame came, the FPU's state dropped, and
+  an access error's frame (format 7) in place of it, so the usual fault line follows "an FPU operand outside its memory".
+  For a guest the access is marked a locked one, which its handler never retries.
+- **A frame the package does not know** (`fpsp_fmt_error`) unwinds the same way. The review found it: a program whose
+  first FPU instruction is one the 68040 lacks leaves a null frame, and `exc_common` would have read the program's D0 as
+  the CPU's frame (a panic). *read* from the manual (9.7, the null state) and the package; Amiberry runs that
+  instruction itself, so `spnull` only checks that nothing worse happens.
+- **The way back** (`fsp_ret`) also does the queued keyboard and serial work (`kwork`), not only the switch and signals.
+- **The count of entries:** `fpu(FPU_INFO, 1)`, for the tests.
+- **Known, left:** a 2-byte line-F instruction that is no FPU one, in the last 2 bytes of a program's memory, is reported
+  as an operand outside it (the package reads 4).
+
+**Which emulator (*verified*).** The packages compute with the FPU, so they need its 80 bits and the exact FSAVE frames.
+FS-UAE 3.2.35 runs the missing instructions itself unless `fpu_no_unimplemented` is set; then it has 53 bits (1995 stored as
+packed decimal came out with a wrong last digit), or, with `fpu_softfloat`, wrong sums (2^3 became about 2^137). Amiberry
+with `fpu_softfloat` gives sin(1), e and arctan(1) right to the last bit. Its 8.5.0 leaves FPTEMP empty when a 68040's
+store underflows, where the manual's table 9-16 has the number, so a denormal is stored as 0; fixed in its source on
+2026-12-25, and all is right with 8.6.1. `tools/fpu-test.sh sp40 sp60` therefore runs in Amiberry (`ZENIX_AMIBERRY`: another
+one than the installed).
+
+**Tests:** `fputorture`'s `sp` (six answers, the entries counted), `spnull`, `spmem` (a read and a write of another process's
+memory: killed, the memory unchanged), `spsig` (two processes always in the package, one with a signal every tick: every
+answer right, both get their share), the older checks beside them, and `zfpux` in a window (38 instructions). Stepping with
+zdb over such an instruction is not tested. **Next:** the Apollo 1260's 68060, and the PiStorm posing as a 68060.

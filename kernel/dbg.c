@@ -2,7 +2,7 @@
 /* DESIGN D54 (docs/d54-debugger.md), D68 (docs/d68-debugger-on-demand.md): the live debugger's resident part. The rest
  * (SYS_debug's 14 operations, the holds, the hooks' bodies) is the file /lib/zdb/dbg.kmod (kernel/dbgmod.c), loaded
  * here by DBG_LOAD the first time a debugger is used and only when its BLAKE2s-256 is the one this kernel was built
- * with (dbgmod_sum, written by tools/mkkmod.py). What stays: the stub of SYS_debug and the loader, the nodebug rule
+ * with (kmod_pin, written by tools/mkkmod.py); D105's two FPSP parts come through the same loader (kmod_load). What stays: the stub of SYS_debug and the loader, the nodebug rule
  * every spawn needs (dbg_readable), the crash lines zdb -c reads (dbg_crash), the stray trace rule (dbg_exc_r), ndbg.
  * Cold code: size first. */
 #pragma GCC optimize("Os")
@@ -12,34 +12,36 @@
 
 u8 ndbg;                                /* the part's debug blocks in use (it counts them): 0 = nothing at an exit */
 const struct dbgops *dbgm;              /* the loaded part's operations; 0 until DBG_LOAD */
-/* the part's BLAKE2s-256 and its length, written into kernel.elf by tools/mkkmod.py (zeros in a kernel built without a
- * part: DBG_LOAD then answers -ENOSYS). Read-only data, below __kro_end; read through a volatile pointer, so no compiler
+/* the parts' BLAKE2s-256 and lengths (KMOD_*), written into kernel.elf by tools/mkkmod.py (zeros in a kernel built
+ * without them: -ENOSYS then). Read-only data, below __kro_end; read through a volatile pointer, so no compiler
  * folds the zeros it was linked with into the code. */
-struct dbgpin { u8 sum[32]; u32 len; };
-__attribute__((section(".rodata.dbgmod_pin"), used)) const struct dbgpin dbgmod_pin = { { 0 }, 0 };
+struct kmodpin { u8 sum[32]; u32 len; };
+__attribute__((section(".rodata.kmod_pin"), used)) const struct kmodpin kmod_pin[NKMOD] = { { { 0 }, 0 } };
 extern char _start[];
-static u32 part_lo, part_hi, part_sum0;  /* the loaded part's code and constants, their sum at the load (ZINE's check) */
+static struct part { u32 lo, hi, sum; } parts[NKMOD];    /* a loaded part's code and constants, their sum at the load (ZINE's check) */
 
-static u32 part_sum(void)               /* add and rotate over every long word, as ZINE's kernel check (mmu.c ksum) */
+static u32 part_sum(const struct part *p)               /* add and rotate over every long word, as ZINE's kernel check (mmu.c ksum) */
 {
     u32 s = 0;
-    for (const u32 *a = (const u32 *)part_lo; a < (const u32 *)part_hi; a++)
+    for (const u32 *a = (const u32 *)p->lo; a < (const u32 *)p->hi; a++)
         s = (s << 1 | s >> 31) ^ *a;
     return s;
 }
 
-int dbg_part_bad(void)
+int kmod_bad(void)
 {
-    return dbgm && part_sum() != part_sum0;
+    for (const struct part *p = parts; p < parts + NKMOD; p++)
+        if (part_sum(p) != p->sum)      /* (0 while not loaded) */
+            return 1;
+    return 0;
 }
 
-/* DBG_LOAD: the file into a kernel block, its hash against dbgmod_sum, then the image relocated into a block of its
- * own and its entry called. Nothing of the file is read before the hash matched. */
-static long load(u32 len, u32 buf)
+/* part k's file (len bytes at the caller's buf) into a kernel block, its hash against kmod_pin, then the image relocated into a block of its
+ * own and its entry called (*entry: its answer). Nothing of the file is read before the hash matched. */
+long kmod_load(int k, u32 len, u32 buf, const void **entry)
 {
-    const volatile struct dbgpin *pin = &dbgmod_pin;
-    if (dbgm)
-        return 0;
+    const volatile struct kmodpin *pin = &kmod_pin[k];
+    struct part *p = &parts[k];
     if (!pin->len)
         return -ENOSYS;                 /* a kernel built without a part (kernel-zfs.bin) */
     if (len != pin->len)
@@ -67,16 +69,17 @@ static long load(u32 len, u32 buf)
             for (u32 i = 0; i < z->nreloc; i++)
                 *(u32 *)(img + (rel[i] & ~1u)) += (rel[i] & 1) ? (u32)_start : (u32)img;
             cache_flush_code();
-            const struct dbgops *o = ((const struct dbgops *(*)(void))img)();
+            const void *o = ((const void *(*)(void))img)();
             if (!o) {
                 kfree(img);
                 r = -ENOEXEC;
             } else {
-                part_lo = (u32)img;
-                part_hi = (u32)img + (z->image_size & ~3u);     /* (mkkmod: no writable data in the image) */
-                part_sum0 = part_sum();
-                dbgm = o;
-                kprintf("dbg: the debugger's kernel part loaded (%u bytes)\n", z->mem_size);
+                p->lo = (u32)img;
+                p->hi = (u32)img + (z->image_size & ~3u);       /* (mkkmod: no writable data in the image) */
+                p->sum = part_sum(p);
+                *entry = o;
+                kprintf("%s loaded (%u bytes)\n", k ? "fpu: Motorola's FPU package" : "dbg: the debugger's kernel part",
+                        z->mem_size);
                 r = 0;
             }
         }
@@ -91,7 +94,7 @@ long dbg_sys(u32 op, u32 pid, u32 arg)
     if (!op || op > DBG_LOAD)
         return -EINVAL;                 /* (an unknown op: the same answer with the part or without) */
     if (op == DBG_LOAD)
-        return load(pid, arg);
+        return dbgm ? 0 : kmod_load(KMOD_DBG, pid, arg, (const void **)&dbgm);
     return dbgm ? dbgm->sys(op, pid, arg) : -ENOSYS;
 }
 

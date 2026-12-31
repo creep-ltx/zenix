@@ -1,31 +1,35 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""DESIGN D68 (docs/d68-debugger-on-demand.md section 4): the debugger's kernel part as a file the kernel loads on
-first use, and its hash written into the kernel.
+"""DESIGN D68 (docs/d68-debugger-on-demand.md section 4): a part of the kernel as a file it loads on first use, and
+the file's hash written into the kernel: the debugger's (kernel/dbgmod.c, number 0), a 68040's and a 68060's FPSP
+(DESIGN D105 step 2, docs/d105-fpu.md 6: kernel/fpsp040.S 1, kernel/fpsp060.S 2, with kernel/fpspmod.c).
 
-The part (kernel/dbgmod.c) is linked at 0 against the kernel's own symbols (ld --just-symbols KERNEL.elf, -q). This
+The part is linked at 0 against the kernel's own symbols (ld --just-symbols KERNEL.elf, -q). This
 tool turns that ELF into a ZEXE image whose relocation table holds two kinds of offsets: bit 0 clear, a word to which
 the part's load address is added (its own code and data); bit 0 set, a word (at the offset without bit 0) to which
 the kernel's load address is added (a reference to a kernel symbol: its link address, the kernel being linked at 0).
 Refused, naming the symbol: a reference to a kernel symbol inside a span given back at boot (D45: from __zinit_start
 to __bss_start) or one the kernel does not define; a PC-relative reference into the kernel; an undefined (weak)
 symbol; any relocation type but R_68K_32 and, inside the part, R_68K_PC32/16/8; a relocated word inside the bss.
-Then the file's BLAKE2s-256 and its length are written into KERNEL.elf at the symbol dbgmod_pin (36 bytes, linked as zeros): the
-kernel accepts only this file (DBG_LOAD). The bytes of the hash move no address, so the part's links stay right.
+Then the file's BLAKE2s-256 and its length are written into KERNEL.elf at the symbol kmod_pin (36 bytes a part, linked
+as zeros): the kernel accepts only this file (kernel/dbg.c kmod_load). The bytes of the hash move no address, so the part's links stay right.
 
-usage: tools/mkkmod.py KERNEL.elf PART.o PART.elf OUT.kmod      (TOOLPREFIX for objcopy)
-       tools/mkkmod.py --check KERNEL.elf PART.o PART.elf       (the refusals only; tools/kmod-host-test.sh)"""
+usage: tools/mkkmod.py KERNEL.elf PART.o PART.elf OUT.kmod [N ENTRY]   (TOOLPREFIX for objcopy; the part's
+                                 number and the name of its entry: 0 dbgmod_entry)
+       tools/mkkmod.py --check KERNEL.elf PART.o PART.elf [N ENTRY]   (the refusals only; tools/kmod-host-test.sh)"""
 import hashlib
 import os
 import struct
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mkzexe import Elf, R_NAMES, SHN_UNDEF, SHN_ABS     # noqa: E402
 
 PFX = os.environ.get("TOOLPREFIX", "m68k-elf-")
-SUM = "dbgmod_pin"                       # kernel/dbg.c: struct dbgpin { u8 sum[32]; u32 len; }
+SUM = "kmod_pin"                         # kernel/dbg.c: struct kmodpin { u8 sum[32]; u32 len; } [NKMOD]
+NKMOD = 3
 ENTRY = "dbgmod_entry"
 SHT_PROGBITS = 1
 
@@ -65,10 +69,12 @@ def build(kelf, pobj, pelf, check_only=False):
             errs.append(f"{sec['name']}: writable data in the image ({sec['size']} bytes): only bss may change")
     if "__bss_end" not in psyms:
         die(f"{pelf}: no __bss_end (not linked with link/kmod.ld)")
-    img = bytearray(subprocess.run([PFX + "objcopy", "-O", "binary", pelf, "/dev/stdout"], check=True,
-                                   capture_output=True).stdout)
+    with tempfile.NamedTemporaryFile() as t:        # (objcopy cannot write a big image to a pipe: it seeks)
+        subprocess.run([PFX + "objcopy", "-O", "binary", pelf, t.name], check=True)
+        with open(t.name, "rb") as f:
+            img = bytearray(f.read())
     if img[4:8] != b"ZEXE":
-        die(f"{pelf}: no ZEXE header at offset 4 (dbgmod.c's .text.start)")
+        die(f"{pelf}: no ZEXE header at offset 4 (its .text.start)")
     rel = []
     for sec, off, typ, sym, add in P.relas():
         name = sym["name"] or sec["name"]
@@ -120,8 +126,8 @@ def build(kelf, pobj, pelf, check_only=False):
     return data, (K, ks)
 
 
-def patch(kelf, K, ks, digest, n):
-    a = ks[SUM][0]
+def patch(kelf, K, ks, digest, n, part):
+    a = ks[SUM][0] + 36 * part
     digest = digest + struct.pack(">I", n)
     for s in K.secs:
         if s["type"] == SHT_PROGBITS and s["flags"] & 2 and s["addr"] <= a and a + 36 <= s["addr"] + s["size"]:
@@ -136,7 +142,14 @@ def patch(kelf, K, ks, digest, n):
 
 
 def main():
+    global ENTRY
     a = sys.argv[1:]
+    part = 0
+    if len(a) == 6:
+        part, ENTRY = int(a[4]), a[5]
+        a = a[:4]
+        if not 0 <= part < NKMOD:
+            die(f"no part {part}")
     if a[:1] == ["--check"] and len(a) == 4:
         build(a[1], a[2], a[3], True)
         print("mkkmod: ok")
@@ -146,7 +159,7 @@ def main():
     kelf, pobj, pelf, out = a
     data, (K, ks) = build(kelf, pobj, pelf)
     digest = hashlib.blake2s(data, digest_size=32).digest()
-    patch(kelf, K, ks, digest, len(data))        # (first: the file is newer than the ELF, as make wants)
+    patch(kelf, K, ks, digest, len(data), part)  # (first: the file is newer than the ELF, as make wants)
     with open(out, "wb") as f:
         f.write(data)
     print(f"{out}: {len(data)} bytes, mem {struct.unpack('>I', data[12:16])[0]}, "

@@ -1682,6 +1682,7 @@ struct proc *fpu_owner;                 /* whose registers the FPU holds (0: no 
 u8 fpu_kind;                            /* FK_*, set by fpu_init */
 u8 fpu_eager;                           /* decision 1: protection on, no 68060's DFP */
 u8 fpu_sp;                              /* step 2: the FPSP part of a real 68040/060 loaded */
+static const struct fspinfo *fspi;      /* ... its count and entries */
 static u16 fpu_bytes;                   /* an area's size: GFPU_BYTES' registers (112) and this FPU's largest frame */
 static u8 fpu_idle_len;
 static u32 fpu_idle[15];                /* the FPU's idle frame, from the boot probe (a 68882's is 60 bytes) */
@@ -1803,14 +1804,31 @@ void fpu_adopt(struct proc *c, u8 *f)
     }
 }
 
-/* SYS_fpu (104): FPU_INFO, FPU_ON; FPU_LOAD comes with the FPSP parts (step 2) */
+/* SYS_fpu (104): FPU_INFO, FPU_ON, FPU_LOAD (a real 68040/060's FPSP part, once a boot: its entries into the vector
+ * table) */
 long fpu_call(u32 op, u32 a, u32 b)
 {
     struct proc *c = current;
     int need = (fpu_kind == FK_040 || fpu_kind == FK_060) && !fpu_sp;
-    (void)a, (void)b;
+    if (op == FPU_INFO && a)
+        return fspi ? (long)*fspi->count : 0;
     if (op == FPU_INFO)
         return fpu_kind | (fpu_kind && !need ? FPUI_USABLE : 0) | (need ? FPUI_NEEDSP : 0);
+    if (op == FPU_LOAD) {
+        if (!need)
+            return fpu_sp ? 0 : -ENODEV;
+        const void *e;
+        long r = kmod_load(fpu_kind == FK_040 ? KMOD_FPSP40 : KMOD_FPSP60, b, a, &e);
+        if (r)
+            return r;
+        u16 s = irq_save();
+        fspi = e;
+        for (u32 i = 0; i < fspi->n; i++)
+            vector_table[fspi->v[i].vec] = fspi->v[i].at;
+        fpu_sp = 1;
+        irq_restore(s);
+        return 0;
+    }
     if (op != FPU_ON)
         return -EINVAL;
     if (!fpu_kind)

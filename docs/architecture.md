@@ -713,7 +713,7 @@ needs its x bit) and reads its header; two kinds start another program instead o
   one FPU instruction; the line "fpu: KIND FPU") and never uses it itself (`-msoft-float`; only `gfpu.S` holds FPU
   instructions). `SYS_fpu` 104: `FPU_INFO` (the kind, usable or not), `FPU_ON` (the caller an FPU user: a zeroed area
   of 112 bytes of registers and the largest FSAVE frame of its FPU, 116-328 bytes of kernel heap in `struct proc`'s
-  `fpu`; refused on a real 68040/060 until its FPSP part is loaded, D105 step 2). **Lazy ownership**: `fpu_owner` is the
+  `fpu`; refused on a real 68040/060 until its FPSP part is loaded), `FPU_LOAD` (that part). **Lazy ownership**: `fpu_owner` is the
   process whose registers the FPU holds; the switch to an FPU user that is not the owner saves the owner's (FSAVE, and
   the registers when the frame is not null) and restores its own; a switch to a non-FPU process changes nothing, except
   with memory protection on a 6888x, a 68040 or Emu68's FPU (`fpu_eager`: the owner saved and the FPU reset, so a process that never
@@ -724,6 +724,12 @@ needs its x bit) and reads its header; two kinds start another program instead o
   names it; the FPU is left reset, and a fault of a process that is not the owner keeps the owner's registers (saved
   with the idle frame recorded at boot). Signals change nothing in the kernel (`struct sigframe` is unchanged): the FPU
   build's signal entry keeps FP0, FP1 and the control registers. Programs built for the FPU: `make FPU=1` (section 13).
+  **What a real 68040 or 68060 lacks** (FSIN, logarithms, packed decimal, denormals): Motorola's packages as kernel parts,
+  `/lib/fpu/fpsp040.kmod` and `fpsp060.kmod` (`kernel/fpsp040.S`, `fpsp060.S`, `fpspmod.c`), loaded by the first program
+  that uses the FPU, taken only if their hash is the one in the kernel (`kmod_load`, as the debugger's part). `FPU_LOAD`
+  points vectors 11, 48-55 and 60 at the part, which runs only for the user code of the FPU's owner; an operand is read
+  or written only where the program's own instruction could (`mmu_ops->phys`), else the fault is "an FPU operand outside its
+  memory". The part's end (`fsp_ret`) does an interrupt's end: queued input, a switch, signals.
   A guest's windows are `WK_GUEST` windows: no frame of the server's; the guest's own title bar, size corner and depth
   gadget reach the server as `DPY_WIN_SET` `WS_FRAME` after a press in it (the server's drag, from where the press was
   however late the call comes, or front/back by the order at the press), `WS_FLAGS` sets `WF_MOTION` and `WF_RMB` (its own right button: zdesk's menus not
@@ -1100,7 +1106,7 @@ pattern (section 6).
   `nodebug` rule (`dbg_readable`), the crash lines, the stray trace rule and `ndbg` are resident (`kernel/dbg.c`); the
   rest is `kernel/dbgmod.c`, linked against the kernel's own symbols into `/lib/zdb/dbg.kmod` (base). Until it is
   loaded every operation answers -ENOSYS; `DBG_LOAD` (15: d2 the length, d3 the caller's copy) takes the file only if
-  its length and BLAKE2s-256 are the ones `tools/mkkmod.py` wrote into `kernel.bin` (`dbgmod_pin`), relocates it
+  its length and BLAKE2s-256 are the ones `tools/mkkmod.py` wrote into `kernel.bin` (`kmod_pin`), relocates it
   into a kernel block (relocation offsets with bit 0 set add the kernel's address, the others the block's), flushes
   the instruction cache and stores its table of operations in `dbgm`, through which the hooks call it (each behind a
   bit only the part sets). Anyone may load it, once a start; it is never unloaded; ZINE's check after a session sums
