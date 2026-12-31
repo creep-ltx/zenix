@@ -5429,3 +5429,18 @@ program's own string gadget with one is drawn in its pens as well. `STRINGA_Just
 extension's font, its edit hook and its work buffer are not used. A disabled one is dotted inside its ridge only, as there.
 
 **Checks:** `gcalls` "string extended", "string has pens" (part a); Intra.
+
+### 29.34 ADKCON written before a program has the sound (2026-12-31)
+
+SonicArranger's demo clears the sound's modulation bits in ADKCON (`$DFF09E`) as the first thing it does with the chips. The write is one of those the kernel does for a program that has the
+sound channels (23.33), but before that it ended the program: the list of 22.14 stopped at INTREQ, one register short. It is dropped now like its neighbours.
+
+**Checks:** `gcalls` "reads past the end" (part a); SonicDemo.
+
+### 29.35 An overlaid program that a packer put a hunk before (2026-12-31)
+
+SonicArranger's demo is overlaid and packed: the packer's hunk is the first, so every hunk of the program's lies one entry later in the hunk table than its overlay parts say. Its loader gives
+`LoadSeg` the table from the second entry on, and AmigaOS counts from the address it is given. Here only the table's own start was known. Any entry of it does now, in both modes, and
+a part must still end inside the table.
+
+**Checks:** `zovl` "a hunk table from its second entry on" (the whole machine: `tools/zine-emu-test.sh`; window mode: `tools/zine-guest-test.sh`); SonicDemo.

@@ -2805,6 +2805,11 @@ and not again; ZINE read it at every `LoadView`, `MrgCop` and frame, so what cam
 of the last 8 ViewPorts' RasInfo, taken at `MakeVPort`, `ScrollVPort`, `ChangeVPBitMap` and `ChangeScreenBuffer`. A ViewPort that never went through `MakeVPort` is
 read as it is. *Checked* by `gcalls ras` in `tools/zine-input-test.sh` (the RasInfo wiped after `MakeVPort`, the plane still in the picture).
 
+### 16.41 asl.library (2026-12-31)
+NTeddy (a teddy bear in a maze of cubes, its own Copper list) opens `asl.library`, ends when it is not there, and never calls it. The library is there now, number 16 in the stop
+line. It gives requesters and frees them; this mode has no windows to show one in, so asking one is answered as a Cancel (0, `IoErr()` 0), said once. *Checked* by `gcalls` "asl library"
+(both modes) and "asl cancelled".
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

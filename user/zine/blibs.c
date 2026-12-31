@@ -1809,8 +1809,8 @@ u32 c_LoadSeg(const char *name, u32 tab, u32 fh)
             return 0;
         }
     } else {
-        while (k < NOVL && !(ovls[k].root && ovls[k].tab >> 2 == tab))
-            k++;
+        while (k < NOVL && !(ovls[k].root && tab - (ovls[k].tab >> 2) < ovls[k].tabn))
+            k++;                        /* (from a later entry on: a packed program's, d57 29.35) */
         i = slot_of(fh);
         if (k == NOVL || i < 0 || files[i].sink) {
             say3("ZINE: ", Z.blk->name, " loads an overlay part with a hunk table or file ZINE did not give it\n");
@@ -1847,7 +1847,7 @@ u32 c_LoadSeg(const char *name, u32 tab, u32 fh)
         return 0;
     }
     int r = !work ? -ZE_NOMEM : name ? zh_load(f, fsize, &inf, &ops, work, &seg)
-          : zh_load_node(f, fsize, &inf, &ops, work, (zu8 *)ovls[k].tab, ovls[k].tabn, &seg);
+          : zh_load_node(f, fsize, &inf, &ops, work, (zu8 *)(tab << 2), ovls[k].tabn - (tab - (ovls[k].tab >> 2)), &seg);
     if (!r && name && inf.ovl && zb_ovl_root(ent, f, &inf, work, seg, name)) {
         unload(seg);
         if (work)

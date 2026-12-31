@@ -1755,6 +1755,17 @@ static void check_mkdir(void)
     ok("icon library", ic && !dob, (u32)ic, dob);
     if (ic)
         C(Sys, -414, _r[A1] = (u32)ic);
+    /* asl.library opens there as well and gives a requester (NTeddy ends without it and never calls it); with no windows to
+     * show one in, asking is a Cancel */
+    void *al = (void *)C(Sys, -552, _r[A1] = (u32)"asl.library", _r[D0] = 37);
+    u32 fr = al ? C(al, -48, _r[D0] = 0, _r[A0] = 0) : 0;            /* AllocAslRequest(ASL_FileRequest) */
+    ok("asl library", al && fr && *(u32 *)(fr + 4) && *(u32 *)(fr + 8), (u32)al, fr);
+    if (fr && drawing)
+        ok("asl cancelled", !C(al, -60, _r[A0] = fr, _r[A1] = 0), 0, 0);        /* AslRequest */
+    if (fr)
+        C(al, -54, _r[A0] = fr);        /* FreeAslRequest */
+    if (al)
+        C(Sys, -414, _r[A1] = (u32)al);
 }
 /* GetPrefs and GetDefPrefs: the default Preferences, as many bytes as asked for (d29 16.34) */
 /* the sprites' numbers: 0 is the pointer's until it is freed, then the lowest first (measured on 3.1 and 3.2, d57 29.12) */
@@ -2176,6 +2187,7 @@ int gmain(void)
     C(Sys, -210, _r[A1] = eb, _r[D0] = 200000);
     *(volatile u16 *)0xDFF1DC = 0x0020;
     *(volatile u16 *)0xDFF032 = 0x0072;
+    *(volatile u16 *)0xDFF09E = 0x00FF;
     ok("reads past the end", eb && !ev, eb, ev);
     /* memory that may lie anywhere is fast RAM while there is some, not the room beside a chip block (23.36) */
     u32 cb = C(Sys, -198, _r[D0] = 1000, _r[D1] = 2), slow = 0, got = 0, *ls = 0, *lb;

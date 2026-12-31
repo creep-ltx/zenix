@@ -237,8 +237,8 @@ void zb_td_frame(void);                 /* the vertical blank: a change under wa
 int zb_mine(u32 p, u32 n);              /* blob.c: n bytes at p all in the program's memory */
 int zb_img_read(u32 off, u32 nx, u32 pos, u8 *buf, u32 n);     /* blibs.c */
 /* bmore.c, bmath.c (d29 16.12): the libraries beyond the four (utility and the math ones), the ROM font */
-#define ZB_NXLIB 12                     /* utility, mathffp, mathtrans, mathieeedoubbas/-doubtrans, -singbas/-singtrans,
-                                         * diskfont (16.13), keymap, gadtools (16.17), lowlevel (16.18), icon (16.39) */
+#define ZB_NXLIB 13                     /* utility, mathffp, mathtrans, mathieeedoubbas/-doubtrans, -singbas/-singtrans,
+                                         * diskfont (16.13), keymap, gadtools (16.17), lowlevel (16.18), icon (16.39), asl (16.41) */
 extern u32 zb_xlib[ZB_NXLIB];           /* their bases: zine_blk lib numbers 4 and on (kernel/zine.h) */
 void zb_more_init(u32 (*take)(u32));
 u32 zb_more_open(const char *name, u32 version);

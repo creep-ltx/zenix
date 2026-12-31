@@ -1532,12 +1532,13 @@ static int ovl_root(const char *path, const struct zh_info *inf, const u8 *f, co
 static u32 ovl_node(u32 tab, u32 fh)
 {
     int k = 0;
-    while (k < NOVL && !(ovls[k].root && ovls[k].tab >> 2 == tab))
-        k++;
+    while (k < NOVL && !(ovls[k].root && tab - (ovls[k].tab >> 2) < ovls[k].tabn))
+        k++;                            /* (a packer's extra hunk first: the program gives the table from the next entry on, 29.35) */
     if (k == NOVL || !fh) {
         gx_say("an overlay part loaded with a hunk table or file guest mode did not give");
         return 0;
     }
+    u32 off = tab - (ovls[k].tab >> 2);
     int fd = gx_fh_fd(fh), pos = sys_lseek(fd, 0, 1);
     struct ustat st;
     u8 *f = 0;
@@ -1555,7 +1556,7 @@ static u32 ovl_node(u32 tab, u32 fh)
     else {
         struct zh_seg *work = (struct zh_seg *)gx_alloc(inf.nhunks * sizeof *work + 8, MEMF_PUBLIC);
         struct zh_ops ops = { h_alloc, h_free, 0 };
-        if (!work || zh_load_node(f, st.size, &inf, &ops, work, (zu8 *)ovls[k].tab, ovls[k].tabn, &seg) < 0)
+        if (!work || zh_load_node(f, st.size, &inf, &ops, work, (zu8 *)(tab << 2), ovls[k].tabn - off, &seg) < 0)
             seg = 0;
         if (work)
             zx_FreeMem((u32)work, inf.nhunks * sizeof *work + 8);

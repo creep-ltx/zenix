@@ -263,7 +263,7 @@ u32 gmain(void)
         say("poke", !e, (u32)e, 0);
         CHIP(0xA8) = 0;                 /* AUD0VOL, not its own any more: dropped (23.21) */
         say("dropped", 1, 0, 0);
-        CHIP(0x9E) = 0;                 /* ADKCON, no bit: the page is closed */
+        CHIP(0x104) = 0x24;             /* BPLCON2, its usual value: the page is closed (ADKCON is dropped: d57 29.34) */
         say("survived", 1, 0, 0);
         return 0;
     }

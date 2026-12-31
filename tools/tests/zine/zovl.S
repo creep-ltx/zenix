@@ -101,6 +101,20 @@ main:
     lea     m_trail(%pc),%a0
     bsr     puts
     bsr     unload                  /* the last node freed as the supervisor would */
+    move.l  htab(%pc),%d0           /* A once more with everything one entry later and the table given from there: a */
+    lsl.l   #2,%d0                  /* packer put a hunk of its own before the program's (SonicArranger's demo) */
+    move.l  %d0,%a0
+    move.l  4(%a0),8(%a0)
+    move.l  (%a0),4(%a0)
+    lea     htab(%pc),%a1
+    addq.l  #1,(%a1)
+    moveq   #0,%d0
+    bsr     ovly
+    cmp.l   #0x41,%d0
+    bne     f21
+    lea     m_late(%pc),%a0
+    bsr     puts
+    bsr     unload
     move.l  V_exec(%a4),%a6
     moveq   #0,%d1
     jsr     LVO_AvailMem(%a6)
@@ -260,6 +274,7 @@ dosname: .asciz "dos.library"
 m_hdr:   .asciz "zovl: LoadSeg wrote the overlay handle, the overlay table and the hunk table into the root\n"
 m_slot:  .asciz "zovl: node B's BSS slot cleared when A came back\n"
 m_trail: .asciz "zovl: the data after the last node read through the overlay handle\n"
+m_late:  .asciz "zovl: a hunk table from its second entry on\n"
 m_mem:   .asciz "zovl: memory as before\n"
 m_fail:  .asciz "zovl: failed (the return code names the step)\n"
 trailer: .ascii "ZOVL-TRAILER-OK!"

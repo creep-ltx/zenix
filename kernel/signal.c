@@ -479,7 +479,7 @@ static int guest_access(struct proc *c, u8 *fr, u32 fmt)
             return 0;
         if (!chip && !c->gstray++)
             kprintf("\n[kernel] pid %d (%s) read %p, memory not its own: shown as empty\n", c->pid, c->name, fa);
-    } else if (fa - 0xDFF096u >= 8 && fa - 0xDFF120u >= 0x0A0 && fa - 0xDE0000u >= 0x2000 &&
+    } else if (fa - 0xDFF096u >= 10 && fa - 0xDFF120u >= 0x0A0 && fa - 0xDE0000u >= 0x2000 &&
                fa - 0xDFF0A0u >= 0x40 && fa != 0xDFF032 && fa != 0xDFF034 && fa != 0xDFF102 && fa != 0xDFF1DC &&
                fa < 0xFFFFF000u && !snd && !(g && fa - 0xDFF040u < 0x40))
         /* ($DFF0A0: Paula's channels, silent; $DFF032, SERPER: a MIDI program's speed (the port is
