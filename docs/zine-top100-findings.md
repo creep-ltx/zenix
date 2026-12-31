@@ -1049,3 +1049,20 @@ In brackets the run before it. 73 are disk images only, one has no Amiga executa
   find theirs: the system takes more than it did in November. A demo's own needs are close to the machine's 8 MB there.
 - **Not steady from run to run:** scifi, No Sleeping!, HAM Eager and A500 Homage end in an illegal instruction in one run and play or name
   `execPrivate33` in another (a jump into the library's private entries: they have lost their way before). Open.
+
+## Round 17 (2026-12-31): the crashes asked of AmigaOS
+
+Every demo that crashed in round 16 on the 68030 and 68060 machines was run again with the present ZINE, and what still crashed was started on a clean AmigaOS 3.1 on the
+same emulated 68030 with 16 MB (FS-UAE; one or two runs each), to tell ZINE's faults from the demos' own. *Verified* that way:
+
+- **ZINE's, fixed:** Piramida (plays on AmigaOS; `gb_LOFlist`, d29 16.42).
+- **Plays now:** HAM Eager (six runs of six), No Sleeping! (six of six; on this AmigaOS it hangs), Klone, Fetish 2, Concrete, Jesus Christ Motocross, Rift and Zeon.
+- **Fails on AmigaOS too:** scifi (the vertical blank calls its player's mixer before its set-up has stored the routine's address, when the set-up takes longer
+  than a frame), A500 Homage (68030; it plays on a 68020 in both), Cebit demo 90 (plays, and the machine resets at its end), SoftWired (restarts the machine), the Virtual
+  Dreams 40k intro (stops with a still picture), Gift (needs ahi.device, then crashes), Gathering'93 (black), My Kingdom (return code 1).
+- **A 68040 is needed:** 1992, Chapter7, Mo'saik, teobstrrofarfeia, Reborn, Strukton, Heavy Cargo, E!, Painted Memories: they use MOVE16.
+- **On the 68EC020, fails on AmigaOS too:** Elysium (restarts the machine again and again) and Jefferson Nearplane (an FPU instruction).
+- **Memory:** Machinist asks for 228 KB that is not there and goes on without it, and crashes. Norwegian Kindness plays through and crashes as it leaves; on this AmigaOS
+  it ends at once with return code 1, Soliloquy with 20, so their crashes could not be compared.
+- **Not settled:** Psychedelic (asks AmigaOS for a volume of its name), Cubic Meditation (black for as long as it was watched), destroy fascism (on the 68EC020 AmigaOS shows
+  an empty frame for as long as it was watched). Not asked of AmigaOS: Beam Riders, Lupus Reditus and Goon Royale, which crash on the 68060 alone.

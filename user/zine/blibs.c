@@ -2679,6 +2679,18 @@ void zg_spr_mode(void)
         FMODE = zg_sprfm;
 }
 
+/* GfxBase's LOFlist is the Copper list of the screen shown, as AmigaOS has it: small intros look their screen's list up there
+ * and change its window (Piramida). A list the program put there itself stays; lof_ours: what this file put there, lof_was:
+ * what zb_lof_frame saw last */
+static u32 lof_ours = ZBLANK, lof_was = ZBLANK;
+static void lof_set(u32 c)
+{
+    u32 *l = (u32 *)(Z.lib[1] + ZO_GfxBase_LOFlist);
+    if (*l == lof_ours)
+        *l = lof_was = c;
+    lof_ours = c;
+}
+
 static void show_screen(u8 *sc)
 {
     u8 *bm = *(u8 **)(sc + SC_SIZEOF + 76) ? *(u8 **)(sc + SC_SIZEOF + 76) : sc + SC_BitMap;
@@ -2752,6 +2764,7 @@ static void show_screen(u8 *sc)
         col_show(*(u8 **)(sc + SC_ViewPort + VP_ColorMap));     /* its own colours (a View's: view_show) */
     Z.shown = (u32)sc;
     zb_screen_frame();                  /* the RasInfo's offsets and BitMap (16.13) */
+    lof_set((u32)c);
     COP1LC = (u32)c;
     COPJMP1 = 0;
 }
@@ -2886,6 +2899,7 @@ u32 c_CloseScreen(u8 *sc)
     scr_unlink(sc);
     if (Z.shown == (u32)sc) {           /* the next screen shown, as intuition does (16.17), or the blank display */
         zb_blank_view();
+        lof_set(ZBLANK);
         Z.shown = 0;
         scr_fresh();
     }
@@ -3308,17 +3322,17 @@ void zb_screen_report(void)
  * from the next frame on, and the screen shown (or the blank display) when it puts ours back (PerOneMine4) */
 void zb_lof_frame(void)
 {
-    static u32 was = ZBLANK;
     u32 l = *(u32 *)(Z.lib[1] + ZO_GfxBase_LOFlist);
-    if (l == was)
+    if (l == lof_was)
         return;
-    was = l;
-    if (Z.aga && l != ZBLANK) {         /* (its list may know nothing of AGA: as it was before our screen's set them) */
+    lof_was = l;
+    int own = l != ZBLANK && l != lof_ours;
+    if (Z.aga && own) {         /* (its list may know nothing of AGA: as it was before our screen's set them) */
         FMODE = zg_sprfm;
         BPLCON3 = 0x0C00;
         BPLCON4 = 0x0011;
     }
-    COP1LC = l != ZBLANK ? l : Z.shown ? *(u32 *)(Z.shown + SC_SIZEOF + 68) : ZBLANK;
+    COP1LC = own ? l : Z.shown ? *(u32 *)(Z.shown + SC_SIZEOF + 68) : ZBLANK;
 }
 void zb_screen_frame(void)
 {

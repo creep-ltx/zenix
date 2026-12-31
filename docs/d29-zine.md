@@ -2810,6 +2810,12 @@ NTeddy (a teddy bear in a maze of cubes, its own Copper list) opens `asl.library
 line. It gives requesters and frees them; this mode has no windows to show one in, so asking one is answered as a Cancel (0, `IoErr()` 0), said once. *Checked* by `gcalls` "asl library"
 (both modes) and "asl cancelled".
 
+### 16.42 GfxBase's LOFlist is the shown screen's list (2026-12-31)
+Piramida (Scoopex, 4k) opens a screen, takes GfxBase from the blitter interrupt's entry in ExecBase, and looks through the Copper list `gb_LOFlist`
+points at for DIWSTRT and DIWSTOP, to make the window smaller; then it gives the list to the Copper itself. ZINE left the blank list there, which has neither: the search ran on
+through memory into the program's own code and changed that. `gb_LOFlist` is now the list of the screen shown, as on AmigaOS, and the blank list when none is. A list the
+program puts there is shown as before, and stays there when a screen is opened. *Verified* in FS-UAE: the intro plays, as it does on AmigaOS 3.1.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

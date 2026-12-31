@@ -393,7 +393,14 @@ main:
     CALL    V_int, LVO_OpenScreenTagList
     move.l  %d0,V_sc(%a4)
     beq     fail
-    move.l  %d0,%a0
+    move.l  V_gfx(%a4),%a6      /* gb_LOFlist: the shown screen's Copper list, its display window in it (d29 16.42) */
+    move.l  50(%a6),%a0
+    moveq   #63,%d0
+5:  cmp.w   #0x008E,(%a0)
+    addq.l  #4,%a0
+    dbeq    %d0,5b
+    bne     fail
+    move.l  V_sc(%a4),%a0
     lea     sc_ViewPort(%a0),%a0
     CALL    V_gfx, LVO_GetVPModeID
     cmp.l   #0x29000,%d0
