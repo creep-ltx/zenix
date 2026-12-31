@@ -410,7 +410,8 @@ struct dpyrinfo {
 };
 #define DPYRINFO_FIRST  32
 #define RMI_SHOWN       1    /* the server's console is on the display (else a text console is) */
-#define RMI_SCREEN      2    /* a program's own screen (DPY_SCREEN) is in front: RM_PIXELS reads the desktop behind it */
+#define RMI_SCREEN      2    /* a program's own screen (DPY_SCREEN) is in front: RM_PIXELS reads the desktop behind it
+                              * (the desktop on a card: x, y and RM_POINTER are in the Amiga's picture, 640 wide) */
 #define RMI_DEEP        4    /* Zenith's deep screen */
 struct dpyrpix {
     unsigned short size;     /* DPYRPIX_FIRST or more */
@@ -711,6 +712,9 @@ struct dpyscr {
 #define DPYSF_SPRITES  256      /* (D139) the eight sprites are the client's (SS_SPRITES), none at first; the palette has at
                                  * least 32 colours: the sprites' are 16-31 (17-19 the pointer's too, with DPYSF_POINTER); an
                                  * older server: -EINVAL */
+#define DPYSF_OVERCARD 512      /* (D139 13) also while the desktop is on a graphics card: the monitor shows the Amiga's own
+                                 * picture as long as this screen is in front (the Pi's HDMI, a card with a monitor switch).
+                                 * -ENODEV as without it where the picture cannot be switched; an older server: -EINVAL */
 struct dpycop { unsigned short op, a, b, c; };  /* SS_COPPER's instructions, in screen order */
 #define CO_WAIT         1        /* a the line (interlaced: frame line a / 2), b the lores (hires) pixel across, 0 the start */
 #define CO_COLOUR       2        /* a the colour register, b << 16 | c 0x00RRGGBB; on AGA neighbours of one bank of 32 are

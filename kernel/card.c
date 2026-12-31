@@ -19,6 +19,7 @@ const struct cardops *cardcon;          /* the consoles are on the card (gfx.c's
 static u16 ccell;                       /* (D66) their cell: cw | ch << 8 */
 static const struct cardops *cops;      /* the driver */
 static u8 door_shut, srv_shown, desk_live, test_desk, pend;
+static u8 aside;                        /* D139 13: the display server shows a chipset screen over its card's desktop */
 static int desk_pid;
 static u32 desk_lo, desk_hi;            /* the desktop picture's memory, granted to desk_pid under protection */
 static u16 dw, dh;
@@ -55,7 +56,7 @@ static void view_now(void)
         return;
     }
     pend = 0;
-    int what = srv_shown ? (desk_live ? CARDV_DESK : CARDV_CHIP) : test_desk && desk_live ? CARDV_DESK :
+    int what = srv_shown ? (desk_live && !aside ? CARDV_DESK : CARDV_CHIP) : test_desk && desk_live ? CARDV_DESK :
                cardcon ? CARDV_CON : CARDV_CHIP;
     cops->view(what);
 }
@@ -70,7 +71,7 @@ void card_grab_end(int pid)
     struct proc *p = proc_by_pid(pid);
     if (p && desk_lo)
         mmu_ungrant(p, desk_lo);
-    desk_live = 0;
+    desk_live = aside = 0;
     desk_pid = 0;
     desk_lo = 0;
     pend = 1;
@@ -328,7 +329,7 @@ KHWCARD static long desk(struct ucard *u, struct file *g)
         desk_lo = 0;
     }
     if (mmu_grant(current, lo, hi, G_IO) < 0) {        /* D60: the display server draws there */
-        desk_live = 0;                  /* (no picture it may draw on: the consoles' or the chipset's shown) */
+        desk_live = aside = 0;          /* (no picture it may draw on: the consoles' or the chipset's shown) */
         desk_pid = 0;
         view_now();
         return -ENOMEM;
@@ -345,7 +346,8 @@ KHWCARD static long desk(struct ucard *u, struct file *g)
 KHWCARD static void info(struct ucard *u)
 {
     u->flags = (u16)(UCARDF_LOADED | (cardcon ? UCARDF_CON : 0) | (desk_live ? UCARDF_DESK : 0) |
-                     (cops->flags & CARDF_PI ? UCARDF_PI : 0) | (cops->flags & CARDF_TEST ? UCARDF_TEST : 0));
+                     (cops->flags & (CARDF_PI | CARDF_TEST | CARDF_CHIP)) * 8);
+    _Static_assert(CARDF_PI * 8 == UCARDF_PI && CARDF_TEST * 8 == UCARDF_TEST && CARDF_CHIP * 8 == UCARDF_CHIP, "UCARDF_*");
     u->w = cardcon ? cops->con_size(0) : 0;
     u->h = cardcon ? cops->con_size(1) : 0;
     u->cols = cardcon ? (u16)tcols : 0;
@@ -410,6 +412,12 @@ KHWCARD long card_req(u32 fd1, u32 a2, u32 a3)
             return -EFAULT;
         return cops->modes((struct ucardmode *)u->data, (int)max);
     }
+    case CARD_GLASS:
+        if (!g || !desk_live || u->w > 1)
+            return !g ? -EBADF : -EINVAL;
+        aside = (u8)u->w;
+        view_now();
+        return 0;
     case CARD_CON:
         return current->uid ? -EPERM : con_on(u);
     case CARD_GEOM: {                   /* D66: the text a size and cell would give, nothing changed (any process) */

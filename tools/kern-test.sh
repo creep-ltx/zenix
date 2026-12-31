@@ -85,7 +85,7 @@ bad("bad-odd", text_size=ts + 1)
 bad("bad-small", text_size=16)
 bad("bad-big", text_size=img + 2)
 bad("bad-nrel", nrel=n + 1)
-bad("bad-zero", zero=1)
+bad("bad-zero", zero=2)
 bad("nomagic", magic=b"ZSPX")             # not a record: loaded in one block
 open(o + "/cut", "wb").write(a[:-8])       # half a record: none
 PY

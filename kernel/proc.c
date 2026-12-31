@@ -907,7 +907,7 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
         u32 at = h->reloc_off + h->nreloc * 4 + (zl ? hu->l.nimp * 8 : 0);     /* (inside the file: checked) */
         if (fsize - at >= sizeof spl && !fs_exec_read(x, at, &spl, sizeof spl) && spl.magic == ZSPL_MAGIC) {
             if ((spl.text_size & 1) || spl.text_size < (zl ? sizeof hu->l : sizeof *h) || spl.text_size > h->image_size ||
-                spl.nrel_code > h->nreloc || spl.zero) {
+                spl.nrel_code > h->nreloc || spl.flags > ZSPLF_CHIP) {
                 kprintf("exec: %s refused: %s\n", path, "bad split record");
                 if (zl) {
                     fs_exec_close(&L->x);
@@ -917,7 +917,7 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
                 return -ENOEXEC;
             }
         } else
-            spl.text_size = 0;
+            spl.text_size = spl.flags = 0;
     }
     u32 ts = spl.text_size, tsa = ts & ~15u;            /* (the data block starts at link address tsa) */
     int pid = next_pid++;
@@ -926,7 +926,8 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
         span = 16;                      /* (a split program without data: the record still names a block) */
     u32 mf = MEM_USER | MEM_ZTAIL | (parent && parent->uid ? MEM_KEEP : 0);    /* K-05: a user's program leaves
                                                  * root's reserve; K2-01: each block's last page cleared past its bytes */
-    u8 *base = mem_alloc(span, mf, (u32)pid);           /* D41: whole pages while protection is on (D60: services too) */
+    _Static_assert(ZSPLF_CHIP == MEM_CHIP, "the flag is mem_alloc's");
+    u8 *base = mem_alloc(span, mf | spl.flags, (u32)pid);           /* D41: whole pages while protection is on (D60: services too) */
     u8 *xc = ts ? mem_alloc(ts, mf, (u32)pid) : 0;
     u8 *sb = big ? mem_alloc(stsz, mf, (u32)pid) : 0;
     struct preg *rt = mem_alloc(REG_FIRST * sizeof *rt, 0, (u32)pid);

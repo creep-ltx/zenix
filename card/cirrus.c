@@ -498,7 +498,7 @@ const struct cardops *card_entry(const struct cardenv *env)
         name[i] = n[i];
     ops.name = name;
     ops.vram = vsize;
-    ops.flags = 0;
+    ops.flags = CARDF_CHIP;             /* (the monitor switch) */
     for (int i = 0; i < 19; i++)
         pal0[i] = pal1[i] = i == 7 ? 0xBBBBBB : 0;
     env->log("card: %s, %u KB at 0x%x, registers at 0x%x\n", name, vsize >> 10, mem, reg);

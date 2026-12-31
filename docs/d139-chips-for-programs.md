@@ -1,8 +1,8 @@
 # D139: the blitter, sprites and the joystick for ordinary programs
 
 **Status: approved by the partner on 2026-12-31 ("Obviously programs should be allowed to use the hardware, in a safe
-way."). Steps 1 to 4 built 2026-12-31, after one independent review (fifteen findings, section 11); what was built is
-section 12, and where it differs from sections 3 to 7, section 12 holds. Step 5 is not built.**
+way."). Built 2026-12-31, after one independent review (fifteen findings, section 11); what was built is
+sections 12 to 14, and where they differ from sections 3 to 7, they hold.**
 
 ## 1. In plain words
 
@@ -76,7 +76,7 @@ A D55 screen is refused while the desktop is on a card (D55 section 9). The part
 PiStorm's card, so without more they could not see any of this in Zenith there. Step 5 looks at the ways: the card stepping
 aside for the Amiga's own picture, as the text consoles do, or displayd showing the planes on the card, as it does for
 ZINE's screens (D137), where sprites and the Copper would have to be drawn. It needs the real machine and is designed after
-steps 1 to 4.
+steps 1 to 4. (Done: section 13.)
 
 ## 7. What the first user needs (Death's Wager, from its own session)
 
@@ -177,3 +177,53 @@ programs blitting while windows are raised and moved; the largest records and a 
 a program killed in its blits and its chip RAM back; with a guest running the CPU's way. tools/screen-test.sh: eight sprites
 at their places, a second set by a flip, six and thirteen colours at one line's start (seven and fifteen refused), sprite 0 beside a scrolling screen, bad tables refused; the joystick for the program
 in front and nobody else. Not yet on a real Amiga.
+
+## 13. Step 5: a program's screen while the desktop is on a card
+
+**The way.** Of section 6's two, the monitor changes over: while a program's screen is in front it shows the Amiga's own picture, as the
+text consoles and whole-machine Amiga programs have it already (D65's `view`: the HDMI of the Pi takes the chipset's captured picture, a
+Picasso II opens its monitor switch). So sprites, the Copper and HAM are the real chips', nothing is converted, and the
+CPU pays nothing. Drawing the planes on the card would have needed all three done again in software, every frame.
+
+- **Asked for:** `DPYSF_OVERCARD` 512 at `DPY_SCREEN`. Without it the answer stays -ENODEV, because programs rely on it: `show` then
+  draws in a window in the card's colours, and ZINE has its own ways for a card (D137). -ENODEV too where nothing can change the monitor
+  over (a card AmigaOS set up, D43, that is not the Pi; a driver without `UCARDF_CHIP`: the Pi's when it does not know the
+  chipset's list), -EINVAL from an older server.
+- **Kernel:** `CON_CARD`'s request `CARD_GLASS` 11 on the grab's descriptor (w 1 the chipset's picture, 0 the desktop's): a flag
+  `view_now()` looks at while the display server is shown. It ends with the grab. Another console, a panic and a halt show what they showed
+  before.
+- **displayd:** on a card it used to have a Copper list of a few moves. It now makes the lists it has on the chipset (`lists_up`), with
+  a changing part that shows no planes, so section 12 and D55 work as they are. Without a checked grab that is 2.6 KB of chip RAM more
+  on a machine with a card; if there is none, the short list stays and a program's screen is refused.
+- **The pointer** moves in the units of the picture shown: the kernel's range is set anew at each change, at the same place on the
+  glass; a screen with `DPYSF_POINTER` has the sprite. A record from before the change counts at the pointer's place now, and no
+  event has a place outside the Amiga's picture. `RM_POINTER` is in the shown picture's units too.
+- **The desktop's size or scale changed** meanwhile (screenprefs over the network): the desktop comes in front.
+- `zintro` asks for it.
+
+**Reviewed** independently: nine findings, all put right. The intro took its height from the card's desktop; a drag cut short by the
+screen left its freed picture as the pointer; a driver that cannot show the chipset's picture was asked to; events outside the picture;
+Zenith's hover reacting behind the screen; the kernel's hot spot not set again; records from before the change; `RM_POINTER`'s bounds;
+the flag left set when a grab's memory was refused.
+
+**Limits.** On the PiStorm the chipset's picture has the size and sharpness Emu68's capture gives it. A monitor may need a moment when
+a Picasso II's switch changes the frequency.
+
+**Tests.** tools/card-test.sh `glass` (a 68020) and `glass030` (memory protection) with FS-UAE's Picasso II+, whose monitor switch it
+emulates: refused without the flag, shown with it, the consoles between, Left Amiga+N both ways, another desktop size, closed, the mouse
+moved in between, `zintro`, the display server killed under it. Not yet on the PiStorm.
+
+## 14. A program's own data in chip RAM
+
+The blitter reads and writes chip RAM only, and a game's art and buffers are arrays in the program, addressed by name. AmigaOS puts
+such a hunk into chip RAM as the program is loaded. Here the split record of D129 had a word to spare:
+
+- `tools/mkzexe.py --chipdata` writes 1 into the record's last word, and the loader takes the data part's block (`.data` and `.bss`, in a
+  `ZEXL` program the library's data too) from chip RAM. Relocations, the end of the program and memory protection are as for any
+  split program. Too little chip RAM: -ENOMEM. A kernel from before it: -ENOEXEC.
+- The loader reads the record only of a program of 64 KB or more in all, so mkzexe.py makes a smaller one's stack bigger.
+- Code and constants stay in fast RAM. What the CPU alone uses should be `const` or come from `malloc`; art must be
+  in `.data` (not `const`). A third part for chip data alone was not made: one word and 16 bytes of kernel do the job.
+- `zld` on the Amiga writes no split record, so programs built there copy their art into `sys_memalloc_chip` memory.
+
+**Test.** tools/blit-test.sh's `chipdata` program: its arrays' places and contents, a blit from one to the other, constants refused.

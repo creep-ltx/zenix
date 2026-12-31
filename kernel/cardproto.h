@@ -21,6 +21,8 @@
 #define CARD_GEOM       10      /* (D66) any process, size >= UCARD_CELL: the text w x h (0: the default) with cells
                                  * cellw x cellh (0 x 0 auto) would give -> 0, cols, rows and the cell taken; nothing
                                  * changes; -EINVAL a size or cell it does not take */
+#define CARD_GLASS      11      /* (D139 13) the grab's descriptor, its desktop on the card: w 1 the monitor shows the
+                                 * chipset's picture while this console is shown, 0 the desktop's again -> 0 */
 
 struct ucard {                  /* 64 bytes, UCARD_FIRST (68 with D66's cell, UCARD_CELL); every u32 4-aligned */
     unsigned short size;        /* 0: in, UCARD_FIRST or more */
@@ -48,6 +50,7 @@ _Static_assert(sizeof(struct ucard) == 68, "struct ucard is 68 bytes");
 #define UCARDF_DESK     4       /* a desktop picture is made (a grab holds it) */
 #define UCARDF_PI       8
 #define UCARDF_TEST     16      /* a test's pretend card */
+#define UCARDF_CHIP     32      /* the driver can show the chipset's picture on its monitor (CARD_GLASS, D139 13) */
 
 struct ucardmode {              /* 8 bytes */
     unsigned short w, h;

@@ -382,6 +382,12 @@ static void music(void)
     }
 }
 
+static void lines(void)                 /* what follows from H */
+{
+    S0 = H - 44;
+    M1 = S0 - 8;
+    picsz = (u32)BPR * (u32)H;
+}
 static const char USAGE[] = "usage: zintro [-v] [-q]\n";
 int main(int argc, char **argv)
 {
@@ -397,11 +403,10 @@ int main(int argc, char **argv)
         dprintf(2, "zintro: the desktop: %s\n", zstrerror(r) ? zstrerror(r) : "cannot connect");
         return 1;
     }
-    H = dpy_h >= 400 ? dpy_h / 2 : dpy_h;
+    int card = dpy_mode(DPYM_ASK) == DPYM_RTG;  /* (its desktop's size says nothing about the chipset's lines) */
+    H = card ? 256 : dpy_h >= 400 ? dpy_h / 2 : dpy_h;
     M0 = 84;
-    S0 = H - 44;
-    M1 = S0 - 8;
-    picsz = (u32)BPR * (u32)H;
+    lines();
     mem = sys_memalloc_chip(2 * picsz);
     modd = malloc(MOD_BYTES + 2);
     band = calloc(1, (u32)(M1 - M0) * PL);
@@ -410,11 +415,8 @@ int main(int argc, char **argv)
         dpy_close();
         return 1;
     }
-    memset(mem, 0, 2 * picsz);
     static u8 lg[LOGO_BYTES];
     unpack(logo_pk, sizeof logo_pk, lg, sizeof lg);
-    for (int p = 0; p < 2; p++)
-        memcpy(mem + (u32)p * picsz + 8u * BPR, lg, LOGO_BYTES);
     unpack(mod_pk, sizeof mod_pk, modd, MOD_BYTES);
     modd[MOD_BYTES] = modd[MOD_BYTES + 1] = 0;
     char why[64];
@@ -422,6 +424,10 @@ int main(int argc, char **argv)
         dprintf(2, "zintro: the module: %s\n", why);
         nosound = 1;
     }
+shorter:
+    memset(mem, 0, 2 * picsz);
+    for (int p = 0; p < 2; p++)
+        memcpy(mem + (u32)p * picsz + 8u * BPR, lg, LOGO_BYTES);
     for (int i = 0; i < NSTAR; i++) {
         st[i].x = (int)(rnd() % 320) << 8;
         st[i].y = M0 + (int)(rnd() % (u32)(M1 - M0));
@@ -442,7 +448,17 @@ int main(int argc, char **argv)
     s.ncop = (u16)ncop;                 /* the room it needs (displayd keeps that much for it) */
     s.ncol = 16;
     s.palette = (u32)logo_pal;
+    s.flags |= DPYSF_OVERCARD;          /* (D139 13: with the desktop on a graphics card too) */
     r = dpy_screen(&s);
+    if (r == -EINVAL && card && H == 256) {     /* (an NTSC machine: 200 lines) */
+        H = 200;
+        lines();
+        goto shorter;
+    }
+    if (r == -EINVAL) {                 /* (a display server from before that) */
+        s.flags = DPYSF_BACK;
+        r = dpy_screen(&s);
+    }
     int bad = -1;
     if (r >= 0) {
         colours(0);

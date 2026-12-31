@@ -333,6 +333,7 @@ static inline void scr_drop(int cl) { (void)cl; }
 static inline void scr_gone(u32 base) { (void)base; }
 static inline int scr_shown(void) { return 0; }
 static inline int scr_mine(int cl) { (void)cl; return 0; }
+static inline void scr_back(void) { }
 static inline void scr_focus(int in) { (void)in; }
 static inline int scr_key(const struct ugevent *e) { (void)e; return 0; }
 static inline int scr_pointer(const struct ugevent *e, u16 old, u16 now, int moved)
@@ -346,6 +347,9 @@ void scr_drop(int cl);
 void scr_gone(u32 base);        /* GEV_GONE */
 int scr_shown(void);            /* a screen is in front */
 int scr_mine(int cl);           /* ... this client's */
+void scr_back(void);            /* the desktop in front */
+int glass_can(void);            /* D139 13 (displayd.c): the monitor can show the chipset's picture beside a card's desktop */
+void glass(int chip);           /* ... shows it (1), or the desktop's again (0); the pointer in that picture's units */
 int scr_owing(void);            /* D69 17: a screen's front buffer owes colours (the main loop wakes within 2 ticks) */
 void scr_owe_due(void);         /* ... paid when due */
 extern u32 pass_ticks;          /* the main loop's pass began at this tick (sys_ticks) */

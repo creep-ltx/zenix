@@ -832,7 +832,7 @@ A small process's own memory is **one block**: image + BSS + stack + the argumen
 part, section 4). A program whose memory is 64 KB or more in all is loaded in up to **three blocks** (DESIGN D129,
 [d129-process-memory.md](d129-process-memory.md)): the stack and the arguments in one of their own, and the code and
 constants in another when its file ends with a split record (`ZSPL`, written by `tools/mkzexe.py --split`: where the
-code ends, and which relocations point into it), so that no program needs one free piece as big as all of it. The code
+code ends, and which relocations point into it; with `--chipdata` the data part goes into chip RAM), so that no program needs one free piece as big as all of it. The code
 and stack blocks are entries of the process's table of regions (`struct proc`'s `reg`: sorted by address, 8 entries
 at first, doubled when full, at most `NREG_MAX` = 1,024, a kernel block the process owns), with the regions
 `SYS_memalloc` gave it. The kernel stack (4 KB) is a block too. All are owned by the pid and freed together. The code of a

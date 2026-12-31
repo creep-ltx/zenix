@@ -648,7 +648,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `man`, `dmesg`, `zpkg` and `edit` (with ls's and grep's: `always|yes|force`, `never|no|none`, `auto|tty|if-tty`);
   `less`'s `-PTEXT`; libz's `zcolor`, `zcolor_from`, `zcoloropt`, `zcolor_on`.
 - **D65 (native RTG, branch nrtg, 2026-12-06):** `SYS_console` op 14 `CON_CARD` (kernel/cardproto.h): a2 a `struct
-  ucard` (64 bytes, `UCARD_FIRST`: size, flags `UCARDF_*` 1-16, data, len, w, h, bits, first, cols, rows, ow, base,
+  ucard` (64 bytes, `UCARD_FIRST`: size, flags `UCARDF_*` 1-32, data, len, w, h, bits, first, cols, rows, ow, base,
   bpr, vram, oh, dw, dh, format, pad, name[20]; every u32 4-aligned), a3 the request `CARD_INFO` 0 .. `CARD_SHOW` 9
   (the op word's descriptor the grab's for `CARD_DESK` and `CARD_PAL`); `struct ucardmode` (8 bytes: w, h, bits
   `UCMB_*`, flags `UCMF_*` 1-16, pad); `DPY_CARD`'s flag `DPYCF_DRIVER` 4; `/etc/screen`'s `console-card
@@ -1054,7 +1054,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   only. A ZEXE or ZEXL file may end, directly after its relocation table (ZEXL: after its imports), with the 16-byte
   split record: `ZSPL` (0x5A53504C), `text_size` (even, from the header's size to `image_size`: the image's first
   `text_size` bytes are code and constants), `nrel_code` (the table's first `nrel_code` entries point into that part,
-  the others into the data part), 0 (another value refuses the program, as an impossible `text_size` or `nrel_code`
+  the others into the data part), 0 or, since D139, 1: the data part in chip RAM (another value refuses the program, as an impossible `text_size` or `nrel_code`
   does). The header, the image and the table's entries mean what they did; only the table's order is free (it always
   was: no loader depended on it), so a loader that does not know the record loads the file in one block. Where the
   loader puts the parts is not frozen (today: a program of 64 KB or more gets its code and its stack as blocks of
@@ -1370,6 +1370,6 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `CON_INPUT`'s kind `CONI_JOY` 3. `struct ucongrab` grown to 32 bytes (`UCONGRAB_BUSY`: `busy`, a long in the caller's data block,
   0 none). `SYS_input`'s fourth word: bit 5 the second button. Display: `DPY_JOY` 55 (a[0] 1) -> `DPYJ_*`; `DPYSF_SPRITES` 256 (an older
   server: -EINVAL; the palette at least 32 colours); `SS_SPRITES` 7 (a[1] eight longs, a[2] 0); `SS_PLANES`' a[2] on such a screen the same
-  table, 0 none (on every other screen it is passed over, as before). `CO_COLOUR12` 6 in `struct dpycop` (an older
-  server: -EINVAL). `dpy_blit`, `dpy_sprite_at` and `dpy_joy` are source interfaces.
-  `ZENIX_ABI` is 13.
+  table, 0 none (on every other screen it is passed over, as before). `CO_COLOUR12` 6 in `struct dpycop` and `DPYSF_OVERCARD` 512 (an older
+  server: -EINVAL). `CON_CARD`'s request `CARD_GLASS` 11 (the grab's descriptor, w 0 or 1; -EBADF, -EINVAL without a desktop picture). `dpy_blit`, `dpy_sprite_at` and `dpy_joy` are source interfaces.
+  `ZENIX_ABI` is 14.

@@ -647,10 +647,12 @@ static void to_front(int i)
         return;
     if (front >= 0)
         tell(scrs[front], EV_FOCUS, 0, 0, 0, 0, 0, 0);
+    int was = front >= 0;
+    if (i >= 0)
+        input_reset();                  /* (with the desktop still in front: a drag's end puts its pointer back there) */
     front = i;
     if (i >= 0) {
         last = i;
-        input_reset();
         owe_pay(scrs[i], scrs[i]->cur);    /* (D69 17: brought to the front with the colours it owes) */
         cw_flush();
         show_buf(scrs[i], scrs[i]->cur);
@@ -658,8 +660,11 @@ static void to_front(int i)
             tell(scrs[i], EV_FOCUS, 0, 1, 0, 0, 0, 0);
     } else
         cop_show(0, 0);
+    if (rtg && was != (i >= 0))
+        glass(i >= 0);                  /* (D139 13: the monitor on the chipset's picture, or on the card's again) */
     ptr_update();                       /* (D57 21.3: the front screen's own pointer, or the desktop's) */
 }
+void scr_back(void) { to_front(-1); }
 void scr_focus(int in)                  /* the console shown (1) or switched away (0) */
 {
     nofocus = !in;
@@ -712,8 +717,8 @@ static int scr_open(struct umsg *m, int cl)
     struct dpyscr *d = (struct dpyscr *)m->a[0];
     if (dpy_peer(m, PEER_RD, m->a[0], DPYSCR_FIRST) < 0 || d->size < DPYSCR_FIRST)
         return -EFAULT;
-    if (rtg)
-        return -ENODEV;                 /* the desktop is on a graphics card (section 9) */
+    if (rtg && !((d->flags & DPYSF_OVERCARD) && glass_can()))
+        return -ENODEV;                 /* the desktop is on a graphics card (section 9; D139 13) */
     if (of(cl))
         return -EBUSY;
     if (dragging || shadowing)
@@ -727,7 +732,7 @@ static int scr_open(struct umsg *m, int cl)
     int hires = q.w == 640, slace = (q.flags & DPYSF_LACE) != 0, ham = (q.flags & DPYSF_HAM) != 0;
     int ehb = (q.flags & DPYSF_EHB) != 0;
     if ((q.w != 320 && q.w != 640) || !q.h || q.h > (u32)(base_h << slace) || (slace && (q.h & 1)) ||
-        q.depth < 1 || q.depth > 8 || (q.flags & ~511u) || (ham && ehb) || (ham && q.depth != 6 && q.depth != 8) ||
+        q.depth < 1 || q.depth > 8 || (q.flags & ~1023u) || (ham && ehb) || (ham && q.depth != 6 && q.depth != 8) ||
         (ehb && q.depth != 6) || ((q.flags & DPYSF_HAMTOP) && !(ham && q.depth == 8)) || q.ncop > DPYSCR_COPMAX || q.ncol > 256)
         return -EINVAL;
     if (!aga && (q.ncol > 32 || q.depth > (hires ? 4 : 6) || (ham && q.depth == 8)))

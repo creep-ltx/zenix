@@ -663,11 +663,16 @@ static const u8 *zero88;
 static void dyn_build(u16 *c0, int on, int f)   /* f: the field (0 long: lines 0, 2...; 1 short: 1, 3...) */
 {
     u16 *c = SH(c0);                    /* (D69: its shadow with a checked grab) */
+    if (rtg)
+        on = -1;                        /* (D139 13: the desktop is a card's: no planes, colour 0 alone) */
 #define MOVE(r, v) do { *c++ = (u16)(r); *c++ = (u16)(v); } while (0)
     int depth = scr.depth, f3 = aga, wrapped = 0;
     u32 fo = lace && f ? scr.stride : 0;    /* the short field's planes start a line further in */
     u16 lm = (u16)(lace ? scr.stride : 0);  /* and each field passes over the other's lines */
-    if (!on) {
+    if (on < 0) {
+        MOVE(0x100, 0x0200);
+        MOVE(0x102, 0);
+    } else if (!on) {
         MOVE(0x100, (shres ? 0x0240 : 0x8200) | depth << 12 | lace << 2);  /* BPLCON0: hires or (D62) super-hires,
                                                                              * LACE: interlaced */
         MOVE(0x102, 0);
@@ -838,8 +843,8 @@ static int p2on, p2w, p2h, p2hx, p2hy;  /* D70: DPY_POINTER2's picture (copied) 
 static u32 p2buf[32 * 32];
 static void theme_event(void);
 static u8 drag_was;                     /* DPY_WM_STYLE's drag while DPY_WM_STYLE2's is in effect */
-#define PHX (ptr_cur ? ptr_cur->hotx : p2on && DEEP_BM(&scr) ? p2hx : ms.hotx)
-#define PHY (ptr_cur ? ptr_cur->hoty : p2on && DEEP_BM(&scr) ? p2hy : ms.hoty)
+#define PHX (ptr_cur ? ptr_cur->hotx : p2on && DEEP_BM(&scr) && !scr_shown() ? p2hx : ms.hotx)
+#define PHY (ptr_cur ? ptr_cur->hoty : p2on && DEEP_BM(&scr) && !scr_shown() ? p2hy : ms.hoty)
 #else
 #define PHX (ptr_cur ? ptr_cur->hotx : ms.hotx)     /* the hot spot shown */
 #define PHY (ptr_cur ? ptr_cur->hoty : ms.hoty)
@@ -875,7 +880,7 @@ static void mouse_image(void)
 {
     const u16 *img = ptr_cur ? ptr_cur->image : ms.image;
     memcpy(ptrcol, ptr_cur && ptr_col ? ptr_cur->colour : ms.colour, sizeof ptrcol);
-    if (rtg) {
+    if (rtg && !scr_shown()) {
         for (int y = 0; y < 16; y++) {
             ptr_pa[y] = img[2 * y];
             ptr_pb[y] = img[2 * y + 1];
@@ -897,6 +902,7 @@ static void mouse_image(void)
     cw_flush();
 }
 static void mouse_apply(int x, int y);
+static int shx, shy;                    /* the hot spot the kernel has */
 /* D57 21.3: the pointer to show now: the front screen's own (SS_POINTER), else, with the desktop in front, the focused
  * guest window's (WS_POINTER), else the desktop's; shown when it changed */
 void ptr_update(void)
@@ -906,16 +912,13 @@ void ptr_update(void)
     int col = p && scr_shown();
     if (p == ptr_cur && col == ptr_col && !p)
         return;                         /* (a client's own is copied again: it may have been replaced in place) */
-    static int shx, shy;                /* the hot spot the kernel has */
     ptr_cur = p;
     ptr_col = col;
     if (!grabbed && !rtg)
         return;                         /* (shown at the grab) */
     mouse_image();
-    if (shx != PHX || shy != PHY) {
-        shx = PHX, shy = PHY;
+    if (shx != PHX || shy != PHY)
         mouse_apply(-1, -1);            /* (the kernel's hot spot) */
-    }
 }
 /* a client's struct dpyptr read once and checked (SS_POINTER, WS_POINTER): 0, -EFAULT or -EINVAL */
 int ptr_read(struct umsg *m, u32 addr, struct dpyptr *out)
@@ -934,7 +937,8 @@ static void mouse_apply(int x, int y)
     struct umouse u;
     memset(&u, 0, sizeof u);
     u.size = sizeof u;
-    u32 W = rtg ? card.w : (u32)base_w << shres, H = rtg ? card.h : (u32)base_h << lace;
+    int oncard = rtg && !scr_shown();   /* (D139 13: a screen in front of a card's desktop: the chipset's units) */
+    u32 W = oncard ? card.w : (u32)base_w << shres, H = oncard ? card.h : (u32)base_h << lace;
     u32 gx = (u32)ms.speed * 256 / 100, gy = gx * H * (u32)base_w / (2 * W * (u32)base_h);  /* the same distance on
                                          * the glass down: a hires pixel is about half a line's height */
     u.gainx = (u16)(gx < 1 ? 1 : gx > 0x1000 ? 0x1000 : gx);
@@ -951,6 +955,7 @@ static void mouse_apply(int x, int y)
     u.h = (u16)H;
     u.x = (short)x;
     u.y = (short)y;
+    shx = PHX, shy = PHY;
     u.hotx = (signed char)(2 * PHX);             /* the sprite's pixels are lores: two hires pixels */
     u.hoty = PHY;
     sys_conmouseset(gfd, &u);
@@ -1341,6 +1346,7 @@ static int drv_set(unsigned w, unsigned h, unsigned bits)
         dprintf(1, "displayd: the desktop at scale %d/2: %ux%u\n", q, card.w, card.h);
     return 0;
 }
+static u8 drv_chip;                     /* the driver can show the chipset's picture (UCARDF_CHIP) */
 /* at the start: a driver is loaded and the desktop is not set to the chipset -> 1, the screen is the card's */
 static int drv_take(int dc, int w, int h, int bits)
 {
@@ -1348,6 +1354,7 @@ static int drv_take(int dc, int w, int h, int bits)
     if (dc < 0 || !drv_here(&u))
         return 0;
     drv_pi = (u.flags & UCARDF_PI) != 0;
+    drv_chip = (u.flags & UCARDF_CHIP) != 0;
     drv_ow = u.ow;
     drv_oh = u.oh;
     int r = drv_set(dc > 0 ? (unsigned)w : 0, dc > 0 ? (unsigned)h : 0, dc > 0 ? (unsigned)bits : 0);
@@ -1358,6 +1365,40 @@ static int drv_take(int dc, int w, int h, int bits)
         return 0;
     }
     return 1;
+}
+/* D139 13: a program's screen (chipset) in front of a card's desktop. The driver's card shows the chipset's picture for the
+ * kernel (CARD_GLASS), D43's Pi record for us (hvs_show); a test's pretend card has no monitor. The pointer moves in the
+ * units of the picture shown, at the same place on the glass */
+static u8 glass_no;                     /* no lists for a program's screen (no chip RAM at the start) */
+int glass_can(void) { return !glass_no && (drv_on ? drv_chip : hvs_reg || test_card); }
+static u8 glass_new;                    /* records from before the change may still come ... */
+static u32 glass_t;                     /* ... of this tick or older */
+void glass(int chip)
+{
+    if (drv_on) {
+        struct ucard u;
+        memset(&u, 0, sizeof u);
+        u.w = (u16)chip;
+        int r = card_call(CARD_GLASS, &u, 1);
+        if (r < 0)
+            dprintf(2, "displayd: the card's monitor stays as it is: %s\n", zstrerror(r) ? zstrerror(r) : "refused");
+    } else if (shown_on)
+        hvs_show(!chip);
+    int cw_ = (int)card.w, ch_ = (int)card.h;
+    ptx = chip ? ptx * base_w / cw_ : ptx * cw_ / base_w;
+    pty = chip ? pty * base_h / ch_ : pty * ch_ / base_h;
+    mouse_image();                      /* (the sprite's picture, or the card's pointer's) */
+    if (!chip)
+        memset(ptr_spr + 2, 0, sizeof ms.image);        /* the desktop is the card's: the sprite blank */
+    mouse_apply(ptx, pty);
+    glass_new = 1;
+    glass_t = sys_ticks();
+    if (!chip) {
+        fb_pointer(ptx - PHX, pty - PHY);
+#ifdef ZENITH
+        hover_again();
+#endif
+    }
 }
 /* DPY_CARD's SET: another size, live -> 0, -errno */
 static int drv_switch(unsigned w, unsigned h, unsigned bits)
@@ -1373,6 +1414,7 @@ static int drv_switch(unsigned w, unsigned h, unsigned bits)
     kernel_events();                    /* (D61: the records in the ring are in the old size's units) */
     if (dragging || shadowing)
         return -EBUSY;
+    scr_back();                         /* (D139 13: a program's screen goes behind: the new size is to be seen) */
     int ow = card.w, oh = card.h;
     int r = drv_set(w, h, bits);
     if (r < 0)
@@ -1436,6 +1478,7 @@ static int scale_switch(u32 a)
             kernel_events();
             if (dragging || shadowing)
                 return -EBUSY;
+            scr_back();                 /* (D139 13) */
             struct bm nb;
             u8 *row;
             if (pens_new(&nb, &row, card.pw, card.ph, q) < 0)
@@ -1499,6 +1542,78 @@ static int drv_take(int dc, int w, int h, int bits) { (void)dc; (void)w; (void)h
 static int scale_now(void) { return 2; }
 static int scale_switch(u32 a) { (void)a; return -ENODEV; }
 #endif
+
+/* the Copper lists of a grab: copl's fixed parts and the changing part's -> 0, or -ENOMEM (nothing taken) */
+static int lists_up(u16 *nul)
+{
+    /* the fixed part of the Copper list; the part that changes (the planes, and playfield 2 while a window is dragged
+     * by the chips) is one of two buffers of a list a field in dynmem, jumped to with COP2LC and COPJMP2 (D38
+     * "Dragging with the chips", "Screen modes") */
+#ifdef NO_SCREEN
+#define DYNBLOCK 1024                   /* the changing part's lists only */
+#else
+#define DYNBLOCK 1312                   /* and D55's trampolines (192 bytes) and empty line (96) */
+#endif
+    u16 *dm = chk_chips ? copl[0] : sys_memalloc_chip(2 * DYNBLOCK);    /* (D69: in the arena, after the fixed lists) */
+    if (!dm)
+        return -ENOMEM;
+    /* the block (DYNBLOCK bytes) must cross no 64 KB boundary (one word flips): in twice its size, a boundary leaves
+     * one side at least that big (an arena is whole pages: never crosses one) */
+    u32 a0 = ((u32)dm + 7) & ~7u;
+    if ((a0 & 0xFFFF) + DYNBLOCK > 0x10000)
+        a0 = (a0 + 0xFFFF) & ~0xFFFFu;
+    u16 *d0 = chk_chips ? copl[0] + 256 : (u16 *)a0;
+#ifndef NO_SCREEN
+    scr_tramp = d0 + 512;
+    if (!chk_chips) {
+        scr_zero = (u8 *)(d0 + 512 + 96);
+        memset(scr_tramp, 0, 192 + 96);
+    }
+#endif
+    for (int b = 0; b < 2; b++)
+        for (int f = 0; f < 2; f++)
+            dyn[b][f] = d0 + 128 * (2 * b + f);
+    for (int f = 0; f < 2; f++) {
+        u16 *c = SH(copl[f]), *c0 = c;    /* (D69: the shadow; the offsets are the list's) */
+        int f3 = aga;
+#define MOVE(r, v) do { *c++ = (u16)(r); *c++ = (u16)(v); } while (0)
+        if (aga) {
+            MOVE(0x1FC, f3 ? 3 : 0);    /* FMODE: 64-bit bitplane fetch, 16-pixel sprites (gcon.c's contract) */
+            MOVE(0x106, 0x1400);        /* BPLCON3: bank 0, playfield 2's colours from 32 (PF2OF) */
+            MOVE(0x10C, 0x0011);        /* BPLCON4: the sprites' colours 16-31 */
+        }
+        cop_col = (int)(c - c0);
+        for (int i = 0; i < 16; i++)    /* D62: every depth's colours (a depth chosen later finds them) */
+            MOVE(0x180 + 2 * i, 0);
+        cop_ptr = (int)(c - c0);
+        MOVE(0x1A2, ptrcol[0]);         /* the pointer: black outline, white face (DPY_MOUSE's colours) */
+        MOVE(0x1A4, ptrcol[1]);
+        MOVE(0x1A6, ptrcol[2]);
+        if (aga) {                      /* playfield 2's colours (32-47): bank 1 */
+            MOVE(0x106, 0x3400);
+            cop_col2 = (int)(c - c0);
+            for (int i = 0; i < 16; i++)
+                MOVE(0x180 + 2 * i, 0);
+            MOVE(0x106, 0x1400);
+        }
+        MOVE(0x120, (u32)ptr_spr >> 16);
+        MOVE(0x122, (u32)ptr_spr);
+        for (int i = 1; i < 8; i++) {
+            MOVE(0x120 + 4 * i, (u32)nul >> 16);
+            MOVE(0x122 + 4 * i, (u32)nul);
+        }
+        if (chk_chips && ((c - c0) & 3))
+            MOVE(0x1FE, 0);             /* D69: a jump pair starts at a multiple of 8 */
+        MOVE(0x084, (u32)dyn[0][f] >> 16);  /* COP2LC: the field's list in use; the low word is the one a change writes */
+        cop_jmp[f] = copl[f] + (c - c0) + 1;
+        MOVE(0x086, (u32)dyn[0][f]);
+        MOVE(0x08A, 0);                 /* COPJMP2 */
+        cdirty(copl[f], (u32)(c - c0));
+#undef MOVE
+        dyn_build(dyn[0][f], 0, f);
+    }
+    return 0;
+}
 
 /* D65 12.1: who is the first client says whose output it is: zdesk's own setting; Zenith takes a card always */
 static int screen_up(int con, const char *who)
@@ -1594,17 +1709,20 @@ static int screen_up(int con, const char *who)
         font_init(topaz);
         if (font_name[0])
             font_ui_load(font_name, font_size);
-        u16 *c = SH(copl[0]);
-        *c++ = 0x100; *c++ = 0x0200;    /* BPLCON0: no planes, colour 0 alone */
-        cop_col = (int)(c - SH(copl[0]));
-        *c++ = 0x180; *c++ = 0;
-        for (int i = 0; i < 8; i++) {
-            u32 a = i ? (u32)nul : (u32)ptr_spr;
-            *c++ = (u16)(0x120 + 4 * i); *c++ = (u16)(a >> 16);
-            *c++ = (u16)(0x122 + 4 * i); *c++ = (u16)a;
+        if (lists_up(nul) < 0) {   /* (no chip RAM for the whole of it: no program's screen beside the card) */
+            glass_no = 1;
+            u16 *c = SH(copl[0]);
+            *c++ = 0x100; *c++ = 0x0200;    /* BPLCON0: no planes, colour 0 alone */
+            cop_col = (int)(c - SH(copl[0]));
+            *c++ = 0x180; *c++ = 0;
+            for (int i = 0; i < 8; i++) {
+                u32 a = i ? (u32)nul : (u32)ptr_spr;
+                *c++ = (u16)(0x120 + 4 * i); *c++ = (u16)(a >> 16);
+                *c++ = (u16)(0x122 + 4 * i); *c++ = (u16)a;
+            }
+            *c++ = 0xFFFF; *c++ = 0xFFFE;
+            cdirty(copl[0], (u32)(c - SH(copl[0])));
         }
-        *c++ = 0xFFFF; *c++ = 0xFFFE;
-        cdirty(copl[0], (u32)(c - SH(copl[0])));
         cop_entries();
         set_palette();
         ptx = card.w / 2;
@@ -1644,77 +1762,13 @@ static int screen_up(int con, const char *who)
         font_ui_load(font_name, font_size);
     else if (font_def && sys_stat("/usr/share/fonts/amiga/" SCREEN_DEFFONT ".font", &fs) == 0)
         font_ui_load(SCREEN_DEFFONT, SCREEN_DEFSIZE);
-    /* the fixed part of the Copper list; the part that changes (the planes, and playfield 2 while a window is dragged
-     * by the chips) is one of two buffers of a list a field in dynmem, jumped to with COP2LC and COPJMP2 (D38
-     * "Dragging with the chips", "Screen modes") */
-#ifdef NO_SCREEN
-#define DYNBLOCK 1024                   /* the changing part's lists only */
-#else
-#define DYNBLOCK 1312                   /* and D55's trampolines (192 bytes) and empty line (96) */
-#endif
-    u16 *dm = chk_chips ? copl[0] : sys_memalloc_chip(2 * DYNBLOCK);    /* (D69: in the arena, after the fixed lists) */
-    if (!dm) {
+    if (lists_up(nul) < 0) {
         sys_close(gfd);
         gfd = -1;
         sys_close(confd);
         sys_memfree(mem);
         bm_free(&scr);
         return -ENOMEM;
-    }
-    /* the block (DYNBLOCK bytes) must cross no 64 KB boundary (one word flips): in twice its size, a boundary leaves
-     * one side at least that big (an arena is whole pages: never crosses one) */
-    u32 a0 = ((u32)dm + 7) & ~7u;
-    if ((a0 & 0xFFFF) + DYNBLOCK > 0x10000)
-        a0 = (a0 + 0xFFFF) & ~0xFFFFu;
-    u16 *d0 = chk_chips ? copl[0] + 256 : (u16 *)a0;
-#ifndef NO_SCREEN
-    scr_tramp = d0 + 512;
-    if (!chk_chips) {
-        scr_zero = (u8 *)(d0 + 512 + 96);
-        memset(scr_tramp, 0, 192 + 96);
-    }
-#endif
-    for (int b = 0; b < 2; b++)
-        for (int f = 0; f < 2; f++)
-            dyn[b][f] = d0 + 128 * (2 * b + f);
-    for (int f = 0; f < 2; f++) {
-        u16 *c = SH(copl[f]), *c0 = c;    /* (D69: the shadow; the offsets are the list's) */
-        int f3 = aga;
-#define MOVE(r, v) do { *c++ = (u16)(r); *c++ = (u16)(v); } while (0)
-        if (aga) {
-            MOVE(0x1FC, f3 ? 3 : 0);    /* FMODE: 64-bit bitplane fetch, 16-pixel sprites (gcon.c's contract) */
-            MOVE(0x106, 0x1400);        /* BPLCON3: bank 0, playfield 2's colours from 32 (PF2OF) */
-            MOVE(0x10C, 0x0011);        /* BPLCON4: the sprites' colours 16-31 */
-        }
-        cop_col = (int)(c - c0);
-        for (int i = 0; i < 16; i++)    /* D62: every depth's colours (a depth chosen later finds them) */
-            MOVE(0x180 + 2 * i, 0);
-        cop_ptr = (int)(c - c0);
-        MOVE(0x1A2, ptrcol[0]);         /* the pointer: black outline, white face (DPY_MOUSE's colours) */
-        MOVE(0x1A4, ptrcol[1]);
-        MOVE(0x1A6, ptrcol[2]);
-        if (aga) {                      /* playfield 2's colours (32-47): bank 1 */
-            MOVE(0x106, 0x3400);
-            cop_col2 = (int)(c - c0);
-            for (int i = 0; i < 16; i++)
-                MOVE(0x180 + 2 * i, 0);
-            MOVE(0x106, 0x1400);
-        }
-        MOVE(0x120, (u32)ptr_spr >> 16);
-        MOVE(0x122, (u32)ptr_spr);
-        for (int i = 1; i < 8; i++) {
-            MOVE(0x120 + 4 * i, (u32)nul >> 16);
-            MOVE(0x122 + 4 * i, (u32)nul);
-        }
-        if (chk_chips && ((c - c0) & 3))
-            MOVE(0x1FE, 0);             /* D69: a jump pair starts at a multiple of 8 */
-        MOVE(0x084, (u32)dyn[0][f] >> 16);  /* COP2LC: the field's list in use; the low word is the one a change writes */
-        cop_jmp[f] = copl[f] + (c - c0) + 1;
-        MOVE(0x086, (u32)dyn[0][f]);
-        MOVE(0x08A, 0);                 /* COPJMP2 */
-        cdirty(copl[f], (u32)(c - c0));
-#undef MOVE
-        dyn_build(dyn[0][f], 0, f);
     }
     cop_entries();
     set_palette();
@@ -1991,7 +2045,7 @@ static void pgrab_event(u16 old, u16 now, u16 qual, int moved)
 static int ent_s = -1, ent_id;
 static void hover(u16 now)
 {
-    if (!rtg || !DEEP_BM(&scr))
+    if (!rtg || !DEEP_BM(&scr) || scr_shown())
         return;
     int part = 0, s = dragging ? -1 : win_at(ptx, pty, &part), in = s >= 0 && !part ? s : -1;
     struct rect r;
@@ -2317,7 +2371,7 @@ static void pointer(const struct ugevent *e)
     int moved = x != ptx || y != pty;
     ptx = x;
     pty = y;
-    if (moved && rtg) {
+    if (moved && rtg && !scr_shown()) {
         fb_pointer(ptx - PHX, pty - PHY);
         if (!pend) {                    /* on the glass at the pass's next look (ptr_show), not at its end */
             pend = 1;
@@ -2403,6 +2457,20 @@ static void band_hook(void)
 }
 #endif
 static int has_clients(void);
+/* D139 13: a record from before the monitor changed pictures has its place in the other picture's units: the pointer's place
+ * now; and never outside the chipset's picture while that is shown */
+static void glass_units(struct ugevent *e)
+{
+    if (glass_new && (s32)(e->time - glass_t) <= 0) {
+        e->x = (s16)ptx;
+        e->y = (s16)pty;
+    } else
+        glass_new = 0;
+    if (scr_shown()) {
+        e->x = (s16)(e->x < base_w ? e->x : base_w - 1);
+        e->y = (s16)(e->y < base_h ? e->y : base_h - 1);
+    }
+}
 static void kernel_events(void)
 {
     struct ugevent ev[16];
@@ -2416,6 +2484,8 @@ static void kernel_events(void)
         for (int i = 0; i < n / (int)sizeof ev[0]; i++) {
             struct ugevent *e = &ev[i];
             e->qual = swapq(e->qual);   /* D61: the buttons as the person set them */
+            if (rtg && (e->type == GEV_KEY || e->type == GEV_POINTER || e->type == GEV_ACQUIRE))
+                glass_units(e);
             switch (e->type) {
             case GEV_RELEASE:           /* the blit in progress ends, the blitter is the kernel's: then the answer */
                 shown_on = 0;
@@ -2431,9 +2501,9 @@ static void kernel_events(void)
                 use_blit = !rtg;        /* (the blitter reaches no card) */
                 ptx = e->x;             /* (D61: the screen's own pixels) */
                 pty = e->y;
-                if (rtg)
+                if (rtg && !scr_shown())
                     fb_pointer(ptx - PHX, pty - PHY);
-                hvs_show(1);
+                hvs_show(!scr_shown());
                 scr_focus(1);
                 break;
             case GEV_GONE:              /* D55: a screen's owner ended; the kernel handed us its planes */
@@ -2891,8 +2961,9 @@ static int remote(struct umsg *m)
             return -ENODEV;
         if (a[3] & RMP_MOVE) {
             int x = (s32)a[1], y = (s32)a[2];
-            x = x < 0 ? 0 : x >= scr.w ? scr.w - 1 : x;
-            y = y < 0 ? 0 : y >= scr.h ? scr.h - 1 : y;
+            int chip = rtg && scr_shown(), w = chip ? base_w : scr.w, h = chip ? base_h : scr.h;  /* (D139 13) */
+            x = x < 0 ? 0 : x >= w ? w - 1 : x;
+            y = y < 0 ? 0 : y >= h ? h - 1 : y;
             mouse_apply(x, y);
         }
         u16 b = (u16)(a[3] & (GQ_LBUTTON | GQ_RBUTTON | GQ_MBUTTON));

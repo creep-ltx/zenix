@@ -171,7 +171,7 @@ is the grab's for `CARD_DESK` and `CARD_PAL` (`op | (fd + 1) << 8`), none for th
 ```
 struct ucard {                      /* 64 bytes, UCARD_FIRST; every u32 4-aligned */
     u16 size;                       /* 0: in, UCARD_FIRST or more */
-    u16 flags;                      /* 2: out, UCARDF_LOADED 1, UCARDF_CON 2, UCARDF_DESK 4, UCARDF_PI 8, UCARDF_TEST 16 */
+    u16 flags;                      /* 2: out, UCARDF_LOADED 1, UCARDF_CON 2, UCARDF_DESK 4, UCARDF_PI 8, UCARDF_TEST 16, UCARDF_CHIP 32 (D139 13) */
     u32 data, len;                  /* 4, 8: CARD_LOAD the file; CARD_MODES a buffer of struct ucardmode; CARD_PAL colours */
     u16 w, h;                       /* 12, 14: CARD_CON, CARD_DESK in (0: the default); out: the consoles' picture */
     u8 bits, first;                 /* 16: CARD_DESK in (0: the default), out; 17: CARD_PAL's first pen */

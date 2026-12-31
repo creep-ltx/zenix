@@ -29,7 +29,7 @@ branch `intro`, 2026-11-14 (DESIGN D55 "As built": sizes, speed, tests).
   with `DPYSF_POINTER`: D57 step (f), docs/d57-zine-guest.md 20.3).
 - **The kernel keeps the planes alive** while they are on show: a program cannot free them under the display, and when
   it dies the kernel hands them to displayd, which takes them off the glass and only then gives them back (section 6).
-- **Not on a graphics card** (D43): refused there with a reason (section 9).
+- **Not on a graphics card** (D43) unless the program asks (`DPYSF_OVERCARD`, DESIGN D139 13): refused with a reason (section 9).
 - **`show PICTURE`** opens a picture on a screen of its own with its real palette and mode (HAM in full colour; the
   default since 2026-11-17, `-s` still accepted); `show -w` opens the window, and `s` there switches to the screen.
 - **`zintro`**, the Zenix intro (section 13): a logo, copper bars, a starfield, a turning vector shape and a scroller,
@@ -281,7 +281,10 @@ lines come from the console's (`dpyhello`), never a fixed 256.
 
 ## 9. RTG (D43): refused
 
-With the desktop on a graphics card, `DPY_SCREEN` answers -ENODEV; `show -s` and `zintro` say "a screen of its own
+(Since 2026-12-31 a screen with `DPYSF_OVERCARD` is shown there too, the monitor on the Amiga's own picture: DESIGN D139 13. The rest
+holds for every other.)
+
+With the desktop on a graphics card, `DPY_SCREEN` answers -ENODEV; `show -s` says "a screen of its own
 needs the chipset's display (the desktop is on a graphics card)". Not emulated: converting planes and HAM into the
 card's pixels every frame in the CPU, with the Copper's per-line colours, would be slow and large, for a case that
 has a better answer later: on the PiStorm the HDMI can show the chipset's picture (the text consoles do it, D43's HVS

@@ -307,6 +307,8 @@ const struct cardops *card_entry(const struct cardenv *env)
     else
         hvs_con_keep(&pi, reg_r());             /* (kept unless it is 0 or one of Zenix's own words) */
     chip_dl = hvs_con(&pi);
+    if (chip_dl)
+        ops.flags |= CARDF_CHIP;
     ops.name = "VideoCore VI (HVS)";
     ops.vram = pi.vc4size;
     ops.ow = (u16)pi.ow;

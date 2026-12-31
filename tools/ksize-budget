@@ -320,7 +320,7 @@ cache     1800     32
 gcon      5750     17
 # 2026-12-27: chips + 50, the busy machine's wait for the next frame (D69 5.4).
 chips     7550     92
-card      4000     96
+card      4050     97
 # 2026-12-24 (the file-system audit's fixes, branch fixfs: FS-01 the checks of block and inode numbers against the
 # volume's own tables and read-only after damage, FS-06 the blocks held back in the cache, FS-08 long names, FS-09,
 # FS-04; all in the built-in ext2 server): embed 52,000 -> 55,000; vfs + 50 (FS-07, FS-04); kernel.bin about + 3,000;

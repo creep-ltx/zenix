@@ -452,7 +452,8 @@ union zhdr { struct zexe v1; struct zex2 v2; struct zexl l; };
 /* D129 (docs/d129-process-memory.md 3): the split record a ZEXE or ZEXL file may end with, directly after its tables:
  * the image's first text_size bytes are code and constants, the table's first nrel_code relocations point there, the
  * others into the data part. A loader that does not know it loads the file in one block. */
-struct zspl { u32 magic, text_size, nrel_code, zero; };
+struct zspl { u32 magic, text_size, nrel_code, flags; };
+#define ZSPLF_CHIP 1u                    /* the data part in chip RAM (D139 14) */
 #define ZSPL_MAGIC 0x5a53504cu
 #define SPLIT_MIN  (64u << 10)          /* a program whose memory is less in all stays one block */
 #define ZEXE_MEM_MAX   (16u << 20)     /* the loader refuses a program asking for more (image + bss) */

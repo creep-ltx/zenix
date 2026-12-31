@@ -42,7 +42,8 @@ A ZEXE or ZEXL file may end with 16 more bytes, directly after its relocation ta
                           Even, at least the header's size, at most image_size
     +8   u32 nrel_code    the table's first nrel_code relocations point into the code part, the others into
                           the data part
-    +12  u32 0            (reserved; a loader refuses another value)
+    +12  u32 flags        1: the data part in chip RAM (DESIGN D139 14, 2026-12-31; until then reserved, 0); a loader
+                          refuses any other value
 
 - The header, the image and the table are **unchanged**: a loader that does not know the record (every kernel before
   this one, zenixboot, `zld`'s own output read back) sees an ordinary file, because the table is only put in another

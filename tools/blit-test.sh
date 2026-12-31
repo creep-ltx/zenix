@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # The blitter for ordinary programs (DESIGN D139, docs/d139-chips-for-programs.md section 9) in FS-UAE. The test program,
 # tools/tests/kern/blittest.c, is built here and put on a copy of the disk; it compares the blitter's memory with the CPU's
-# own version of the same record, word for word.
+# own version of the same record, word for word. A second one, chipdata.c, has its .data and .bss in chip RAM (mkzexe.py --chipdata).
 #   020      the A1200 with fast RAM, no protection: blittest check on the text console; then the desktop, whose server
 #            writes the registers itself: check again, and three programs blitting while its windows are raised and moved;
 #            the server stopped (SIGSTOP) while a program blits; how late a sleeper wakes beside the largest records;
@@ -24,18 +24,22 @@ fail=0
 "$CC" "${UC[@]}" -c display/lib/dblit.c -o "$OUT/dblit.uo" &&
 "$CC" "${UC[@]}" -nostartfiles -T link/user.ld -Wl,--build-id=none -Wl,-q -Wl,--gc-sections \
     "$BD/crt0.o" "$OUT/blittest.uo" "$OUT/dblit.uo" "$BD/libz.uo" "$LIBGCC" -o "$OUT/blittest.uelf" 2>"$OUT/ld.log" &&
-tools/mkzexe.py --split "$OUT/blittest.uelf" "$OUT/blittest.zx" 16384 >"$OUT/mk.log" || { echo "FAIL: building blittest"; exit 1; }
+tools/mkzexe.py --split "$OUT/blittest.uelf" "$OUT/blittest.zx" 16384 >"$OUT/mk.log" &&
+"$CC" "${UC[@]}" -c tools/tests/kern/chipdata.c -o "$OUT/chipdata.uo" &&
+"$CC" "${UC[@]}" -nostartfiles -T link/user.ld -Wl,--build-id=none -Wl,-q -Wl,--gc-sections \
+    "$BD/crt0.o" "$OUT/chipdata.uo" "$BD/libz.uo" "$LIBGCC" -o "$OUT/chipdata.uelf" 2>>"$OUT/ld.log" &&
+tools/mkzexe.py --chipdata "$OUT/chipdata.uelf" "$OUT/chipdata.zx" >>"$OUT/mk.log" || { echo "FAIL: building blittest"; exit 1; }
 
 part() {    # part NAME CONFIG WANT
     local D="$OUT/$1" p f
     mkdir -p "$D"
     cp "$BD/zenix.adf" "$BD/zenix.hdf" "$D/" || exit 1
-    printf 'rm /bin/blittest\nwrite %s /bin/blittest\nsif /bin/blittest mode 0100755\n' "$OUT/blittest.zx" > "$D/put.cmd"
+    printf 'rm /bin/blittest\nwrite %s /bin/blittest\nsif /bin/blittest mode 0100755\nwrite %s /bin/chipdata\nsif /bin/chipdata mode 0100755\n' "$OUT/blittest.zx" "$OUT/chipdata.zx" > "$D/put.cmd"
     debugfs -w -f "$D/put.cmd" "$D/zenix.hdf" >"$D/put.log" 2>&1
     {
         cat <<'EOS'
 wait zenix:/# 200
-send blittest check > /tmp/r1; echo one""ok\r
+send blittest check > /tmp/r1; chipdata >> /tmp/r1; echo one""ok\r
 wait oneok 200
 send : > /tmp/c; dpytest -f /tmp/c > /tmp/dt 2>&1 & sleep 8; echo win A 200 80 4 >> /tmp/c; echo win B 200 80 5 >> /tmp/c; sleep 3; echo two""ok\r
 wait twook 90
@@ -73,8 +77,8 @@ PY
 [ $# = 0 ] && set -- 020 040
 for c in "$@"; do
     case $c in
-    020) part 020 fsuae/a1200-020-fast.fs-uae 63 ;;
-    040|030) part "$c" "fsuae/matrix/a1200-$c.fs-uae" 43
+    020) part 020 fsuae/a1200-020-fast.fs-uae 67 ;;
+    040|030) part "$c" "fsuae/matrix/a1200-$c.fs-uae" 47
         grep -q 'mmu: memory protection on' "$OUT/$c/run.log" || { echo "FAIL: $c: memory protection is not on"; fail=1; } ;;
     *) echo "blit-test: no part $c"; exit 2 ;;
     esac

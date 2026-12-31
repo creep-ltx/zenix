@@ -11,6 +11,8 @@
 #         console-card off: the chipset's console (the monitor switch passes the Amiga's picture); no D43 record
 #  panic: a STACK_TEST build's `crash idle`: the panic screen on the card (white on dark red)
 #  mmu:   the same machine with a 68030 and full memory protection: the desktop drawn on the card (its pages granted)
+#  glass, glass030: DESIGN D139 13: a program's own screen while the desktop is on the card: the Amiga's picture through the
+#         monitor switch, the consoles and the desktop on the card between, another desktop size, the server killed
 #  scale: DESIGN D66 (docs/d66-ui-scaling.md 9): at 1024 x 768 the consoles' cells (auto 8 x 16: 128 x 48; 16 x 32 and
 #         8 x 8 live; one unanswered going back; CARD_GEOM through screenprefs --list), the desktop's scale (1x, 2x:
 #         512 x 384 with every card pixel of a window's inside its pen, 1.5x, auto, a scale too big refused, screenprefs'
@@ -23,7 +25,7 @@
 #  login: D65 12.1: the graphical login on the card with `zdesk-card off` in /etc/screen: guest's Desktop session on the
 #         chipset (the display server started anew for it), Log out: the login screen on the card again; then with
 #         `desktop-card off`: the login screen on the chipset, guest's Zenith session on the card all the same
-# usage: tools/card-test.sh [card] [panic] [mmu] [scale] [zenith] [login]     (ZENIX_SERIAL, ZENIX_OUT as the other tests)
+# usage: tools/card-test.sh [card] [panic] [mmu] [glass] [glass030] [scale] [zenith] [login]     (ZENIX_SERIAL, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
 export ZENITH_THEMES="daylight heritage undercity"     # (these only: their places in the menu stay)
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-card-serial}
@@ -163,6 +165,81 @@ EOS
     check "card: console-card off: the chipset's console (80 x 32), the monitor switch to the Amiga" $?
 }
 
+# DESIGN D139 13: a program's own screen (the chipset's) while the desktop is on the card: the monitor switch to the
+# Amiga's picture as long as it is in front. glass (a 68020) and glass030 (memory protection: the checked grab)
+glass_run() {   # glass_run NAME CPU
+    local n=$1 B=$OUT/build L
+    [ -f "$B/zenix.hdf" ] || build "$B" "DIWV=0x38"
+    # (with memory protection dpytest may not read the card's picture)
+    { cat <<'EOS'; [ "$2" = 68020 ] && printf 'send d ptrcount\\r\nwait dpytest: ptrcount [0-9] 30\n'; cat <<'EOT'; } >"$OUT/$n-script.txt"
+wait zenix:/# 180
+send : > /tmp/c1; dpytest -f /tmp/c1 2>&1 &\r
+wait dpytest: open 60
+send d() { echo "$*" >> /tmp/c1; }; d win A 300 120 4; d scr 320 256 4 0 0; d scr 320 256 4 576 0\r
+wait dpytest: scr [0-9] 60
+send sleep 3; echo s1-$((40+2))\r
+wait s1-42 30
+shot screen
+send gcontest keys 66 51 d1 e6; sleep 90; gcontest keys 66 50 d0 e6; sleep 3; echo s3-$((40+2))\r
+wait zenix login: 60
+sleep 2
+shot console
+wait s3-42 150
+shot again
+send for i in 1 2 3 4 5 6 7 8; do d mouse 120 120; done; sleep 3; echo m1-$((40+2))\r
+wait m1-42 30
+send gcontest keys 66 36 b6 e6; sleep 3; echo s4-$((40+2))\r
+wait s4-42 30
+shot desk
+EOS
+send gcontest keys 66 36 b6 e6; sleep 3; echo s5-$((40+2))\r
+wait s5-42 30
+shot front
+send screenprefs -y desktop-card 640x480x8; sleep 3; echo s6-$((40+2))\r
+wait s6-42 40
+shot size
+send d scrfront 1; sleep 2; d scrclose; sleep 3; echo s7-$((40+2))\r
+wait s7-42 40
+shot closed
+send zintro -q -v > /tmp/i.log 2>&1 & sleep 8; echo i1-$((40+2))\r
+wait i1-42 60
+shot intro
+send gcontest keys 45 c5; sleep 4; cat /tmp/i.log; echo i2-$((40+2))\r
+wait i2-42 60
+send d scr 320 256 4 512 0\r
+wait dpytest: scr [1-9] 60
+send sleep 2; kill -9 $(pgrep displayd); sleep 3; dmesg | grep -E '^mmu|refused'; echo s8-$((40+2))\r
+wait s8-42 40
+shot killed
+EOT
+    emu $n "$B" "cpu=$2;fast_memory=4096"
+    L=$OUT/$n-serial.txt
+    for s in screen console again desk front size closed intro killed; do
+        [ -f "$OUT/$n-$s.png" ] || { echo "FAIL $n: no screenshot $s"; pass=0; return; }
+    done
+    # the picture's first block (pen 0: 0x059) and its eighth (pen 7: 0x124); the desktop's pen 0 is 0x344
+    pic() { near "$(pix "$OUT/$n-$1.png" 0.06 0.06)" 059 && near "$(pix "$OUT/$n-$1.png" 0.94 0.06)" 124; }
+    dsk() { near "$(pix "$OUT/$n-$1.png" 0.75 0.75)" 344; }
+    grep -a -q 'dpytest: scr -19' "$L" && grep -a -q 'dpytest: scr [1-9]' "$L"
+    check "$n: a screen of its own refused beside the card's desktop as before (-ENODEV), taken with DPYSF_OVERCARD" $?
+    pic screen; check "$n: the monitor shows it: the Amiga's own picture" $?
+    ! pic console && ! dsk console; check "$n: Amiga+F2: the consoles on the card" $?
+    pic again; check "$n: Amiga+F1: the screen again" $?
+    dsk desk; check "$n: Left Amiga+N: the desktop on the card" $?
+    pic front; check "$n: Left Amiga+N: the screen again" $?
+    dsk size; check "$n: another size for the desktop while the screen was in front: the desktop is shown" $?
+    dsk closed; check "$n: closed: the desktop" $?
+    [ "$2" != 68020 ] || grep -a -E -q 'dpytest: ptrcount [1-9]' "$L"
+    check "$n: the mouse moved on the screen: its pointer is on the desktop's picture afterwards" $?
+    python3 -c "
+from PIL import Image
+im = Image.open('$OUT/$n-intro.png').convert('RGB')     # (its logo's green edge; the bars and the stars move)
+exit(sum(n for n, (r, g, b) in im.getcolors(1 << 24) if g > 180 and r < 90 and b < 110) < 1000)" &&
+        grep -a -q '^zintro: screen 320x256' "$L"; check "$n: zintro over an 800 x 600 desktop's card" $?
+    ! pic killed && ! dsk killed; check "$n: the display server killed under a screen: the consoles on the card" $?
+    [ "$2" = 68020 ] || grep -a -q '^mmu: memory protection on' "$L"; check "$n: the machine meant" $?
+}
+
 panic_run() {
     local n=panic B=$OUT/build-panic
     build "$B" "DIWV=0x38 DIAG=-DSTACK_TEST"
@@ -184,7 +261,6 @@ mmu_run() {
     [ -f "$B/zenix.hdf" ] || build "$B" "DIWV=0x38"
     cat >"$OUT/$n-script.txt" <<'EOS'
 wait zenix:/# 180
-sleep 2
 send dmesg | grep -E '^(mmu|card)'; echo a-end\r
 wait a-end 30
 send : > /tmp/c1; dpytest -f /tmp/c1 > /tmp/d1.log 2>&1 &\r
@@ -538,11 +614,13 @@ EOP
     if [ -n "$ZT_SHOTS" ]; then mkdir -p "$ZT_SHOTS" && cp "$OUT"/$n-*.png "$ZT_SHOTS/"; fi
 }
 
-for s in ${*:-card panic mmu scale zenith login}; do
+for s in ${*:-card panic mmu glass glass030 scale zenith login}; do
     case $s in
     card) card_run ;;
     panic) panic_run ;;
     mmu) mmu_run ;;
+    glass) glass_run glass 68020 ;;
+    glass030) glass_run glass030 68030 ;;
     scale) scale_run ;;
     zenith) zenith_run ;;
     login) login_run ;;

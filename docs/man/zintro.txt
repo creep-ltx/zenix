@@ -26,11 +26,12 @@ NOTES
     Everything in it (the logo, the font, the text, the music) is made
     from numbers by tools/mkintro.py when Zenix is built: nothing of
     anyone else's. Lores, 4 planes, two pictures in chip RAM (80 KB on a
-    PAL machine); the CPU draws, the Copper colours. It needs the desktop
-    on the chipset's display: on a graphics card (zenixboot RTG) it says
-    so and ends. Without the sound server, or with its channels busy
-    (modplay playing), it runs silent and says why. On NTSC the screen is
-    200 lines and the layout follows.
+    PAL machine); the CPU draws, the Copper colours. With the desktop on a
+    graphics card the monitor shows the Amiga's own picture while it runs;
+    where nothing can change the monitor over (a card zenixboot took from
+    AmigaOS) it says so and ends. Without the sound server, or with its
+    channels busy (modplay playing), it runs silent and says why. On
+    NTSC the screen is 200 lines and the layout follows.
 
     In the games package (zpkg -S games). Ours, GPL 2.
 

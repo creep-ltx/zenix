@@ -26,6 +26,7 @@ struct cardhdr {                        /* at offset 32 of the image, 64 bytes *
 #define CARDV_DESK      2               /* the desktop's picture */
 #define CARDF_PI        1
 #define CARDF_TEST      2
+#define CARDF_CHIP      4               /* view can show the chipset's picture (kernel/cardproto.h's UCARDF_* are these times 8) */
 
 struct gfont;
 struct hwinfo;

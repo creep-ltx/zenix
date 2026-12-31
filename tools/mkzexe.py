@@ -22,7 +22,9 @@ the tables, the split record, so that the kernel can load the code and the data 
   +4   u32 text_size   the image's first text_size bytes are code and constants (where the first writable section
                        starts; even)
   +8   u32 nrel_code   the table's first nrel_code relocations point into the code part, the others into the data part
-  +12  u32 0
+  +12  u32 flags       1 (--chipdata, DESIGN D139 14): the data part, .data and .bss, is loaded into chip RAM, for a
+                       program whose own arrays the blitter or the display reads; the stack is made big enough
+                       that the kernel looks at the record (SPLIT_MIN). A kernel before it refuses the program
 The header, the image and the table's entries are unchanged (the table is in another order: targets in code first,
 each group sorted), so a loader that does not know the record loads the file as ever. Every relocation is classified
 by the section of its target symbol, never by its value. No record is written (the reason is printed, the program
@@ -65,6 +67,7 @@ import sys
 
 PFX = os.environ.get("TOOLPREFIX", "m68k-elf-")    # the Makefile exports it; default: m68k-elf-objcopy from PATH
 HDR_MAGIC_OFF = 4
+SPLIT_MIN = 65536                       # kernel/kernel.h's: a smaller program is one block, its split record not read
 STACK_DEFAULT = 0
 
 
@@ -110,7 +113,9 @@ def main():
         del argv[i:i + 2]
     ctors = "--ctors" in argv               # (D74) a ZEXL program whose main runs its own constructors (zenith-lua)
     split = "--split" in argv               # (D129) the split record, when the program can be split
-    args = [a for a in argv if a not in ("--delta", "--ctors", "--split")]
+    chipdata = "--chipdata" in argv         # (D139 14) ... and its data part (.data, .bss) goes into chip RAM
+    split = split or chipdata
+    args = [a for a in argv if a not in ("--delta", "--ctors", "--split", "--chipdata")]
     delta = "--delta" in argv
     elf, out = args[0:2]
     stack = int(args[2]) if len(args) > 2 else STACK_DEFAULT
@@ -253,6 +258,10 @@ def main():
     total = image_size + len(table)
     mem_size = max(bss_end, total)
     mem_size = (mem_size + 3) & ~3
+    if chipdata:
+        if nosplit:
+            sys.exit(f"{elf}: --chipdata needs a program that can be split: {nosplit}")
+        stack = max(stack, (SPLIT_MIN - mem_size + 15) & ~15)      # (the loader reads the record of a program this big)
     img[8:12] = struct.pack(">I", image_size)
     img[12:16] = struct.pack(">I", mem_size)
     img[16:20] = struct.pack(">I", len(table) // 4 if delta else len(relocs))
@@ -274,8 +283,8 @@ def main():
     if split and nosplit:
         note = f"; one block: {nosplit}"
     elif split:
-        table += struct.pack(">4sIII", b"ZSPL", ts, len(to_code), 0)
-        note = f"; split at {ts:#x}, {len(to_code)} relocs to code"
+        table += struct.pack(">4sIII", b"ZSPL", ts, len(to_code), 1 if chipdata else 0)
+        note = f"; split at {ts:#x}, {len(to_code)} relocs to code" + (", the data in chip RAM" if chipdata else "")
     open(out, "wb").write(bytes(img) + table)
     if zexl:
         print(f"{out}: ZEXL image {image_size}B, {len(relocs)} relocs, {len(imports)} imports from "

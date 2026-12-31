@@ -204,11 +204,15 @@ chips on it, without root (DESIGN D139, docs/d139-chips-for-programs.md):
 
 - **The blitter:** `dpy_blit(records, n, wait)` from `display/dblit.h`. A record is the blitter's own registers; the
   memory is your own chip RAM (`sys_memalloc_chip`), the screen's planes included. Send small records many at a time.
-  Compile `/usr/include/zenith/display/lib/dblit.c` with your program: only programs that blit carry it.
+  Compile `/usr/include/zenith/display/lib/dblit.c` with your program: only programs that blit carry it. A program built
+  on a PC can have its own `.data` and `.bss` in chip RAM: `tools/mkzexe.py --chipdata`.
 - **Sprites:** open the screen with `DPYSF_SPRITES`, put the sprites' data in the planes' memory and name the places
   with `SS_SPRITES`, or with `SS_PLANES`' a[2] for planes and sprites in one flip. A sprite moves when you write its
   control long, `dpy_sprite_at(x, y, lines)`; that is no call at all.
 - **The joystick:** `dpy_joy()` once a frame: `DPYJ_*`, 0 while your program is not in front.
 - **The frame:** `dpy_vwait`.
 
-The desktop must be on the Amiga's own chips: on a graphics card `dpy_screen` answers -ENODEV.
+With the desktop on a graphics card `dpy_screen` answers -ENODEV unless the screen has the flag `DPYSF_OVERCARD`: then the
+monitor shows the Amiga's own picture as long as your screen is in front. A display server from before it answers -EINVAL:
+try again without the flag. Do not take the screen's height from `dpy_h` then (it is the card's desktop's): 256 lines are
+refused (-EINVAL) on an NTSC machine, 200 always fit.

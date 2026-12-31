@@ -142,7 +142,9 @@ DESCRIPTION
     while a screen is in front); keys and the mouse go to the screen's
     program while it is in front. The pointer is on it only when the
     program asks for it (the desktop's picture or its own). The screen
-    goes when its program closes it or ends. Not on a graphics card.
+    goes when its program closes it or ends. With the desktop on a
+    graphics card only for a program that asks for it: the monitor then
+    shows the Amiga's own picture while the screen is in front.
     It says "displayd: a screen's program ended" when the kernel hands
     it the planes of a program that ended with its screen open.
 
