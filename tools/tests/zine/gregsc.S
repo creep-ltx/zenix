@@ -7,7 +7,8 @@ rcall:
     move.l  56(%sp),%a2
     move.l  48(%sp),%a6
     move.l  52(%sp),%d2
-    lea     0(%a6,%d2.l),%a3
+    lea     0(%a6,%d2.l),%a4
+    suba.l  %a3,%a3                 /* (TextFit's constraining extent: none) */
     move.l  (%a2),%d0
     move.l  4(%a2),%d1
     move.l  8(%a2),%a0
@@ -16,7 +17,7 @@ rcall:
     move.l  20(%a2),%d3
     move.l  %a2,-(%sp)
     move.l  24(%a2),%a2
-    jsr     (%a3)
+    jsr     (%a4)
     move.l  (%sp)+,%a2
     movem.l %d0-%d1/%a0-%a1,(%a2)
     movem.l (%sp)+,%d2-%d7/%a2-%a6

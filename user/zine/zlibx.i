@@ -16,8 +16,8 @@
     CF  zs_CheckDate, c_CheckDate, 1, %a0
     CF  zs_Stricmp, c_Stricmp, 2, %a0, %a1
     CF  zs_Strnicmp, c_Strnicmp, 3, %a0, %a1, %d0
-    CF  zs_ToUpper, c_ToUpper, 1, %d0
-    CF  zs_ToLower, c_ToLower, 1, %d0
+    CFK zs_ToUpper, %a1, c_ToUpper, 1, %d0
+    CFK zs_ToLower, %a1, c_ToLower, 1, %d0
     CF  zs_SMult64, c_SMult64, 2, %d0, %d1  /* the 64-bit answer in d0 (high) and d1 (low), as gcc returns it */
     CF  zs_UMult64, c_UMult64, 2, %d0, %d1
     CF  zs_GetUniqueID, c_GetUniqueID, 0

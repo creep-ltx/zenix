@@ -1218,6 +1218,11 @@ static void __attribute__((noinline)) check_super(void)
 #undef BYHAND
     C(Int, -72, _r[A0] = w);
     ok("... the program's own", rpx((u32)own, 65, 40) == 3 && *(u16 *)(bm + 2) == 300, rpx((u32)own, 65, 40), 0);
+    *(u32 *)(nw + 9) = 0, nw[8] = 0x0080 | 2;       /* the same without GIMMEZEROZERO: its picture under the borders (29.26) */
+    w = C(Int, -204, _r[A0] = (u32)nw), r = w ? *(u32 *)(w + 50) : 0;
+    ok("super bitmap, borders", w && rpx(r, 65, 40) == 3 && rpx(r, 31, 31) == 2 && rpx(r, 0, 60) != 0, w ? rpx(r, 65, 40) : 0, w);
+    if (w)
+        C(Int, -72, _r[A0] = w);
     C(Gfx, -924, _r[A0] = bm);
     C(Int, -66, _r[A0] = s);
     C(Sys, -414, _r[A1] = ly);
@@ -1299,7 +1304,7 @@ static void __attribute__((noinline)) check_old_look(void)
 static void __attribute__((noinline)) check_box(void)
 {
     u32 st[] = { 0x80000023, 320, 0x80000024, 200, 0x80000025, 2, 0x80000028, (u32)"Box", 0 };
-    u32 s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st), z[4], dm = 0;
+    u32 s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st), z[4], dm = 0, now = 0;
     for (int i = 0; i < 4; i++) {
         u32 wt[] = { 0x80000064, 20, 0x80000065, 20, 0x80000066, 100, 0x80000067, 50, i & 2 ? 0x80000070 : 1, s, 0x8000006B, i & 1 ? 0x100F : 0x100E,
                      0x80000072, 80, 0x80000073, 40, 0x80000074, 200, 0x80000075, 90, 0 };
@@ -1309,6 +1314,7 @@ static void __attribute__((noinline)) check_box(void)
             continue;
         C(Dos, -198, _r[D1] = 10);
         C(Int, -486, _r[A0] = w, _r[D0] = 40, _r[D1] = 30, _r[D2] = 250, _r[D3] = 120);     /* ChangeWindowBox */
+        now = now * 2 + (*(u32 *)(w + 4) == (40u << 16 | 30) && *(u32 *)(w + 8) == (i & 1 ? 200u << 16 | 90 : 250u << 16 | 120));
         C(Dos, -198, _r[D1] = 25);
         z[i] = *(u32 *)(w + 8);
         volatile u16 *lf = (u16 *)(*(u32 *)*(u32 *)(w + 50) + 30);      /* its layer's Flags: LAYERREFRESH until EndRefresh(TRUE) */
@@ -1316,11 +1322,15 @@ static void __attribute__((noinline)) check_box(void)
         C(Int, -354, _r[A0] = w), C(Int, -366, _r[A0] = w, _r[D0] = 1);
         dm = dm * 2 + !!(*lf & 0x80);
         C(Int, -288, _r[A0] = w, _r[D0] = (u32)-190, _r[D1] = (u32)-90);    /* SizeWindow */
+        now = now * 2 + (*(u32 *)(w + 8) == (i & 1 ? 80u << 16 | 40 : 60u << 16 | 30));
+        C(Int, -168, _r[A0] = w, _r[D0] = 7, _r[D1] = 5);                   /* MoveWindow */
+        now = now * 2 + (*(u32 *)(w + 4) == (47u << 16 | 35));
         C(Dos, -198, _r[D1] = 25);
         z[i] = z[i] == (i & 1 ? 200u << 16 | 90 : 250u << 16 | 120) ? *(u32 *)(w + 8) : z[i];
         C(Int, -72, _r[A0] = w);
     }
     C(Int, -66, _r[A0] = s);
+    ok("box at once", now == 0xFFF, now, 0);       /* (Blitz Basic waits for it without a call: 29.26) */
     ok("damage after growing", dm == 0xAA, dm, 0);
     ok("changed box", z[0] == (60u << 16 | 30) && z[1] == (80u << 16 | 40), z[0], z[1]);
     ok("changed box, own screen", z[2] == (60u << 16 | 30) && z[3] == (80u << 16 | 40), z[2], z[3]);

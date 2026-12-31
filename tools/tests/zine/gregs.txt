@@ -47,3 +47,29 @@ ReadPixel      ----
 SetRast        k-k-
 BltClear       0k-k
 WaitTOF        -0--
+TextFit        kkk-
+TextFit none   kkkk
+TextExtent     --k-
+AskSoftStyle   -k-k
+SetSoftStyle   k0-k
+OpenFont       -0--
+SetFont        --k-
+CloseFont      kkkk
+SetABPenDrMd   ---k
+GetAPen        -kkk
+EraseRect      ----
+PolyDraw       ---k
+WaitBlit       kkkk
+PrintIText     -k--
+IntuiTextLen   --0-
+FindTagItem    --k-
+FindTagItem no 00--
+GetTagData     --k-
+SMult32        -kkk
+UMult32        -kkk
+SDivMod32      --kk
+UDivMod32      --kk
+Stricmp        -0--
+Strnicmp       00--
+ToUpper        ---k
+ToLower        ---k

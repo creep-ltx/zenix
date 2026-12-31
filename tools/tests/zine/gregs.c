@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* gregs (DESIGN D57 29.5): what 49 calls of exec's and graphics' do with d0, d1, a0 and a1, which a function may change and
+/* gregs (DESIGN D57 29.5): what 75 calls of exec's, graphics', intuition's and utility's do with d0, d1, a0 and a1, which a function may change and
  * programs still count on. A line a call: k kept, 0 zero, d the same as the answer in d0, - changed. gregs.txt is AmigaOS
- * 3.2.1's output (3.1's differs in one letter); tools/regs_check.py says where a k of it is lost */
+ * 3.2.1's output (3.1's differs in one letter); tools/regs_check.py says where a k of it is lost. "gregs short": the first 49 */
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef int s32; typedef short s16;
 u32 lcall(void *base, s32 lvo, u32 *r); void rcall(void *base, s32 lvo, u32 *r);
 enum { D0, D1, D2, D3, D4, D5, D6, D7, A0, A1, A2, A3, A4, A5 };
@@ -89,6 +89,41 @@ int gmain(void)
     go("BltClear", Gfx, -300, 1600, 0, X, pl, 0, 0, 0);
     go("WaitTOF", Gfx, -270, X, X, X, X, 0, 0, 0);
     C(Gfx, -228);
+    char *as = (char *)C(Dos, -534);
+    if (as && *as == 's')                        /* "short": what the whole machine's libraries have too */
+        goto end;
+    /* (29.26) */
+    static u8 te[12] __attribute__((aligned(4))), it[20] __attribute__((aligned(4)));
+    static u32 ta[2] = { (u32)"topaz.font", 8 << 16 }, tg[4] = { 0x80000001u, 5, 0, 0 }; static s16 xy[4] = { 1, 1, 9, 9 };
+    u8 *Util = (void *)C(Sys, -552, _r[A1] = (u32)"utility.library");
+    go("TextFit", Gfx, -696, 3, 1, (u32)"abc", (u32)rpt, 80, 8, (u32)te);
+    go("TextFit none", Gfx, -696, 0, 1, (u32)"abc", (u32)rpt, 80, 8, (u32)te);
+    go("TextExtent", Gfx, -690, 3, X, (u32)"abc", (u32)rpt, 0, 0, (u32)te);
+    go("AskSoftStyle", Gfx, -84, X, X, X, (u32)rpt, 0, 0, 0);
+    go("SetSoftStyle", Gfx, -90, 0, 255, X, (u32)rpt, 0, 0, 0);
+    u32 f = go("OpenFont", Gfx, -72, X, X, (u32)ta, X, 0, 0, 0);
+    go("SetFont", Gfx, -66, X, X, f, (u32)rpt, 0, 0, 0);
+    go("CloseFont", Gfx, -78, X, X, X, f, 0, 0, 0);
+    go("SetABPenDrMd", Gfx, -894, 1, 0, X, (u32)rpt, 0, 0, 0);
+    go("GetAPen", Gfx, -858, X, X, (u32)rpt, X, 0, 0, 0);
+    go("EraseRect", Gfx, -810, 2, 2, X, (u32)rpt, 20, 20, 0);
+    go("PolyDraw", Gfx, -336, 2, X, (u32)xy, (u32)rpt, 0, 0, 0);
+    go("WaitBlit", Gfx, -228, X, X, X, X, 0, 0, 0);
+    it[0] = 1, *(char **)(it + 12) = "abc";
+    go("PrintIText", Int, -216, 0, 0, (u32)rpt, (u32)it, 0, 0, 0);
+    go("IntuiTextLen", Int, -330, X, X, (u32)it, X, 0, 0, 0);
+    go("FindTagItem", Util, -30, 0x80000001u, X, (u32)tg, X, 0, 0, 0);
+    go("FindTagItem no", Util, -30, 7, X, (u32)tg, X, 0, 0, 0);
+    go("GetTagData", Util, -36, 0x80000001u, 0, (u32)tg, X, 0, 0, 0);
+    go("SMult32", Util, -138, 7, 9, X, X, 0, 0, 0);
+    go("UMult32", Util, -144, 7, 9, X, X, 0, 0, 0);
+    go("SDivMod32", Util, -150, 97, 9, X, X, 0, 0, 0);
+    go("UDivMod32", Util, -156, 97, 9, X, X, 0, 0, 0);
+    go("Stricmp", Util, -162, X, X, (u32)"abc", (u32)"abd", 0, 0, 0);
+    go("Strnicmp", Util, -168, 2, X, (u32)"abc", (u32)"abd", 0, 0, 0);
+    go("ToUpper", Util, -174, 'a', X, X, X, 0, 0, 0);
+    go("ToLower", Util, -180, 'A', X, X, X, 0, 0, 0);
+end:
     C(Sys, -210, _r[A1] = pl, _r[D0] = 40 * 40);
     C(Sys, -672, _r[A0] = (u32)mp), C(Sys, -672, _r[A0] = (u32)rp);
     pr("gregs: end\n", 0, 0, 0, 0);

@@ -175,7 +175,7 @@ echo "$log" | grep -aq '^ggels-rc=0' && echo "$log" | grep -aiq "^ggels-sum: $wa
     no "the whole machine: ggels, not $want: $(echo "$log" | grep -a '^ggels-\|^ZINE: ggels' | tail -2)"
 echo "$log" | grep -aq '^ZINE: gcalls looks like a program for a window: in Zenith, "zine -w" runs it in one' && ok "a program stopped at a gadget call is told of zine -w" ||
     no "zine -w not named: $(echo "$log" | grep -a '^ZINE: gcalls\|^gadget-rc' | tail -3)"
-echo "$log" | grep -aq '^gregs-rc=0' && lost=$(python3 tools/regs_check.py $L 2>&1) && ok "the whole machine: exec's and graphics' calls keep the registers AmigaOS keeps (gregs, 49 calls)" ||
+echo "$log" | grep -aq '^gregs-rc=0' && lost=$(python3 tools/regs_check.py $L 1 short 2>&1) && ok "the whole machine: exec's and graphics' calls keep the registers AmigaOS keeps (gregs, 49 calls)" ||
     no "gregs: $lost"
 echo "$log" | grep -aq '^zine-null-done' || no "the script did not reach its end"
 # audit 2026-12-24 ZINE-01: the same stray write without memory protection: the kernel's own sum finds it

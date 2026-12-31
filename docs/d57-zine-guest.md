@@ -5168,7 +5168,7 @@ Puzzler's picture never showed: it opens a GimmeZeroZero window with `WFLG_SUPER
 - What the runtime draws in the inside itself (gadgets, on the canvas) goes the other way before the next drawing (`gx_gdirty` notes it, `gx_sbm_take` copies it), as on AmigaOS, where the gadgets are in
   the layer. Not on a graphics card's canvas: there a gadget is lost where the program's BitMap is shown again.
 - `ScrollLayer` shows another part, `CopySBitMap` what the program wrote in the BitMap itself; `SyncSBitMap` has nothing left to do but the gadgets. `WA_SuperBitMap` implies the flag.
-- Without `GIMMEZEROZERO`, which the RKRM asks for with it, the window stays an ordinary one. A program's own layers (`CreateUpfrontLayer`) with a super bitmap are refused as before.
+- Without `GIMMEZEROZERO`, which the RKRM asks for with it, the window is an ordinary one that begins with the BitMap's picture (29.26). A program's own layers (`CreateUpfrontLayer`) with a super bitmap are refused as before.
 
 Checked by `gcalls` (part a: `super bitmap` and the four lines after it).
 ### 29.2 A screen as large as the desktop
@@ -5207,8 +5207,8 @@ Three programs of one batch ended here and start on AmigaOS 3.2.
 
 ### 29.5 The registers AmigaOS keeps (2026-12-30)
 A library call may change D0, D1, A0 and A1, but AmigaOS keeps some of them, and programs live on it: Greed and Turbo Hockey call `WaitPort` and `GetMsg` with
-A0 set once. `gregs` calls 49 functions of exec's and graphics' and prints what became of the four; its output on AmigaOS 3.1 and 3.2.1 is the same but for one
-letter (`tools/tests/zine/gregs.txt`). What AmigaOS keeps, ZINE now keeps in both modes (`CFK`, zcf.i), 27 calls in all; `WaitPort` also leaves the message in A1. A saved register costs
+A0 set once. `gregs` calls 75 functions of exec's, graphics', intuition's and utility's and prints what became of the four; its output on AmigaOS 3.1 and 3.2.1 is the same but for one
+letter (`tools/tests/zine/gregs.txt`). What AmigaOS keeps, ZINE now keeps in both modes (`CFK`, zcf.i); `WaitPort` also leaves the message in A1. A saved register costs
 two moves a call. Checked by `gregs` with `tools/regs_check.py`, in `tools/zine-guest-test.sh` and `tools/zine-emu-test.sh`.
 
 (Greed itself runs from a Shell only: started from the Workbench it reads a list that it makes only there, and ends.)
@@ -5350,3 +5350,16 @@ ASimplex writes `CSI 41;32m` and its window was green on red: the numbers went t
 - **Pens 4 to 7** stay ANSI's colours, and a sequence with other colour numbers (38, 48, 90 and up) goes through as it is.
 
 A program run in a shell's own terminal is not changed. **Checks:** `gcon` (part k): pen 2 on the ground and pen 3 on pen 2, in pixels.
+
+### 29.26 More registers, a window's box at once, a super bitmap with borders (2026-12-31)
+
+- **Registers.** CopperPrefs calls `TextFit` in a loop and counts on what it leaves in A0. 26 more calls were measured with `gregs` on AmigaOS 3.1 and
+  3.2.1, and those that kept too little here keep it now: `TextFit`, `TextExtent`, `AskSoftStyle`, `SetSoftStyle`, `CloseFont`, `SetABPenDrMd`, `GetAPen`,
+  `PolyDraw`, `PrintIText`, `ToUpper`, `ToLower`. Whole-machine mode runs the first 49 calls (`gregs short`): the rest needs what that mode has not.
+- **A window's box.** Blitz Basic's `WMove` and `WSize` ask for the move and then look at the window's `LeftEdge` or `Width` until it is there, with no call in
+  the loop. Here the desktop's answer came in only at the program's next call, so A_Sweeper stood still for good. `MoveWindow` and `ChangeWindowBox` write
+  the new place at once (put right if the desktop chooses another), `SizeWindow` and `ChangeWindowBox` wait for the desktop's new size, 0.3 s at most.
+- **`WFLG_SUPER_BITMAP` without `GIMMEZEROZERO`.** MandelMountains writes its "about" text in a BitMap and opens a window with borders on it. The window begins
+  with that picture now, its borders on top. It is copied once: such a window is not kept in step with the BitMap afterwards.
+
+**Checks:** `gregs`; `gcalls` "box at once" and "super bitmap, borders" (part a); the three programs.

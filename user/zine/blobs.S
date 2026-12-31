@@ -1057,7 +1057,7 @@ zs_ReleaseSemaphore:
     CF  zs_FreeDosObject, c_FreeDosObject, 2, %d1, %d2
     /* graphics */
     CF  zs_OpenFont, c_OpenFont, 1, %a0
-    CF  zs_CloseFont, c_CloseFont, 1, %a1
+    CFK zs_CloseFont, %d0-%d1/%a0-%a1, c_CloseFont, 1, %a1
     CFK zs_SetFont, %a0, c_SetFont, 2, %a1, %a0
     CF  zs_AskFont, c_AskFont, 2, %a1, %a0
     CFK zs_TextLength, %a0, c_TextLength, 3, %a1, %a0, %d0
@@ -1105,7 +1105,7 @@ zs_DoPkt:
     CF  zs_ChangeExtSpriteA, c_ChangeExtSpriteA, 4, %a0, %a1, %a2, %a3
     CF  zs_FreeSpriteData, c_FreeSpriteData, 1, %a2
     CFK zs_Draw, %a1, c_Draw, 3, %a1, %d0, %d1
-    CF  zs_PolyDraw, c_PolyDraw, 3, %a1, %d0, %a0
+    CFK zs_PolyDraw, %a1, c_PolyDraw, 3, %a1, %d0, %a0
     CF  zs_VideoControl, c_VideoControl, 2, %a0, %a1
     CF  zs_ScrollVPort, c_ScrollVPort, 1, %a0
     CF  zs_MakeVPort, c_MakeVPort, 2, %a0, %a1

@@ -469,14 +469,14 @@ gs_ReleaseSemaphore:
     CF  gs_OpenFont, g_OpenFont, 1, %a0
     CF  gs_AddFont, g_AddFont, 1, %a1
     CF  gs_RemFont, g_RemFont, 1, %a1
-    CF  gs_CloseFont, c_CloseFont, 1, %a1
+    CFK gs_CloseFont, %d0-%d1/%a0-%a1, c_CloseFont, 1, %a1
     CF  gs_AskFont, c_AskFont, 2, %a1, %a0
     CF  gs_InitRastPort, g_InitRastPort, 1, %a1
     CFK gs_InitBitMap, %d0/%a0-%a1, g_InitBitMap, 4, %a0, %d0, %d1, %d2
     CFK gs_SetRast, %d0/%a0, g_SetRast, 2, %a1, %d0
     CFK gs_Move, %a0, c_Move, 3, %a1, %d0, %d1
     CFK gs_Draw, %a1, g_Draw, 3, %a1, %d0, %d1
-    CF  gs_PolyDraw, g_PolyDraw, 3, %a1, %d0, %a0
+    CFK gs_PolyDraw, %a1, g_PolyDraw, 3, %a1, %d0, %a0
     CFK gs_RectFill, %a1, g_RectFill, 5, %a1, %d0, %d1, %d2, %d3
     CF  gs_ReadPixel, c_ReadPixel, 3, %a1, %d0, %d1
     CFK gs_WritePixel, %a1, g_WritePixel, 3, %a1, %d0, %d1
@@ -484,7 +484,7 @@ gs_ReleaseSemaphore:
     CF  gs_SetBPen, c_SetBPen, 2, %a1, %d0
     CF  gs_SetDrMd, c_SetDrMd, 2, %a1, %d0
     CF  gs_WaitTOF, g_WaitTOF, 0
-    CF  gs_SetABPenDrMd, g_SetABPenDrMd, 4, %a1, %d0, %d1, %d2
+    CFK gs_SetABPenDrMd, %a1, g_SetABPenDrMd, 4, %a1, %d0, %d1, %d2
     /* intuition */
     CF  gs_CloseWindow, g_CloseWindow, 1, %a0
     CF  gs_CurrentTime, g_CurrentTime, 2, %a0, %a1
@@ -668,7 +668,7 @@ gs_OwnBlitter:
     CF  gs_MatchFirst, g_MatchFirst, 2, %d1, %d2
     CF  gs_MatchNext, g_MatchNext, 1, %d1
     CF  gs_MatchEnd, g_MatchEnd, 1, %d1
-    CF  gs_TextFit, g_TextFit, 8, %a1, %a0, %d0, %a2, %a3, %d1, %d2, %d3
+    CFK gs_TextFit, %d1/%a0-%a1, g_TextFit, 8, %a1, %a0, %d0, %a2, %a3, %d1, %d2, %d3
 /* StackSwap(newStack a0) (-732, 17.3): the task's stack bounds and the stack pointer exchanged with the
  * StackSwapStruct's (stk_Lower, stk_Upper, stk_Pointer), the return address taken from the old stack first */
     .globl  gs_StackSwap
@@ -695,11 +695,11 @@ gs_StackSwap:
     CF  gs_DoubleClick, g_DoubleClick, 4, %d0, %d1, %d2, %d3
     CF  gs_LockPubScreenList, g_LockPubScreenList, 0
     CF  gs_LockIBase, g_LockIBase, 1, %d0
-    CF  gs_GetAPen, g_GetAPen, 1, %a0
+    CFK gs_GetAPen, %d1/%a0-%a1, g_GetAPen, 1, %a0
     CF  gs_GetBPen, g_GetBPen, 1, %a0
     CF  gs_GetDrMd, g_GetDrMd, 1, %a0
-    CF  gs_SetSoftStyle, g_SetSoftStyle, 3, %a1, %d0, %d1
-    CF  gs_AskSoftStyle, g_AskSoftStyle, 1, %a1
+    CFK gs_SetSoftStyle, %a1, g_SetSoftStyle, 3, %a1, %d0, %d1
+    CFK gs_AskSoftStyle, %d1/%a1, g_AskSoftStyle, 1, %a1
     CF  gs_AllocBitMap, g_AllocBitMap, 5, %d0, %d1, %d2, %d3, %a0
     CF  gs_FreeBitMap, g_FreeBitMap, 1, %a0
     CF  gs_SetRPAttrsA, g_SetRPAttrsA, 2, %a0, %a1
@@ -802,7 +802,7 @@ gs_SDivMod64:
     CF  gs_ObtainBestPenA, g_ObtainBestPenA, 5, %a0, %d1, %d2, %d3, %a1
     CF  gs_FindColor, g_FindColor, 5, %a3, %d1, %d2, %d3, %d4
     CF  gs_ReleasePen, g_ReleasePen, 2, %a0, %d0
-    CF  gs_TextExtent, g_TextExtent, 4, %a1, %a0, %d0, %a2
+    CFK gs_TextExtent, %a0, g_TextExtent, 4, %a1, %a0, %d0, %a2
     CF  gs_GetBitMapAttr, g_GetBitMapAttr, 2, %a0, %d1
     CF  gs_AddGadget, g_AddGadget, 3, %a0, %a1, %d0
     CF  gs_AddGList, g_AddGList, 5, %a0, %a1, %d0, %d1, %a2
@@ -816,7 +816,7 @@ gs_SDivMod64:
     CF  gs_NewModifyProp, g_NewModifyProp, 9, %a0, %a1, %a2, %d0, %d1, %d2, %d3, %d4, %d5
     CF  gs_DrawBorder, g_DrawBorder, 4, %a0, %a1, %d0, %d1
     CF  gs_DrawImage, g_DrawImage, 4, %a0, %a1, %d0, %d1
-    CF  gs_PrintIText, g_PrintIText, 4, %a0, %a1, %d0, %d1
+    CFK gs_PrintIText, %d1, g_PrintIText, 4, %a0, %a1, %d0, %d1
     CF  gs_IntuiTextLength, g_IntuiTextLength, 1, %a0
     CF  gs_SetMenuStrip, g_SetMenuStrip, 2, %a0, %a1
     CF  gs_ResetMenuStrip, g_ResetMenuStrip, 2, %a0, %a1

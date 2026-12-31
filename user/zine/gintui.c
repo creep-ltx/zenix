@@ -1089,7 +1089,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         P32(w, WD_RPort) = (u32)g->irp;
         P32(w, WD_BorderRPort) = (u32)rp;
         P32(w, WD_WLayer) = (u32)g->ilayer; /* the inner layer, as RPort's (review 10) */
-        if ((fl & 0x80) && super)       /* (AmigaOS wants GIMMEZEROZERO with it; without, the window is an ordinary one) */
+        if ((fl & 0x80) && super)       /* (AmigaOS wants GIMMEZEROZERO with it; without: below) */
             P32(g->ilayer, 32) = P32(g->irp, RP_BitMap) = (u32)super;
     }
     if (canvas(g, W, H) < 0) {
@@ -1173,6 +1173,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         l_InstallLayerHook((u8 *)P32(w, WD_WLayer), fill);
         l_DoHookClipRects(fill, (u8 *)P32(w, WD_RPort), 0);
     }
+    if ((fl & 0x80) && super && !g->irp)    /* no GIMMEZEROZERO: an ordinary window that begins with its BitMap's picture (29.26) */
+        g_BltBitMapRastPort(super, 0, 0, rp, 0, 0, (s16)W, (s16)H, 0xC0);
     frame(g);
     if (gads) {
         P32(w, WD_FirstGadget) = (u32)gads;
@@ -1402,14 +1404,29 @@ static s32 inlim(u8 *w, s32 v, u32 lo, u32 hi)
     if (v < P16(w, lo)) return P16(w, lo);
     return P16(w, hi) && v > P16(w, hi) ? P16(w, hi) : v;
 }
+/* a size asked for: wait until the desktop has given one, at most 0.3 s. On AmigaOS the input task does it while the program runs,
+ * and Blitz Basic's WSize looks at the window's Width until it is there, with no call that would let the answer in (29.26) */
+static struct gw *resized;              /* the window the last EV_RESIZE was for */
+static u8 pumping;                      /* gx_pump_now is in event(): no events come until it returns */
+static void size_wait(struct gw *g, s32 W, s32 H)
+{
+    if (pumping || (W == g->cw && H == g->ch))
+        return;
+    for (u32 t = gx_now(); resized != g && gx_now() - t < 30; ) {
+        gx_pump_now();
+        if (resized != g)
+            sys_sleep(1);
+    }
+}
 void g_SizeWindow(u8 *w, s16 dx, s16 dy)
 {
     struct gw *g = gx_gw_of(w);
     if (!g || !g->id)
         return;
     s32 W = inlim(w, g->cw + dx, WD_MinWidth, WD_MaxWidth), H = inlim(w, g->ch + dy, WD_MinHeight, WD_MaxHeight);
-    if (W > 0 && H > 0)
-        gx_wreq(g, DPY_WIN_SET, WS_SIZE, (u32)W << 16 | (u16)H, 0);
+    resized = 0;
+    if (W > 0 && H > 0 && gx_wreq(g, DPY_WIN_SET, WS_SIZE, (u32)W << 16 | (u16)H, 0) >= 0)
+        size_wait(g, W, H);
 }
 /* ChangeWindowBox(window a0, left d0, top d1, width d2, height d3) (V36): place and size in one request (14.2,
  * review 6); an older desktop without WS_PLACE: the size only */
@@ -1421,8 +1438,12 @@ void g_ChangeWindowBox(u8 *w, s16 x, s16 y, s16 W, s16 H)
     if (W < 1 || H < 1 || W > 4095 || H > 4095)
         return;
     W = (s16)inlim(w, W, WD_MinWidth, WD_MaxWidth), H = (s16)inlim(w, H, WD_MinHeight, WD_MaxHeight);
-    if (gx_wreq(g, DPY_WIN_SET, WS_PLACE, (u32)(u16)(s16)x << 16 | (u16)(s16)y, (u32)W << 16 | (u32)H) < 0)
-        gx_wreq(g, DPY_WIN_SET, WS_SIZE, (u32)W << 16 | (u32)H, 0);
+    resized = 0;
+    if (gx_wreq(g, DPY_WIN_SET, WS_PLACE, (u32)(u16)(s16)x << 16 | (u16)(s16)y, (u32)W << 16 | (u32)H) >= 0)
+        S16(w, WD_LeftEdge) = x, S16(w, WD_TopEdge) = y;
+    else if (gx_wreq(g, DPY_WIN_SET, WS_SIZE, (u32)W << 16 | (u32)H, 0) < 0)
+        return;
+    size_wait(g, W, H);
 }
 /* ZipWindow(window a0) (-504): to the other box (WA_Zoom's, or without one the smallest size at the same place) and
  * back; CHANGEWINDOW as for ChangeWindowBox (15.9) */
@@ -1566,14 +1587,17 @@ void g_ReportMouse(u32 on, u8 *w)       /* ReportMouse(flag d0, window a0) (-234
     gx_wreq(g, DPY_WIN_SET, WS_FLAGS, f, 0);
 }
 /* MoveWindow(window a0, dx d0, dy d1) (-168): asked of the desktop (WS_PLACE; the window manager decides), the
- * window's place and IDCMP_CHANGEWINDOW when it comes (EV_MOVED); WindowToFront/Back (-312/-306) and
+ * window's place at once (Blitz Basic's WMove looks at it until it is there: 29.26), set right if the desktop had another one in
+ * mind, and IDCMP_CHANGEWINDOW, when its answer comes (EV_MOVED); WindowToFront/Back (-312/-306) and
  * MoveWindowInFrontOf (-480, as to the front) by WS_STACK, the focus kept (14.2) */
 void g_MoveWindow(u8 *w, s16 dx, s16 dy)
 {
     struct gw *g = gx_gw_of(w);
-    if (g && g->id && (dx || dy))
-        gx_wreq(g, DPY_WIN_SET, WS_PLACE,
-                 (u32)(u16)(s16)(S16(w, WD_LeftEdge) + (s16)dx) << 16 | (u16)(s16)(S16(w, WD_TopEdge) + (s16)dy), 0);
+    if (!g || !g->id || !(dx || dy))
+        return;
+    s16 x = (s16)(S16(w, WD_LeftEdge) + dx), y = (s16)(S16(w, WD_TopEdge) + dy);
+    if (gx_wreq(g, DPY_WIN_SET, WS_PLACE, (u32)(u16)x << 16 | (u16)y, 0) >= 0)
+        S16(w, WD_LeftEdge) = x, S16(w, WD_TopEdge) = y;
 }
 static void stack(u8 *w, u32 back)
 {
@@ -2274,6 +2298,7 @@ static void event(const struct dpyev *raw)
         gx_menu_pick(g, e->code, e->arg, e->qual);
         break;
     case EV_RESIZE: {
+        resized = g;
         int bigger = e->w > g->cw || e->h > g->ch;
         if (e->w != g->cw || e->h != g->ch) {
             if (canvas(g, e->w, e->h) < 0) {
@@ -2374,7 +2399,7 @@ void gx_pump(void)
 }
 void gx_pump_now(void)
 {
-    static int in;                      /* a gadget's method (a BOOPSI class's, a program's) that waits or polls runs
+    /* pumping: a gadget's method (a BOOPSI class's, a program's) that waits or polls runs
                                          * inside event(): the desktop's next events wait until it returns (16.12) */
     gx_net_look();                      /* (25) */
     gx_timer_soon(gx_now());            /* due timer requests replied (a polling program too: 13.9) */
@@ -2386,9 +2411,9 @@ void gx_pump_now(void)
     }
     if (P32(G.gfx, ZO_GfxBase_LOFlist)) /* a Copper list of the program's own put there: shown by no window (28) */
         gx_need("its own display: GfxBase's LOFlist", P32(G.gfx, ZO_GfxBase_LOFlist));
-    if (!dpy_ok || in)
+    if (!dpy_ok || pumping)
         return;
-    in = 1;
+    pumping = 1;
     struct dpyev e;
     looks++;
     while (dpy_next(&e, 0) == 1)
@@ -2411,7 +2436,7 @@ void gx_pump_now(void)
             gx_gad_tick(&wins[i]);
     if ((s32)(now - gx_shown) >= (s32)gx_rest)   /* a program that polls is shown at most every 2 ticks (12.5) */
         gx_flush_all();
-    in = 0;
+    pumping = 0;
 }
 
 /* a window of the runtime's own (greq.c's requesters): centred where asked, the inside iw x ih, on gx_req_scr (the
