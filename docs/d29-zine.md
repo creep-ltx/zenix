@@ -1676,7 +1676,7 @@ autodocs, include and `.fd` files for names, numbers and documented behaviour; n
   mode ID; VTAG_IMMEDIATE's flag cleared; a _GET tag answered in its own ti_Data; the genlock tags taken and
   changing nothing), `ScrollVPort`, `MakeVPort`, `MrgCop` (the shown screen shown again; every frame the screen's
   planes now come from its ViewPort's RasInfo: its BitMap, if the program set another, and RxOffset/RyOffset, the
-  part of RxOffset below a word as BPLCON1's delay), `BltClear` (by the processor after the blitter, only in the
+  part of RxOffset below a fetch unit as BPLCON1's delay, 16.46), `BltClear` (by the processor after the blitter, only in the
   program's memory), `GetSprite`/`FreeSprite` (numbers handed out), `Draw`, `PolyDraw`, `WritePixel`, `ReadPixel`,
   `WaitBOVP` (the beam below the ViewPort, at most a frame), the V39 double buffers `AllocDBufInfo`, `FreeDBufInfo`
   and `ChangeVPBitMap` (the ViewPort's RasInfo shows the BitMap; the two messages replied at once, as
@@ -2838,6 +2838,17 @@ The game was still grey: its Copper list lay in fast RAM. Its own allocator call
 was (*measured* on 3.1 and 3.2 with eleven types), and does so here now, in a window too; before, d1 came back 0 and every such request got fast RAM.
 
 **Checks:** `znext` step 9: a list in COP1LC before OpenScreen runs after it, and stops when `gb_copinit` is put back; `gcalls`: AvailMem's d1.
+
+### 16.46 Deep 640-pixel screens, and screens scrolled sideways (2027-01-01)
+Frozen #48 (a magazine) opens a 640-pixel screen of 256 colours; it was black, as ZINE fetched every 640-pixel screen 16 bits at a time, which has no room for more than 4 planes. From 5 planes on such
+a screen is fetched 64 bits at a time (DDFSTRT $38, DDFSTOP $C0, as Zenix's own console), when its rows and planes lie on 8-byte boundaries.
+
+Nine screens with a known pattern (320 and 640 pixels, 2 to 8 planes, RxOffset 0 to 100) were then compared with AmigaOS 3.1's. A screen scrolled by part of a fetch unit lacked its leftmost pixels,
+the 640-pixel ones were shifted wrongly (BPLCON1 counts lowres pixels), and at the 64-bit fetch the planes' addresses were not on 8-byte boundaries, which a real AGA chip needs. Now one unit more is fetched
+on the left: 16 pixels, 64 at the 64-bit fetch (BPLCON1's AGA bits hold the rest), two words in hires at the 16-bit fetch. The columns are where AmigaOS has them in all nine. Not as there: AmigaOS
+also shows what lies left of the offset in the border, when the screen is wider than the display; ZINE's window begins at the offset. An odd offset in hires is rounded to 2 pixels before AGA.
+
+**Checks:** `znext` step 11: the shown list's DDFSTRT and BPLCON1 with RxOffset 5, and with 0 again. *Not run on a real A1200.*
 
 ## 17. Questions for the owner (what ZINE should be)
 

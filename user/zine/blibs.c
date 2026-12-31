@@ -2726,17 +2726,18 @@ static void show_screen(u8 *sc)
         rows = most;
     *l++ = 0x8E, *l++ = 0x2C81;
     *l++ = 0x90, *l++ = (u16)(((0x2C + rows) << 8 & 0xFF00) | 0xC1);    /* the window's end: the screen's rows only */
-    /* AGA, lowres, 320 shown, rows and planes on 8-byte boundaries: 64-bit fetches (FMODE 3, DDFSTOP $B0: the
-     * knowledge base's aga4k note, proven on a real A1200), which 7 and 8 planes need; else 16-bit as OCS */
+    /* AGA, rows and planes on 8-byte boundaries: 64-bit fetches (FMODE 3; DDFSTOP $B0 for 320 pixels, proven on a
+     * real A1200, $C0 for 640, as Zenix's own console), which 7 and 8 planes need, hires from 5 on (16.46); else
+     * 16-bit as OCS */
     int f3 = 0;
-    if (Z.aga && !hires && !(bpr & 7)) {
+    if (Z.aga && (!hires || depth > 4) && !(bpr & 7)) {
         f3 = 1;
         for (u32 i = 0; i < depth && i < 8; i++)
             if (*(u32 *)(bm + ZO_BitMap_Planes + 4 * i) & 7)
                 f3 = 0;
     }
-    *l++ = 0x92, *l++ = hires ? 0x3C : 0x38;
-    *l++ = 0x94, *l++ = hires ? 0xD4 : f3 ? 0xB0 : 0xD0;
+    *l++ = 0x92, *l++ = hires && !f3 ? 0x3C : 0x38;
+    *l++ = 0x94, *l++ = f3 ? (hires ? 0xC0 : 0xB0) : hires ? 0xD4 : 0xD0;
     u16 con0 = (u16)(0x0200 | (depth & 7) << 12 | (depth == 8 ? 0x0010 : 0) | (hires ? 0x8000 : 0) |
                      (modes & 0x0800) | (modes & 0x0004));             /* HAM, LACE as the mode asks */
     *l++ = 0x100, *l++ = con0;
@@ -3341,10 +3342,14 @@ void zb_screen_frame(void)
     u16 *l = *(u16 **)(sc + SC_SIZEOF + 72);
     u8 *bm = *(u8 **)(sc + SC_SIZEOF + 76) ? *(u8 **)(sc + SC_SIZEOF + 76) : sc + SC_BitMap;
     /* the ViewPort's RasInfo (16.13: ScrollVPort, double buffers): its BitMap, if the program set another, and its
-     * offsets: RyOffset rows and RxOffset's words down the planes, the rest of RxOffset BPLCON1's delay; a Copper
-     * list's BitMap LoadView chose comes first (16.17) */
+     * offsets: RyOffset rows and RxOffset's fetch units (16 pixels, 64 at FMODE 3) down the planes; the rest of
+     * RxOffset is BPLCON1's delay, with one unit more fetched on the left to fill it (hires at the
+     * 16-bit fetch: two words, the least the chips take) (16.46). A Copper list's BitMap LoadView chose comes first
+     * (16.17) */
     const u8 *ri = *(const u8 *const *)(sc + SC_ViewPort + VP_RasInfo);
-    u32 off = 0, fine = 0;
+    u16 *c = *(u16 **)(sc + SC_SIZEOF + 68);
+    int f3 = c && c[50] == 0x1FC && (c[51] & 3) == 3, hires = c && (c[41] & 0x8000);
+    u32 off = 0, fine = 0, unit = f3 ? 64 : 16, lead = f3 ? 8 : hires ? 4 : 2;      /* lead: bytes */
     if (ri && c_TypeOfMem((u32)ri)) {
         const u8 *rb = *(const u8 *const *)(sc + SC_SIZEOF + 80) ? *(const u8 *const *)(sc + SC_SIZEOF + 80) :
                        *(const u8 *const *)(ri + 4);
@@ -3352,16 +3357,18 @@ void zb_screen_frame(void)
             bm = (u8 *)rb;
         s32 rx = *(const s16 *)(ri + 8), ry = *(const s16 *)(ri + 10);
         if (rx > 0 && ry >= 0) {
-            off = (u32)ry * *(u16 *)(bm + ZO_BitMap_BytesPerRow) + (u32)(rx >> 4) * 2;
-            fine = (u32)(15 - ((rx - 1) & 15));
-            if (fine)
-                off += 2;
+            fine = (u32)-rx & (unit - 1);
+            off = (u32)ry * *(u16 *)(bm + ZO_BitMap_BytesPerRow) + (((u32)rx + fine) >> 3) - (fine ? lead : 0);
         } else if (ry > 0)
             off = (u32)ry * *(u16 *)(bm + ZO_BitMap_BytesPerRow);
     }
-    u16 *c = *(u16 **)(sc + SC_SIZEOF + 68);
-    if (c && c[42] == 0x102)            /* BPLCON1 (show_screen's 22nd move) */
-        c[43] = (u16)(fine | fine << 4);
+    if (c) {                            /* show_screen's moves: DDFSTRT, BPLCON1 and the two modulos */
+        u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), shown = hires ? 80 : 40, d = hires ? fine >> 1 : fine;
+        u32 con1 = (d & 15) | (Z.aga ? (d & 0x30) << 6 | (hires ? (fine & 1) << 9 : 0) : 0);
+        c[37] = (u16)((hires && !f3 ? 0x3C : 0x38) - (fine ? lead << (hires ? 1 : 2) : 0));
+        c[43] = (u16)(con1 | con1 << 4);
+        c[47] = c[49] = (u16)((bpr > shown ? bpr - shown : 0) - (fine ? lead : 0));
+    }
     for (u32 i = 0; i < bm[ZO_BitMap_Depth] && i < shown_depth; i++, l += 4) {
         u32 p = *(u32 *)(bm + ZO_BitMap_Planes + 4 * i) + off;
         l[1] = (u16)(p >> 16);

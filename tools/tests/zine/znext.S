@@ -483,6 +483,28 @@ main:
     move.w  #1,10(%a1)          /* RyOffset */
     lea     sc_ViewPort(%a0),%a0
     jsr     LVO_ScrollVPort(%a6)
+    move.l  V_sc(%a4),%a0       /* RxOffset 5 on this 640-pixel screen (d29 16.46): 11 pixels of delay, two words */
+    move.l  sc_ViewPort+36(%a0),%a1     /* more fetched on the left; and 0 again */
+    move.w  #5,8(%a1)
+    lea     sc_ViewPort(%a0),%a0
+    jsr     LVO_ScrollVPort(%a6)
+    move.l  50(%a6),%a0         /* gb_LOFlist */
+    cmp.l   #0x00920034,72(%a0)         /* DDFSTRT */
+    bne     fail
+    cmp.w   #0x0102,84(%a0)
+    bne     fail
+    cmp.b   #0x55,87(%a0)       /* BPLCON1: 5 lowres pixels, both playfields */
+    bne     fail
+    move.l  V_sc(%a4),%a0
+    move.l  sc_ViewPort+36(%a0),%a1
+    clr.w   8(%a1)
+    lea     sc_ViewPort(%a0),%a0
+    jsr     LVO_ScrollVPort(%a6)
+    move.l  50(%a6),%a0
+    cmp.l   #0x0092003C,72(%a0)
+    bne     fail
+    tst.w   86(%a0)
+    bne     fail
     CALL    V_int, LVO_RethinkDisplay
     move.l  V_sc(%a4),%a0
     jsr     LVO_MakeScreen(%a6)
