@@ -763,7 +763,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   passed over with a word. A line of the Amiga menu file belongs to its program's path. The variable `ZINE_PARENT` is between ZINE's own parts, not frozen.
 - **Sets of disks (2026-12-31; docs/d138-adf.md 8):** `zine install DISK.adf... [NAME]`, `zine -t SET [PROGRAM [ARGS...]]`; in the prefix
   `Work/NAME/disks` (`disk NUMBER KINDS VOLUME` lines in order, KINDS `files`, `adf` or `files,adf`, VOLUME in UTF-8 to the line's end, `-` none; `start
-  files|disk`; `#` comments; a line whose first word is not known is skipped), the disks' folders `1`, `2`, ... and `NUMBER.adf`.
+  files|disk`; `#` comments; a line whose first word is not known is skipped), the disks' folders `1`, `2`, ... and `NUMBER.adf`. `start disk`: from disk 1's boot block. Amiga+F1 to F10 put a disk into
+  DF0: then. ZINE's volume (`zvol.h`) and `diskstart -b` are between ZINE's own parts, not frozen.
 - **Installer scripts and assigns (2026-12-30; docs/d57-zine-guest.md 26):** `zine install [-c] [-t] [-s SCRIPT] ARCHIVE [NAME]`, `zine assign
   [NAME: FOLDER | NAME: none]`; the package `installerlg` with `/lib/zine/installer/Installer` (the second folder of `C:`); a line `s LABEL` in
   `Installed/NAME`: an entry `;BEGIN LABEL` .. `;END` of the prefix's `SYS/S/User-Startup`; a folder in the prefix's `assigns` file may stand in

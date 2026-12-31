@@ -15,6 +15,7 @@
 #  - hardware sprites on a program's own screen in a window (d57 23.23): gsmore's yellow one shown, moved, gone;
 #    a VSprite (23.24)
 #  - Settings (d57 27): a stack and an assign for the guest, in the prefix's file programs
+#  - Add disks... (d138 8.9): two images added, started and back
 #  - zine with /dev/null as standard input (not the console) refused with the plain message
 # The screenshots are kept as OUT/amiga-*.png (and copied to ZD_SHOTS when it is set).
 # usage: tools/zine-desk-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests)
@@ -67,6 +68,17 @@ for f in "gold13" "gold13 gold13"; do
     /bin/zine -w /tests/zine/gneed gold13 $f < /dev/null 2>&1
 done > /root/zx/need-old.txt
 echo done > /root/zx/need-done
+EOF
+# (docs/d138-adf.md 8.9) two disks of one game: the second is opened, the first found beside it
+mkdir -p "$D/k1/S" "$D/k2"; echo 'Echo "saga: the first disk"
+Type Saga2:page
+zhello' > "$D/k1/S/startup-sequence"; echo 'saga: page two' > "$D/k2/page"; cp "$B/zinetests/zhello" "$D/k1/"
+python3 tools/mkdosadf.py "$D/Saga-Disk1.adf" Saga1 "$D/k1" && python3 tools/mkdosadf.py "$D/Saga-Disk2.adf" Saga2 "$D/k2" ||
+    { echo "FAIL the disks could not be made"; exit 1; }
+cat > "$D/r-disks.sh" <<'EOF'
+#!/bin/sh
+/bin/zenith-amiga -v /root/zx/Saga-Disk2.adf
+echo done > /root/zx/disks-done
 EOF
 # ztgallery's script: the launcher listed, the question cancelled and answered, the guest, Ctrl+T on it, the refusal
 cat > "$D/s.txt" <<'EOF'
@@ -172,6 +184,19 @@ waitwin 60 ZINE
 dump /root/zx/need6.raw
 key 0x45
 waitfile 60 /root/zx/need-done 1
+run /bin/sh /root/zx/r-disks.sh
+waitwin 60 Add
+dump /root/zx/disks.raw
+key 0x44
+waitwin 120 !Add
+dump /root/zx/disks2.raw
+key 0x44
+waitpixel 60 408 192 3875DF 2
+dump /root/zx/disks3.raw
+key 0x44
+waitpixel 60 408 192 1E2329 2
+key 0x45
+waitfile 120 /root/zx/disks-done 1
 key 0x40 0x66
 sleep 100
 key 0x4C
@@ -186,7 +211,8 @@ done < "$D/s.txt" > "$D/s2.txt" && mv "$D/s2.txt" "$D/s.txt"
 {
     echo "mkdir /root/zx"; echo "mkdir /.config"; echo "mkdir /.config/zdesk"
     echo "write $D/amiga /.config/zdesk/amiga"
-    for f in s.txt r-nocon.sh r-title.sh r-spr.sh r-need.sh; do echo "write $D/$f /root/zx/$f"; done
+    for f in s.txt r-nocon.sh r-title.sh r-spr.sh r-need.sh r-disks.sh; do echo "write $D/$f /root/zx/$f"; done
+    echo "write $D/Saga-Disk1.adf /root/zx/Saga-Disk1.adf"; echo "write $D/Saga-Disk2.adf /root/zx/Saga-Disk2.adf"
     echo "write $B/zlibs/locale.library /nosuch.library"; echo "write $B/zlibs/icon.library /other.library"
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
 } > "$OUT/debugfs.cmd"
@@ -208,11 +234,13 @@ ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD=
 ZOOMOUT=0 SHOT_LIMIT=1600 timeout -k 20 1700 python3 tools/shot.py "$OUT/zd.fs-uae" "$OUT/zd-script.txt" "$OUT/zd" \
     >"$OUT/shot.log" 2>&1
 L=$OUT/zd-serial.txt; tr -d '\r' < "$OUT/zd.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
-for f in settings amiga-list amiga-ask amiga-back title1 title2 spr1 spr2 spr3 need1 need2 need3 need4 need5 need6; do
+for f in settings amiga-list amiga-ask amiga-back title1 title2 spr1 spr2 spr3 need1 need2 need3 need4 need5 need6 disks disks2 disks3; do
     debugfs -R "dump /root/zx/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/$f.raw" ] && python3 tools/ztmodel.py png "$OUT/$f.raw" 800 600 4 "$OUT/$f.png" >/dev/null 2>&1
 done
 debugfs -R "dump /.zine/default/programs $OUT/programs" "$B/zenix.hdf" >/dev/null 2>&1
+debugfs -R "dump /.zine/default/Work/Saga/disks $OUT/saga" "$B/zenix.hdf" >/dev/null 2>&1
+debugfs -R "dump /.config/zdesk/amiga $OUT/menu" "$B/zenix.hdf" >/dev/null 2>&1
 debugfs -R "dump /root/zx/title.txt $OUT/title.txt" "$B/zenix.hdf" >/dev/null 2>&1
 debugfs -R "dump /root/zx/need.txt $OUT/need.txt" "$B/zenix.hdf" >/dev/null 2>&1
 debugfs -R "dump /root/zx/need-as.txt $OUT/need-as.txt" "$B/zenix.hdf" >/dev/null 2>&1
@@ -326,5 +354,11 @@ else no "the missing assign's window: $(head -8 "$OUT/need-as.txt")"; fi
 stack 65536
 assign Mine: /etc" ] && ok "Settings: a stack too small refused, one taken when its field is left, an assign added" ||
     no "Settings: $(head -4 "$OUT/programs" 2>/dev/null)"
+[ "$(grep '^disk' "$OUT/saga" 2>/dev/null)" = "disk 1 files Saga1
+disk 2 files Saga2" ] && grep -q "^Saga = zine -t .*/Work/Saga" "$OUT/menu" && has "zenith-amiga: added Saga" &&
+    ok "Add disks: one opened, the other found, in their order, named and installed" ||
+    no "Add disks: $(cat "$OUT/saga" "$OUT/menu" 2>/dev/null | tail -4)"
+has "zenith-amiga: handed over: Saga" && has "saga: the first disk" && has "saga: page two" && has "zenith-amiga: Saga ended, status 0" &&
+    ok "the set started from its line, both disks there, and back" || no "the set: $(grep -a 'Saga\|saga' "$L" | tail -5)"
 if [ -n "$ZD_SHOTS" ]; then mkdir -p "$ZD_SHOTS" && cp "$OUT"/amiga-*.png "$OUT"/settings.png "$OUT"/need*.png "$ZD_SHOTS/" 2>/dev/null; fi
 exit $((1 - pass))

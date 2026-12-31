@@ -618,6 +618,25 @@ static void test_vol(void)
     CHECK(zv_check(b, sz) == -ZE_INVAL, "vol set: a root that is none refused");
     h->root[2] = (zu32)d3, h->ndisk = ZV_MAXDISK + 1;
     CHECK(zv_check(b, sz) == -ZE_INVAL, "vol set: too many disks refused");
+    /* d138 9.3: the disks' images, last in the block */
+    zu32 isz = zv_need(4, 64, 4) + 1024 + 24;
+    zu8 *i0, *i1;
+    CHECK(isz <= sizeof blkw && zv_init(b, isz, 4, "One") == 0 && zv_add_disk(b, "") == 0 && zv_add_disk(b, "Two") > 0 &&
+          h->save_end == isz && zv_check(b, isz) == 0, "vol images: none, the whole block is for what is saved");
+    CHECK(zv_images(b, 1022) == ZV_E_SPACE && zv_images(b, isz) == ZV_E_SPACE && zv_images(b, 0xFFFFFFFCu) == ZV_E_SPACE &&
+          zv_images(b, 1024 + 24) == 0 && zv_images(b, 4) == ZV_E_SPACE, "vol images: room for them, once, not more than there is");
+    CHECK(zv_add_image(b, 0, 1024, 0, &i0) == 0 && zv_add_image(b, 1, 901120, 3, &i1) == 0 && i0 == (zu8 *)b + h->save_end &&
+          i1 == i0 + 1024 && h->img[1].nx == 3 && zv_check(b, isz) == 0, "vol images: one in memory, one by its runs");
+    CHECK(zv_add_image(b, 0, 4, 0, &i0) < 0 && zv_add_image(b, ZV_MAXDISK, 4, 0, &i0) < 0 && zv_add_image(b, 2, 4, 0, &i0) == ZV_E_SPACE &&
+          zv_add_image(b, 2, 0, 0, &i0) < 0, "vol images: twice, no such disk, no room, no bytes");
+    h->img[0].off -= 4;
+    CHECK(zv_check(b, isz) == -ZE_INVAL, "vol images: one among the saves refused");
+    h->img[0].off += 4, h->img[1].nx = 4;
+    CHECK(zv_check(b, isz) == -ZE_INVAL, "vol images: one past the end refused");
+    h->img[1].nx = 3, h->img[2] = h->img[0];
+    CHECK(zv_check(b, isz) == -ZE_INVAL, "vol images: one of no disk refused");
+    h->img[2].size = 0, h->save_end = isz + 4;
+    CHECK(zv_check(b, isz) == -ZE_INVAL, "vol images: an end of the saves past the block refused");
 }
 
 /* ---- the planner, on a small model of memory: chip 512 KB (the RAM disk and the klog area outside the pools), fast

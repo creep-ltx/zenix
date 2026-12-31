@@ -170,15 +170,18 @@ zv_priv:
     addq.l  #8,%sp
     move.l  #zs_rts,2(%sp)
     rte
-6:  move.w  (%sp),%d1               /* SuperState from user mode: supervisor mode with the caller's SR otherwise, */
-    or.w    #0x2000,%d1             /* on the caller's own stack (its return address popped), d0 the system stack */
-    move.l  %usp,%a0                /* without this frame (the RKRM autodoc: "oldSysStack ... save this") */
-    move.l  (%a0)+,%a1
-    addq.l  #8,%sp                  /* the format 0 frame (020-060): SR, PC, format/vector */
+6:  movem.l %d1/%a0,-(%sp)          /* SuperState from user mode: supervisor mode with the caller's SR otherwise, on */
+    move.l  %usp,%a0                /* the caller's own stack, d0 the system stack without this frame (the RKRM */
+    move.l  4(%sp),-(%a0)           /* autodoc: "oldSysStack ... save this"). Every other register is kept: boot */
+    move.l  (%sp),-(%a0)            /* blocks go on with A1 after it (d138 9). */
+    move.w  8(%sp),%d1
+    or.w    #0x2000,%d1
+    lea     16(%sp),%sp             /* (d1, a0 and the format 0 frame, 020-060: SR, PC, format/vector) */
     move.l  %sp,%d0
     move.l  %a0,%sp
     move.w  %d1,%sr
-    jmp     (%a1)
+    movem.l (%sp)+,%d1/%a0
+    rts
 7:  move.l  #zs_rts,2(%sp)          /* UserState from user mode: already there, nothing to do */
     rte
 
@@ -326,12 +329,13 @@ zs_super:
 zx_UserState:
 zs_user:
     ori.w   #0,%sr
-    move.l  (%sp)+,%a0              /* the return address; the stack after it becomes the user stack */
-    move.l  %sp,%a1
-    move.l  %a1,%usp
+    move.l  %a0,-(%sp)              /* (every register is kept) */
+    move.l  %sp,%a0
+    move.l  %a0,%usp                /* this stack becomes the user stack */
     move.l  %d0,%sp
     andi.w  #0xDFFF,%sr             /* user mode: the stack is the user stack from here */
-    jmp     (%a0)
+    move.l  (%sp)+,%a0
+    rts
 /* CacheClearU(), CacheClearE() */
 zx_CacheClearU:
 zs_flush:
@@ -629,6 +633,15 @@ zb_putch:
     bne.w   zt_late
     rts
 .endm
+.macro CFSK name, keep, fn, n, r1=%d0, r2=%d0
+    CFK \name\()_c, \keep, \fn, \n, \r1, \r2
+    .globl  \name
+\name:
+    bsr.s   \name\()_c
+    tst.b   zt_need
+    bne.w   zt_late
+    rts
+.endm
     /* exec */
     CF  zs_Alert, c_Alert, 1, %d7
     CF  zs_SetIntVector, c_SetIntVector, 2, %d0, %a1
@@ -735,10 +748,11 @@ zs_LoadSeg:
     CF  zs_RemICRVector, c_RemICRVector, 3, %a6, %d0, %a1
     CF  zs_AbleICR, c_AbleICR, 2, %a6, %d0
     CF  zs_SetICR, c_SetICR, 2, %a6, %d0
-    CF  zs_DoIO, c_DoIO, 1, %a1
-    CFS zs_SendIO, c_SendIO, 1, %a1
+    /* (a1 is kept: boot blocks send the same request again without loading it, d138 9) */
+    CFK zs_DoIO, %a1, c_DoIO, 1, %a1
+    CFSK zs_SendIO, %a1, c_SendIO, 1, %a1
     CF  zs_CheckIO, c_CheckIO, 1, %a1
-    CF  zs_WaitIO, c_WaitIO, 1, %a1
+    CFK zs_WaitIO, %a1, c_WaitIO, 1, %a1
     CFS zs_AbortIO, c_AbortIO, 1, %a1
     CF  zs_TimerBeginIO, c_TimerBeginIO, 1, %a1
     CF  zs_TimerAbortIO, c_TimerAbortIO, 1, %a1
@@ -805,7 +819,7 @@ zs_AllocBitMap:
     CF  zs_InitStruct, c_InitStruct, 3, %a1, %a2, %d0
     CF  zs_MakeLibrary, c_MakeLibrary, 5, %a0, %a1, %a2, %d0, %d1
     CF  zs_MakeFunctions, c_MakeFunctions, 3, %a0, %a1, %a2
-    CF  zs_FindResident, c_FindResident, 1, %a1
+    CF  zs_FindResident, zb_FindResident, 1, %a1
     CF  zs_InitResident, c_InitResident, 2, %a1, %d1
     CF  zs_AddLibrary, c_AddLibrary, 1, %a1
     CF  zs_RemLibrary, c_RemLibrary, 1, %a1
@@ -835,6 +849,13 @@ zs_AllocBitMap:
     CFS zs_InpBeginIO, zb_inp_beginio, 1, %a1
     CFS zs_ZiBeginIO, zi_beginio, 1, %a1
     CF  zs_ZiAbortIO, zi_abort, 1, %a1
+    CFS zs_TdBeginIO, zb_td_beginio, 1, %a1
+    CF  zs_TdAbortIO, zb_td_abort, 1, %a1
+    .globl  zs_dosgo
+zs_dosgo:                               /* dos.library's rt_Init (btrack.c): "go on with AmigaDOS", said in a0 */
+    lea     zs_dosgo(%pc),%a0
+    moveq   #0,%d0
+    rts
     CF  zs_RawKeyConvert, c_RawKeyConvert, 3, %a0, %a1, %d1
     CF  zs_PeekQualifier, c_PeekQualifier, 0
     CF  zs_MapANSI, c_MapANSI, 4, %a0, %d0, %a1, %d1

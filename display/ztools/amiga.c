@@ -5,7 +5,7 @@
  * chosen entry as its line says: a guest (zine -g, zine -w) in a window at once; a program that takes the whole
  * machine (zine PROGRAM, zine -t, an AmigaOS program by its name) after a question that says plainly what happens.
  * Whole machine runs any entry so (a demo zine install listed as a guest), Other... any AmigaOS program file, in a
- * window or on the whole machine. Settings... is amiset.c's window.
+ * window or on the whole machine. Settings... is amiset.c's window, Add disks... amidisk.c's.
  * zine gets this program's standard input, the desktop's console 1 (kernel/zine.c's rule: the place it is started
  * from), and its output on a pipe, shown when it ends. */
 #include "libz.h"
@@ -13,6 +13,8 @@
 #include "../keys.h"
 #include "amicat.h"
 #include "amiset.h"
+#include "amidisk.h"
+#include "../../user/zine/disks.h"
 
 typedef unsigned char u8;
 
@@ -26,6 +28,12 @@ static struct ent ents[NENT];
 static int nent;
 static char menu_path[ZPATH_MAX];
 
+static int disk_set(const char *p)      /* a set of disks (docs/d138-adf.md 8.2): a folder with the file `disks` */
+{
+    char f[ZPATH_MAX];
+    struct ustat st;
+    return (u32)snprintf(f, sizeof f, "%s/" DK_SET, p) < sizeof f && sys_stat(f, &st) == 0 && (st.mode & S_IFMT) == S_IFREG;
+}
 static int hunk_file(const char *p)     /* an AmigaOS executable: 00 00 03 F3 */
 {
     u8 b[4];
@@ -34,6 +42,7 @@ static int hunk_file(const char *p)     /* an AmigaOS executable: 00 00 03 F3 */
         sys_close(fd);
     return n == 4 && !b[0] && !b[1] && b[2] == 3 && b[3] == 0xF3;
 }
+static int amiga_file(const char *p) { return hunk_file(p) || disk_set(p); }
 static int runnable(const char *p) { struct ustat st; return sys_stat(p, &st) == 0 && (st.mode & 0111); }
 
 /* a line's words and zine's arguments (amicat.c), both malloc'd for the question -> its kind, -1 out of memory */
@@ -45,7 +54,7 @@ static int parse(const char *cmd, int whole, char **bufp, char ***avp, const cha
         free(buf), free(av);
         return -1;
     }
-    int k = amicat_kind(cmd, buf, av, whole, hunk_file, path);
+    int k = amicat_kind(cmd, buf, av, whole, amiga_file, path);
     *bufp = buf, *avp = av;
     return k;
 }
@@ -337,11 +346,11 @@ static void ask(const char *label, char **argv, char *buf)    /* argv, buf: mall
 }
 
 /* ---- actions ---- */
-enum { A_NONE, A_START, A_WHOLE, A_OTHER, A_QUIT, A_HELP, A_SETTINGS, A_N };
-static const char *const actname[A_N] = { "none", "start", "whole", "other", "quit", "help", "settings" };
+enum { A_NONE, A_START, A_WHOLE, A_OTHER, A_QUIT, A_HELP, A_SETTINGS, A_DISKS, A_N };
+static const char *const actname[A_N] = { "none", "start", "whole", "other", "quit", "help", "settings", "disks" };
 static const char defaults[] =
     "# zenith-amiga's keys (docs/man/zenith-amiga.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n[main]\n"
-    "<Return> start\n<C-t> whole\n<C-o> other\n<C-s> settings\n<Esc> quit\n<C-q> quit\n<F1> help\n<Help> help\n";
+    "<Return> start\n<C-t> whole\n<C-o> other\n<C-s> settings\n<C-d> disks\n<Esc> quit\n<C-q> quit\n<F1> help\n<Help> help\n";
 static struct kbind binds[24];
 static struct keyset K = { actname, A_N, binds, 0, 24, "" };
 
@@ -384,6 +393,28 @@ static void reload(void)                /* the menu file again, the same line ch
     free(was);
     show_detail(0);
 }
+static void added(const char *name)     /* a set installed: its line chosen */
+{
+    typed[0] = 0;
+    field->len = field->cur = 0;
+    zt_draw(field);
+    reload();
+    for (int i = 0; i < nmatch; i++)
+        if (!strcmp(ents[match[i]].label, name))
+            zt_set(list, i);
+    show_detail(0);
+    char m[96];
+    snprintf(m, sizeof m, "%s is added: Start runs it", name);
+    say(ZTI_OK, m);
+    V("added %s\n", name);
+}
+static void disks(char *const *image, int n)
+{
+    if (!runnable("/bin/zine"))
+        say(ZTI_ERROR, "ZINE is not installed (the package zine)");
+    else
+        amidisk_open(image, n, added);
+}
 static void act(int a)
 {
     struct ent *e = chosen();
@@ -407,16 +438,20 @@ static void act(int a)
         else
             amiset_open(0, 0, reload);
         return;
+    case A_DISKS:
+        disks(0, 0);
+        return;
     case A_QUIT:
         if (cw) { q_end(0); return; }
         if (ow) { o_end(0); return; }
         amiset_close();
+        amidisk_close();
         closing = 1;
         if (mw) zt_close(mw);
         mw = 0;
         return;
     case A_HELP:
-        say(ZTI_INFO, "Return starts it, Ctrl+T on the whole machine, Ctrl+S its settings, Ctrl+O another "
+        say(ZTI_INFO, "Return starts it, Ctrl+T on the whole machine, Ctrl+S its settings, Ctrl+D disks, Ctrl+O another "
                       "program, Esc closes (keys: ~/.config/zenith-amiga/keys)");
         return;
     }
@@ -482,6 +517,7 @@ static void other_chosen(const char *path)
 static void b_start_fn(struct zt_w *w) { (void)w; act(A_START); }
 static void b_whole_fn(struct zt_w *w) { (void)w; act(A_WHOLE); }
 static void b_other_fn(struct zt_w *w) { (void)w; act(A_OTHER); }
+static void b_disks_fn(struct zt_w *w) { (void)w; act(A_DISKS); }
 static void b_set_fn(struct zt_w *w) { (void)w; act(A_SETTINGS); }
 static void field_go(struct zt_w *w) { (void)w; act(A_START); }
 static void key(struct zt_win *z, int k)
@@ -499,7 +535,7 @@ static void key(struct zt_win *z, int k)
 }
 static void main_closed(struct zt_win *z) { (void)z; mw = 0; act(A_QUIT); }
 
-static const char USAGE[] = "usage: zenith-amiga [-v]\n       zenith-amiga -K\n";
+static const char USAGE[] = "usage: zenith-amiga [-v] [DISK.adf...]\n       zenith-amiga -K\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
@@ -510,7 +546,6 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[a], "--")) { a++; break; }
         else zbadopt(argv[a], USAGE);
     }
-    if (a < argc) zusage(USAGE);
     if (keys_load(&K, defaults, sizeof defaults - 1, "zenith-amiga") && verbose)
         V("wrote ~/.config/zenith-amiga/keys\n");
     if (K.bad[0]) dprintf(2, "zenith-amiga: keys: %s\n", K.bad);
@@ -533,6 +568,7 @@ int main(int argc, char **argv)
     detail->flags |= ZWF_FILL | ZWF_DIM | ZWF_SMALL;
     row->flags |= ZWF_FILL;
     zt_add(row, zt_button("Other...", b_other_fn));
+    zt_add(row, zt_button("Add disks...", b_disks_fn));
     zt_add(row, zt_button("Settings...", b_set_fn));
     zt_add(row, zt_space());
     b_whole = zt_add(row, zt_button("Whole machine", b_whole_fn));
@@ -548,13 +584,16 @@ int main(int argc, char **argv)
         say(ZTI_INFO, "No Amiga programs listed: zine install adds them; Other... starts any AmigaOS program");
     if (!runnable("/bin/zine"))
         say(ZTI_ERROR, "ZINE is not installed (the package zine)");
-    while (!closing || nruns()) {
-        if (zt_step(nruns() ? 10 : -1) < 0)
+    if (a < argc)
+        disks(argv + a, argc - a);
+    while (!closing || nruns() || amidisk_busy()) {
+        if (zt_step(nruns() || amidisk_busy() ? 10 : -1) < 0)
             break;
         if (mw && strcmp(typed, seen))
             refilter();
         runs_tick();
         amiset_tick();
+        amidisk_tick();
     }
     zt_end();
     return 0;

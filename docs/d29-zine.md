@@ -306,7 +306,7 @@ supported" stop** (9.1).
 
 `GfxBase` with: `ActiView` = `&IntuitionBase->ViewLord` (an embedded `struct View`, 5.5, whose `LOFCprList->start`
 points at the blank list, for demos that restore `COP1LC` through it; a program that saves it and later `LoadView`s it,
-or `LoadView`s the `ViewLord`, gets the blank screen back), `copinit` and `LOFlist`/`SHFlist` (the blank list),
+or `LoadView`s the `ViewLord`, gets the blank screen back; while no screen is shown list 1 only jumps to list 2, d138 9.5), `copinit` and `LOFlist`/`SHFlist` (the blank list),
 `DisplayFlags`
 (`PAL` or `NTSC` from what Zenix measured, `REALLY_PAL` from the E-clock, *proposed*: 5), `ChipRevBits0` (`HR_AGNUS`
 and `AA_ALICE` from the Agnus/Alice id in VPOSR bits 8-14, `HR_DENISE` and `AA_LISA` from `DENISEID`: an ECS Agnus with
@@ -1555,7 +1555,7 @@ the NDK 3.2's include and `.fd` files for names and numbers; nothing from AmigaO
 - **exec `SuperState` (-150) and `UserState` (-156)** (20 productions): from user mode `SuperState` traps to ZINE's
   privilege handler, which goes on in supervisor mode on the caller's own stack (its return address popped, the
   caller's SR but S) and answers the system stack without the trap's frame in d0; in supervisor mode it does nothing
-  and answers 0. `UserState(d0)` makes the stack it runs on the user stack, the system stack d0 again, and returns
+  and answers 0. Both keep every other register (d138 9.5). `UserState(d0)` makes the stack it runs on the user stack, the system stack d0 again, and returns
   in user mode; from user mode it does nothing (blobs.S).
 - **The cruncher's overlay form** (14: Love, Closer, Boogietown, Fullmoon, Real, faktory...): a header that lists two
   hunks (the second of size 0) with only the first before `HUNK_OVERLAY`, whose table is one longword (`$3F6`), then

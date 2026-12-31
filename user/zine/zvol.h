@@ -12,7 +12,7 @@
 #include "zcore.h"
 
 #define ZV_MAGIC    0x5a564f4cu         /* "ZVOL" */
-#define ZV_VERSION  6u
+#define ZV_VERSION  7u
 #define ZV_NAMEMAX  107                 /* bytes of a name (fib_FileName holds 108 with its end) */
 #define ZV_VOLMAX   30                  /* bytes of the volume's name */
 #define ZV_MAXFILES 2000u               /* section 5.6's limits (16.15: was 500): more, and only the program goes in */
@@ -48,6 +48,10 @@ struct zv_hdr {
     /* d138 8.6: after the session, what the program wrote on the set's disks: nsave records (struct zv_save) from right
      * after this header on, in place of the entries and the files; lost: files there was no room for */
     zu32 nsave, lost;
+    /* d138 9.3: the images of the disks (size 0: none), last in the block; the records of what was saved end before
+     * save_end. boot: the set starts from disk 1's boot block; dirty: the images the program wrote to (a bit a disk) */
+    struct zv_img { zu32 off, size, nx; } img[ZV_MAXDISK];     /* nx: as zv_ent's */
+    zu32 save_end, boot, dirty;
 };
 #define ZV_MEM_ALL  0u                  /* every free chip and fast block */
 #define ZV_MEM_CHIP 1u                  /* chip RAM only, as AmigaOS's NoFastMem leaves a program */
@@ -92,6 +96,10 @@ int zv_add_runs(void *blk, zu32 parent, const char *name, zu32 mode, zu32 mtime,
 /* d138: the next disk of a set (the first call makes the volume itself disk 0): its root, to add under; its name from name
  * (UTF-8; "" or no AmigaDOS name: "DFk"). The entry's index, or a ZV_E_ code */
 int zv_add_disk(void *blk, const char *name);
+/* d138 9.3: room for the images (total bytes, runs included, each a multiple of 4) taken at the block's end, after the last
+ * entry; then each disk's image, its place in *data. 0, or a ZV_E_ code */
+int zv_images(void *blk, zu32 total);
+int zv_add_image(void *blk, zu32 disk, zu32 size, zu32 nx, zu8 **data);
 /* where the next entry's data goes, and the bytes of room there */
 zu8 *zv_tail(void *blk, zu32 *room);
 /* (-3 was ZV_E_CLASH, a name the same as another but for case: since 16.10 both are added; zv_twin finds it) */

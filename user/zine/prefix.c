@@ -10,6 +10,7 @@
 #include "../cfgfile.h"
 #include "../../display/ztools/amicat.h"
 #include "disks.h"
+#include "dkname.h"
 typedef unsigned char u8;
 
 #define MAXENT 4096                     /* entries an install */
@@ -1097,35 +1098,6 @@ static int copy_image(const char *s, const char *d)
         sys_close(in);
     return n;
 }
-/* "Monkey Island Disk1.adf", "game_a.adf", "Game (Disk 1 of 4).adf" -> "Monkey Island", "game", "Game": what a set of n is called */
-static void set_name(const char *file, char *o, u32 cap, int n)
-{
-    const char *b = strrchr(file, '/') ? strrchr(file, '/') + 1 : file;
-    u32 k = 0;
-    for (; *b && k + 1 < cap; b++)      /* (only what good_name takes) */
-        o[k++] = (*b >= 'a' && *b <= 'z') || (*b >= 'A' && *b <= 'Z') || (*b >= '0' && *b <= '9') || strchr("._-+", *b) ? *b : ' ';
-    o[k] = 0;
-    if (ends(o, ".adf") || ends(o, ".img"))
-        o[k -= 4] = 0;
-#define SEP(c) ((c) == ' ' || (c) == '_' || (c) == '-' || (c) == '.')
-    while (k && SEP(o[k - 1])) o[--k] = 0;
-    for (u32 i = k; n > 1 && i > 0; i--)        /* the word disk (disc) and all after it; else a last number or letter */
-        if (((o[i - 1] | 32) == 'd') && (ieq(o + i - 1, "disk") || ieq(o + i - 1, "disc") ||
-            (strlen(o + i - 1) > 4 && (o[i] | 32) == 'i' && (o[i + 1] | 32) == 's' && ((o[i + 2] | 32) == 'k' || (o[i + 2] | 32) == 'c') &&
-             (SEP(o[i + 3]) || (o[i + 3] >= '0' && o[i + 3] <= '9') || !o[i + 4])))) {
-            if (i > 1)
-                o[k = i - 1] = 0;
-            n = 0;
-        }
-    if (n > 1 && k > 2 && o[k - 1] >= '0' && o[k - 1] <= '9')
-        o[--k] = 0;
-    else if (n > 1 && k > 2 && SEP(o[k - 2]))
-        o[k -= 2] = 0;
-    while (k && (SEP(o[k - 1]) || k > 30)) o[--k] = 0;
-    for (k = 0; SEP(o[k]); k++) ;
-    memmove(o, o + k, strlen(o + k) + 1);
-#undef SEP
-}
 /* the programs with a tool icon on a set's first disk (its top and the folders there) get lines of their own when its script
  * starts none that we can tell: there is no script, or it opens the Workbench (8.4) */
 static void disk_tools(const char *one, int text)
@@ -1151,7 +1123,7 @@ static int install_disks(int n, char **img, const char *want)
     char name[40], num[16];
     if (n > DK_MAX)
         fail(img[DK_MAX], "a set has 12 disks at most");
-    set_name(img[0], name, sizeof name, n);
+    dk_name(img[0], name, sizeof name, n);
     if (want)
         snprintf(name, sizeof name, "%s", want);
     if (!good_name(want ? want : name) || !strcmp(name, "added"))
@@ -1175,6 +1147,8 @@ static int install_disks(int n, char **img, const char *want)
         if (!(s.d[s.n].kind & DK_FILES))
             sys_rmdir(q);
         free(q);
+        if (s.d[0].own || !(s.d[0].kind & DK_FILES))
+            s.d[s.n].kind |= DK_ADF;    /* (d138 9.2) such a program reads its other disks by sectors too */
         if (s.d[s.n].kind & DK_ADF) {
             snprintf(num, sizeof num, "%d.adf", s.n + 1);
             q = pj(tmp, num);
@@ -1188,7 +1162,7 @@ static int install_disks(int n, char **img, const char *want)
     /* how it starts: by its script; from its boot block when there is none and the boot code is its own (step 2) */
     char *one = pj(tmp, "1"), *sd = sub(one, "S"), *sf = sd ? sub_kind(sd, "Startup-Sequence", 0) : 0, *st = sf ? zslurp(sf, 32768, 0) : 0;
     int plain = st && !has(st, "loadwb");
-    s.way = !(s.d[0].kind & DK_FILES) || (!sf && s.d[0].own) ? DK_WAY_DISK : 0;
+    s.way = !(s.d[0].kind & DK_FILES) || s.d[0].own ? DK_WAY_DISK : 0;
     free(one), free(sd), free(sf), free(st);
     int r = dk_write(tmp, &s);
     if (r)
@@ -1209,7 +1183,8 @@ static int install_disks(int n, char **img, const char *want)
     disk_tools(one, plain || s.way);
     free(one);
     if (s.way)
-        dprintf(1, "%s: its first disk starts itself, without AmigaDOS: zine cannot start it yet\n", name);
+        dprintf(1, "%s: its first disk starts itself, with boot code of its own. If the screen stays black, it drives the floppy drive's "
+                   "hardware itself, which ZINE cannot give it\n", name);
     dprintf(1, "%s: installed, %d disk%s\n", name, n, n == 1 ? "" : "s");
     free(dest);
     undo = 0;
@@ -1901,6 +1876,8 @@ static int set(char *who, const char *what, char **v, int n, int label)
             fail(who, lines ? "more than one line of the Amiga menu starts it: name one (-l LABEL)" : "not in the Amiga menu: nothing to change");
         if (!c)
             fail(who, "its line in the Amiga menu is more than zine and the program: change it there");
+        if (k != 2 && is_dir(path))
+            fail(who, "a set of disks starts on the whole machine");
         *c = "wgt"[k];
         return menu_write(mt) < 0;
     }

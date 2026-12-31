@@ -278,6 +278,11 @@ static void chips_for_program(void)
     *c++ = 0x100, *c++ = 0x0200;
     *c++ = 0x180, *c++ = 0x0000;
     *c++ = 0xFFFF, *c++ = 0xFFFE;
+    /* AmigaOS's own list 1 goes on with list 2 (COPJMP2): a program that takes over by COP2LC alone is seen (Interference's
+     * boot block, d138 9) */
+    c = (u16 *)ZCOP1;
+    *c++ = 0x08A, *c++ = 0;
+    *c++ = 0xFFFF, *c++ = 0xFFFE;
     zmemset((void *)ZNULLSPR, 0, 16);
     zb_blank_view();
     for (unsigned i = 4; i < 32; i++)   /* (0-3 stay the console's: a program without colours of its own is read on black) */
@@ -292,8 +297,8 @@ static void chips_for_program(void)
 /* the display as LoadView(NULL) leaves it (5.3): the blank list, the chips' display state the OS's defaults */
 void zb_blank_view(void)
 {
-    COP1LC = ZBLANK;
     COP2LC = ZBLANK;
+    COP1LC = ZCOP1;
     COPJMP1 = 0;
     BPLCON0 = 0x0200;
     BPLCON2 = 0;
@@ -1004,6 +1009,8 @@ void zb_irq(u32 vec)
     }
     if (lv == 3 && (pend & 0x0020) && zi_live)
         zi_frame();                     /* the keys and the mouse to whoever listens (16.17) */
+    if (lv == 3 && (pend & 0x0020) && zb_td_base)
+        zb_td_frame();                  /* a disk change under way (d138 9.6) */
     if (lv == 3 && (pend & 0x0020) && zt_on)
         zt_tick();                      /* more than one task: sleepers, timers, the quantum (16.16) */
     if (lv == 4) {
@@ -1094,6 +1101,22 @@ u32 zx_AllocMem(u32 size, u32 attrs)
     return r;
 }
 
+static int in_plan(u32 fp, u32 fn)      /* in one of the plan's chunks, or of the regions its hunks were loaded into */
+{
+    const struct zv_hdr *vh = (const struct zv_hdr *)Z.a.vol;
+    int mine = 0;
+    for (u32 i = 0; i < Z.nchunk && !mine; i++)
+        mine = fp >= Z.chunk[i].addr && fn <= Z.chunk[i].len && fp - Z.chunk[i].addr <= Z.chunk[i].len - fn;
+    for (u32 i = 0; i < vh->nkeep && !mine; i++)
+        mine = fp >= vh->keep[i].addr && fn <= vh->keep[i].size && fp - vh->keep[i].addr <= vh->keep[i].size - fn;
+    return mine;
+}
+int zb_mine(u32 p, u32 n)               /* chip RAM is the program's as c_TypeOfMem says; fast RAM is Zenix's in between */
+{
+    if (!n || p + n < p || !c_TypeOfMem(p) || !c_TypeOfMem(p + n - 1))
+        return 0;
+    return (c_TypeOfMem(p) & c_TypeOfMem(p + n - 1) & 2) || in_plan(p, n);
+}
 void zx_FreeMem(u32 p, u32 size)
 {
     if (!p || !size)
@@ -1104,13 +1127,7 @@ void zx_FreeMem(u32 p, u32 size)
      * must lie inside one of the plan's chunks, or of the regions its own hunks were loaded into before the hand-over
      * (16.12: a program may free a hunk it is done with, as Ephidrena's Concrete does). */
     u32 fp = p & ~7u, fn = (size + (p & 7) + 7) & ~7u;
-    int mine = 0;
-    for (u32 i = 0; i < Z.nchunk && !mine; i++)
-        mine = fp >= Z.chunk[i].addr && fn <= Z.chunk[i].len && fp - Z.chunk[i].addr <= Z.chunk[i].len - fn;
-    const struct zv_hdr *vh = (const struct zv_hdr *)Z.a.vol;
-    for (u32 i = 0; i < vh->nkeep && !mine; i++)
-        mine = fp >= vh->keep[i].addr && fn <= vh->keep[i].size && fp - vh->keep[i].addr <= vh->keep[i].size - fn;
-    if (!mine || zm_free(p, size) < 0) {    /* say which block before the alert: the address tells whose it was */
+    if (!in_plan(fp, fn) || zm_free(p, size) < 0) {    /* say which block before the alert: the address tells whose it was */
         static const char hx[] = "0123456789abcdef";
         char t[] = "ZINE: FreeMem of 00000000 bytes at 00000000, in no memory list\n";
         p &= ~7u;

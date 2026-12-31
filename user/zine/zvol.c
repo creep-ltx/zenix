@@ -99,9 +99,10 @@ int zv_init(void *blk, zu32 size, zu32 cap, const char *name)
     h->pre_seg = h->nkeep = h->now = 0;
     h->sp[0] = h->sp[1] = h->sp_size[0] = h->sp_size[1] = 0;
     h->mem = ZV_MEM_ALL;
-    h->ndisk = h->nsave = h->lost = 0;
+    h->ndisk = h->nsave = h->lost = h->boot = h->dirty = 0;
+    h->save_end = size;
     for (zu32 i = 0; i < ZV_MAXDISK; i++)
-        h->root[i] = 0;
+        h->root[i] = h->img[i].off = h->img[i].size = h->img[i].nx = 0;
     if (latin1(name, h->volname, ZV_VOLMAX) < 0) {
         const char *z = "ZINE";
         int i = 0;
@@ -154,6 +155,32 @@ int zv_add_disk(void *blk, const char *name)
     E(blk, (zu32)e)->dir = 2;
     h->root[h->ndisk++] = (zu32)e;
     return e;
+}
+
+int zv_images(void *blk, zu32 total)
+{
+    struct zv_hdr *h = H(blk);
+    zu32 end = h->size & ~3u;
+    if (total & 3 || h->save_end != h->size || total > end - h->data - h->used)
+        return ZV_E_SPACE;
+    h->save_end = end - total;
+    return 0;
+}
+
+int zv_add_image(void *blk, zu32 disk, zu32 size, zu32 nx, zu8 **data)
+{
+    struct zv_hdr *h = H(blk);
+    zu32 off = h->save_end, bytes = ((nx ? nx * (zu32)sizeof(struct zv_run) : size) + 3) & ~3u;
+    if (disk >= ZV_MAXDISK || h->img[disk].size || !size || nx > ZV_MAXRUNS)
+        return ZV_E_FULL;
+    for (zu32 i = 0; i < ZV_MAXDISK; i++)       /* (after the ones there) */
+        if (h->img[i].size)
+            off += ((h->img[i].nx ? h->img[i].nx * (zu32)sizeof(struct zv_run) : h->img[i].size) + 3) & ~3u;
+    if (off > h->size || bytes > h->size - off)
+        return ZV_E_SPACE;
+    h->img[disk].off = off, h->img[disk].size = size, h->img[disk].nx = nx;
+    *data = (zu8 *)blk + off;
+    return 0;
 }
 
 zu32 zv_disk(const void *blk, zu32 i)
@@ -256,8 +283,14 @@ int zv_check(const void *blk, zu32 len)
     if (len < sizeof *h || h->magic != ZV_MAGIC || h->version != ZV_VERSION || h->size != len || !h->cap ||
         h->nent < 1 || h->nent > h->cap || zv_need(h->cap, 0, 0) == 0 || h->data != zv_need(h->cap, 0, 0) ||
         h->data > len || h->used > len - h->data || !E(blk, 0)->dir || h->nkeep > ZV_NKEEP || h->mem > ZV_MEM_LOW ||
-        h->ndisk > ZV_MAXDISK || h->root[0])
+        h->ndisk > ZV_MAXDISK || h->root[0] || h->save_end > len || h->save_end < h->data || h->used > h->save_end - h->data)
         return -ZE_INVAL;
+    for (zu32 k = 0; k < ZV_MAXDISK; k++) {
+        const struct zv_img *m = &h->img[k];
+        if (m->size && (k >= h->ndisk || m->off < h->save_end || m->off & 3 || m->off > len || m->nx > ZV_MAXRUNS ||
+                        (m->nx ? m->nx * (zu32)sizeof(struct zv_run) : m->size) > len - m->off))
+            return -ZE_INVAL;
+    }
     for (zu32 k = 1; k < h->ndisk; k++)
         if (h->root[k] >= h->nent || E(blk, h->root[k])->dir != 2)
             return -ZE_INVAL;

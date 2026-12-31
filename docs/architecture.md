@@ -742,7 +742,8 @@ needs its x bit) and reads its header; two kinds start another program instead o
   guest's own GadTools through the bases, as a native library would; diskfont is take-over's `bfont.c` built with its
   files through dos). `zine install`, `uninstall`, `list` and `add` run the prefix tool `/lib/zine/prefix` as the user (24: a missing
   library, font or assign asked for in a window, `/lib/zine/need`; 26: an installer's script run by the package `installerlg`; docs/d138-adf.md 8: a set of disk
-  images, whose script `/lib/zine/diskstart`, an AmigaOS program of ours, does in the whole-machine mode); zdesk
+  images, whose script `/lib/zine/diskstart`, an AmigaOS program of ours, does in the whole-machine mode; section 9: it also starts a disk's boot block as the ROM does,
+  over a `trackdisk.device` in the blob, `user/zine/btrack.c`, that reads the images in ZINE's volume); zdesk
   shows `~/.config/zdesk/amiga` as its Zenix menu's Amiga sub-menu, read again when the file changed. zdesk sends
   `DPY_WM_MENUPICK` menu 255 `MENUPICK_NULL`/`MENUPICK_VERIFY` when a program's menus close without a pick or are
   about to show; displayd passes them on only to `WK_GUEST` windows. Console windows (docs/d57-zine-guest.md 19): a

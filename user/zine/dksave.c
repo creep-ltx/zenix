@@ -98,7 +98,7 @@ static int write_file(const char *o, const u8 *data, u32 size)
     return 0;
 }
 
-int dk_keep(const char *set, const struct dk_set *s, const void *vol, u32 size)
+int dk_keep(const char *set, const struct dk_set *s, const void *vol, u32 size, const struct zv_img *img)
 {
     const struct zv_hdr *h = vol;
     const u8 *v = vol;
@@ -147,6 +147,17 @@ int dk_keep(const char *set, const struct dk_set *s, const void *vol, u32 size)
         dprintf(1, " and %d more\n", shown - 5);
     else if (shown)
         dprintf(1, "\n");
+    for (int d = 0; d < s->n; d++) {            /* (d138 9.7) the images it wrote to; img: as zine laid them out itself */
+        if (!(h->dirty & 1u << d) || !img[d].size || img[d].nx)
+            continue;
+        struct ustat st;
+        int ok = (u32)snprintf(o, sizeof o, "%s/%d.adf", set, d + 1) < sizeof o - 16 && !sys_lstat(o, &st) &&
+                 st.size == img[d].size && write_file(o, v + img[d].off, img[d].size);
+        if (ok)
+            kept++, dprintf(1, "ZINE: what was written on disk %d is kept\n", d + 1);
+        else
+            bad++, dprintf(2, "zine: what was written on disk %d could not be kept\n", d + 1);
+    }
     if (h->lost)
         dprintf(2, "zine: %u more of what the program wrote did not fit in memory: not kept\n", h->lost), bad++;
     return bad ? -1 : kept;

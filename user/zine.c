@@ -344,6 +344,90 @@ static void utf8_of(char *o, const char *s)
 static struct dk_set dset;
 static char *setdir;
 static u32 setprog;
+/* d138 9: started from disk 1's boot block: the images its trackdisk.device reads. mem: bytes of an image in memory (else it
+ * has nx runs on the disk) */
+static int setboot;
+static struct { u32 size, mem, nx; } simg[DK_MAX];
+static u32 simgn;                       /* the bytes they take in the volume, runs included */
+static int img_open(int k, struct ustat *st)    /* disk k's image: a descriptor, or -1 */
+{
+    char p[420];
+    snprintf(p, sizeof p, "%s/%d.adf", setdir, k + 1);
+    int fd = dset.d[k].kind & DK_ADF ? sys_open(p, 0) : -1;
+    if (fd >= 0 && !sys_fstat(fd, st) && may_read(st) && (st->mode & S_IFMT) == S_IFREG && (st->size == 901120 || st->size == 1802240))
+        return fd;
+    if (fd >= 0)
+        sys_close(fd);
+    return -1;
+}
+/* which images go into memory, budget bytes for them; the others stay on the disk where it can be read in the session */
+static u32 img_plan(u32 budget)
+{
+    u32 sum = 0;
+    for (int k = 0; k < dset.n; k++) {
+        struct ustat st;
+        char p[420];
+        int fd = img_open(k, &st);
+        if (fd < 0)
+            continue;
+        sys_close(fd);
+        snprintf(p, sizeof p, "%s/%d.adf", setdir, k + 1);
+        if (st.size <= budget - sum)
+            simg[k].mem = st.size, sum += st.size, simgn += st.size;
+        else if ((simg[k].nx = disk_runs(p, st.size, 0, 0)))
+            simg[k].nx += 4, simgn += simg[k].nx * sizeof(struct zv_run);
+        else {
+            if (!k && dset.d[0].kind & DK_FILES)
+                return setboot = simgn = 0;     /* (by its files instead: they are smaller) */
+            dprintf(2, "zine: %s's disk %d (%u KB) does not fit in memory on this machine now%s\n", name, k + 1, st.size >> 10,
+                    k ? ": left out" : ": not started");
+            if (!k)
+                sys_exit(1);
+            continue;
+        }
+        simg[k].size = st.size;
+    }
+    if (!simg[0].size)
+        die("zine: %s's first disk has no image to start from (uninstall the set and add its disks again)", name);
+    return sum;
+}
+static void img_fill(void)
+{
+    u32 ro = 0, n = 0;
+    for (int k = 0; k < dset.n; k++) {
+        struct ustat st;
+        u8 *to;
+        if (!simg[k].size)
+            continue;
+        int fd = img_open(k, &st), bad = fd < 0 || st.size != simg[k].size;
+        if (!bad && simg[k].mem) {
+            bad = zv_add_image(W.vol, (u32)k, st.size, 0, &to) < 0;
+            for (u32 at = 0; !bad && at < st.size;) {
+                int r = sys_read(fd, to + at, st.size - at);
+                bad = r <= 0;
+                at += bad ? 0 : (u32)r;
+            }
+        } else if (!bad) {
+            char p[420];
+            static struct zv_run *t;
+            snprintf(p, sizeof p, "%s/%d.adf", setdir, k + 1);
+            t = malloc(simg[k].nx * sizeof *t);
+            u32 nx = t ? disk_runs(p, st.size, t, simg[k].nx) : 0;
+            if (!(bad = !nx || zv_add_image(W.vol, (u32)k, st.size, nx, &to) < 0))
+                memcpy(to, t, nx * sizeof *t);
+            free(t);
+            ro |= 1u << k;
+        }
+        if (fd >= 0)
+            sys_close(fd);
+        if (bad)
+            die("zine: a disk's image cannot be read: %s", zwhy("it changed"));
+        n++;
+    }
+    dprintf(1, "ZINE: %s: %u disk%s, started as an Amiga starts them\n", name, n, n == 1 ? "" : "s");
+    if (ro)
+        dprintf(1, "ZINE: %s its disks stays on the hard disk: nothing can be written on it\n", ro & (ro - 1) ? "some of" : "one of");
+}
 
 /* 1 when path is a set's folder, or a program inside one of its disks: setdir, dset; *in then the program as the set's
  * programs know it ("SYS:DIR/PROGRAM", "DF1:PROGRAM"), else "" */
@@ -428,7 +512,7 @@ static void walk_all(void)
         snprintf(W.path, sizeof W.path, "%s/%d", setdir, k + 1);
         if (dset.d[k].kind & DK_FILES)
             walk(strlen(W.path), (u32)root, 0);
-        else if (!W.vol)
+        else if (!W.vol && !setboot)
             dprintf(2, "zine: disk %d has no files AmigaDOS can read: a program that asks for it will not find it\n", k + 1);
     }
 }
@@ -815,8 +899,7 @@ int main(int argc, char **argv)
     const char *path = argv[1];
     static char setin[ZB_ARGMAX], sname[108];
     if (find_set(path, setin, sizeof setin)) {  /* (d138) the disks' own starter; what it starts is in its arguments */
-        if (!(dset.d[0].kind & DK_FILES) || (dset.way == DK_WAY_DISK && !setin[0]))
-            die("zine: %s: its first disk starts itself, without AmigaDOS: ZINE cannot do that yet", path);
+        setboot = !setin[0] && (dset.way == DK_WAY_DISK || !(dset.d[0].kind & DK_FILES));
         static char abs[400];           /* (a set is named by its folder, also as "." ) */
         if (!strrchr(setdir, '/') && setdir[0] == '.' && sys_getcwd(abs, sizeof abs) > 0)
             strncpy(sname, strrchr(abs, '/') ? strrchr(abs, '/') + 1 : abs, sizeof sname - 1);
@@ -938,6 +1021,15 @@ int main(int argc, char **argv)
     if (setdir)                         /* the set's program is loaded later, from the volume, and may unpack itself */
         fneed += 2 * setprog;
     u32 budget = info.fast_free > fneed ? (info.fast_free - fneed) / 2 : 0;
+    if (setboot) {                      /* (d138 9.3) the images first; the disks' files only where they fit too */
+        budget -= img_plan(budget);
+        if (setboot && (W.over || !zv_fits(nent + (u32)dset.n + 1, W.bytes, budget))) {
+            for (int k = 0; k < dset.n; k++)
+                dset.d[k].kind &= ~DK_FILES;
+            nent = W.n = W.bytes = W.over = W.nsz = W.dn = W.druns = W.dbytes = 0;
+            dprintf(2, "zine: %s's files are left out, its disks' images need the memory: AmigaDOS finds nothing on them\n", name);
+        }
+    }
     W.thr = 0xFFFFFFFFu;
     u32 vbytes = W.bytes;
     if (setdir && (W.over || !zv_fits(nent + (u32)dset.n + 1, vbytes, budget))) {     /* never with files missing */
@@ -1020,7 +1112,7 @@ int main(int argc, char **argv)
                 druns += 16;
     if (setdir)                         /* (d138 8.6) what the program writes on the disks comes back in here */
         druns += SAVEROOM / sizeof(struct zv_run);
-    u32 vsize = zv_need(nent + fn + 3 + (u32)dset.n, vbytes + fbytes + pf + druns * sizeof(struct zv_run), nent + fn + 1);
+    u32 vsize = zv_need(nent + fn + 3 + (u32)dset.n, vbytes + fbytes + pf + druns * sizeof(struct zv_run), nent + fn + 1) + simgn;
     u8 *data;
     W.vol = sys_memalloc(vsize);
     if (!W.vol || zv_init(W.vol, vsize, nent + fn + 3 + (u32)dset.n, setdir ? dset.d[0].vol[0] ? dset.d[0].vol : "DF0" : "ZINE"))
@@ -1088,6 +1180,14 @@ int main(int argc, char **argv)
                 zv_add(W.vol, (u32)e, libfile[i], 0, S_IFREG | 0644, zlocal(sys_time()), 0, &data);
     }
     u8 *vol = W.vol;
+    static struct zv_img imgs[ZV_MAXDISK];      /* (the program can write over the volume's own) */
+    if (setboot) {
+        if (zv_images(vol, simgn) < 0)
+            die("zine: not enough memory for %s", name);
+        img_fill();
+        ((struct zv_hdr *)vol)->boot = 1;
+        memcpy(imgs, ((struct zv_hdr *)vol)->img, sizeof imgs);
+    }
     ((struct zv_hdr *)vol)->now = zlocal(sys_time());  /* dos DateStamp's clock (16.13): local time (D128) */
     ((struct zv_hdr *)vol)->mem = memmode;
     if (memmode != ZV_MEM_ALL)
@@ -1127,7 +1227,9 @@ int main(int argc, char **argv)
             return 1;
         }
         free(work);
-        if (setdir)
+        if (setboot)
+            ;
+        else if (setdir)
             dprintf(1, "ZINE: %s: %d disk%s (%u KB)\n", name, dset.n, dset.n == 1 ? "" : "s", (vbytes + 1023) >> 10);
         else if (lean)
             dprintf(1, "ZINE: %s is loaded from its file now; its file (%u KB) is not kept during the session, which "
@@ -1156,7 +1258,11 @@ int main(int argc, char **argv)
             snprintf(b->args, ZB_ARGMAX, strchr(setin, ' ') ? "\"%s\"" : "%s", setin);
             n = strlen(b->args);
         }
-        for (int i = 2; i < argc; i++) {
+        if (setboot) {                  /* (d138 9.5) diskstart's own word; the set takes no arguments */
+            strcpy(b->args, "-b");
+            n = 2;
+        }
+        for (int i = 2; i < argc && !setboot; i++) {
             u32 l = strlen(argv[i]);
             if (n + l + 2 > ZB_ARGMAX)
                 die("zine: the arguments are longer than %s bytes", "255");
@@ -1214,10 +1320,12 @@ int main(int argc, char **argv)
     if (b->outlost)
         dprintf(1, "ZINE: %u more bytes of output were not kept\n", b->outlost);
     dprintf(1, "ZINE: %s had %u KB chip and %u KB fast RAM\n", name, b->chip_free >> 10, b->fast_free >> 10);
-    if (setdir && ((struct zv_hdr *)vol)->nsave + ((struct zv_hdr *)vol)->lost) {
+    if (b->how != ZH_RETURN && b->how != ZH_EXIT && b->how != ZH_REBOOT)
+        ((struct zv_hdr *)vol)->dirty = 0;      /* (a program that crashed: its disks stay as they were) */
+    if (setdir && ((struct zv_hdr *)vol)->nsave + ((struct zv_hdr *)vol)->lost + ((struct zv_hdr *)vol)->dirty) {
         if (sys_setuid(ruid) < 0)       /* (d138 8.6) as the user, before anything the program left is followed */
             die("zine: %s", zwhy("permission denied"));
-        dk_keep(setdir, &dset, vol, vsize);
+        dk_keep(setdir, &dset, vol, vsize, imgs);
     }
     int rc = 1;
     switch (b->how) {

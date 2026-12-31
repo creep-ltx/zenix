@@ -450,6 +450,27 @@ static int script(const char *name, int depth)
             } else if (!l->out[0])
                 say(a), say(nl ? "\n" : "");
             rc = 0;
+        } else if (same(w, "type") && l->n > 1) {       /* TYPE FILE...: a disk's note, into the output */
+            u32 fh = l->out[0] && !same(l->out, "nil:") ? dopen(l->out, 1006) : 0;
+            rc = 0;
+            for (int i = 1; i < l->n; i++) {
+                u32 f = same(l->w[i], "hex") || same(l->w[i], "number") || same(l->w[i], "opt") ? 0 : dopen(l->w[i], 1005);
+                s32 k = 0;
+                if (!f && !kind(l->w[i]) && i == 1)
+                    rc = 20;
+                for (u32 all = 0; f && all < 16384 && (k = dread(f, m->lab, sizeof m->lab - 1)) > 0; all += (u32)k) {
+                    m->lab[k] = 0;
+                    if (fh)
+                        dwrite(fh, m->lab, (u32)k);
+                    else if (!l->out[0])
+                        say(m->lab);
+                }
+                if (f)
+                    dclose(f);
+            }
+            m->lab[0] = 0;              /* (a label looked for otherwise) */
+            if (fh)
+                dclose(fh);
         } else if (same(w, "execute")) {
             char *s = m->lab;           /* (free here) */
             if (kind(a) != 1 && put(s, WMAX, "S:", a) && kind(s) == 1)
@@ -498,6 +519,58 @@ static int script(const char *name, int depth)
     return end;
 }
 
+/* d138 9.5: the disk's own boot block, as the ROM starts it (the RKRM Devices manual, "Bootblock Booting"): trackdisk.device's
+ * unit 0 opened, CMD_CLEAR, TD_CHANGENUM, CMD_READ of two sectors, "DOS" and the sum, a call of byte 12 with the request in
+ * A1 and ExecBase in A6. 1: it wants AmigaDOS to go on; else 0, all said */
+u32 bootcall(u32 pc, u32 io, void *sys, u32 *a0);       /* diskstart.S */
+static int boot(void)
+{
+    static u32 port[9], io[14];         /* a MsgPort (34 bytes), an IOExtTD (56) */
+    u8 *p = (u8 *)port, *q = (u8 *)io;
+    u32 sig = C(Sys, -330, _r[D0] = (u32)-1);           /* AllocSignal */
+    p[8] = 4, p[15] = (u8)sig;          /* NT_MSGPORT, mp_SigBit */
+    *(u32 *)(p + 16) = C(Sys, -294);    /* mp_SigTask */
+    *(u32 *)(p + 20) = (u32)(p + 24), *(u32 *)(p + 28) = (u32)(p + 20), p[32] = 5;      /* mp_MsgList, empty */
+    q[8] = 5;
+    *(u32 *)(q + 14) = (u32)p;
+    *(unsigned short *)(q + 18) = 56;
+    if (C(Sys, -444, _r[A0] = (u32)"trackdisk.device", _r[A1] = (u32)io)) {
+        say("ZINE: the first disk's image is not there\n");
+        return 0;
+    }
+    /* chip RAM from the top: what the loader brings in mostly goes to fixed places low down (CHIP|PUBLIC|CLEAR|REVERSE) */
+    u32 *b = (u32 *)C(Sys, -198, _r[D0] = 1024, _r[D1] = 0x50003), s = 0;
+#define DO(cmd) (*(unsigned short *)(q + 28) = (cmd), C(Sys, -456, _r[A1] = (u32)io))
+    u32 e = !b || DO(5) || DO(13);
+    io[12] = io[8];                     /* iotd_Count: the change count now */
+    io[9] = 1024, io[10] = (u32)b, io[11] = 0;
+    if (e || DO(2)) {
+        say("ZINE: the first disk's boot block cannot be read\n");
+        return 0;
+    }
+    for (int i = 0; i < 256; i++) {
+        s += b[i];
+        s += s < b[i];                  /* (the carry comes round) */
+    }
+    if (b[0] >> 8 != 0x444F53 || s != 0xFFFFFFFFu) {
+        say("ZINE: the first disk has no boot block: an Amiga would not start it either\n");
+        return 0;
+    }
+    C(Sys, -636);                       /* CacheClearU */
+    u32 a0 = 0, d0 = bootcall((u32)b + 12, (u32)io, Sys, &a0);
+    if (d0) {
+        say("ZINE: the disk's boot block gave up\n");
+        rc = 20;
+        return 0;
+    }
+    u32 dos = C(Sys, -96, _r[A1] = (u32)"dos.library");         /* FindResident */
+    u32 go = dos ? *(u32 *)(dos + 22) : 0;
+    if (!a0 || a0 == go)
+        return 1;
+    bootcall(a0, (u32)io, Sys, &a0);    /* its own next part (it may lie in b: kept) */
+    return go && a0 == go;              /* (which may go on with AmigaDOS in its turn: rt_Init gives its own address back) */
+}
+
 int dsmain(const char *args, u32 n)
 {
     Sys = *(void **)4;
@@ -513,7 +586,18 @@ int dsmain(const char *args, u32 n)
         cmd[k] = args[k], k++;
     cmd[k] = 0;
     static struct line l;
-    if (cmd[0] && words(cmd, &l) > 0) { /* a program of the set, from its own folder */
+    int go = 1;
+    if (same(cmd, "-b")) {
+        go = boot();
+        cmd[0] = 0;
+        if (go && kind("SYS:S/Startup-Sequence") != 1) {
+            say("ZINE: the boot block asks for AmigaDOS, and the disk has no S/Startup-Sequence\n");
+            go = 0;
+        }
+    }
+    if (!go)
+        ;
+    else if (cmd[0] && words(cmd, &l) > 0) { /* a program of the set, from its own folder */
         static char dir[WMAX];
         u32 e = 0;
         for (u32 i = 0; l.w[0][i]; i++)

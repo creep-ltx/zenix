@@ -198,11 +198,11 @@ it, walks up from it, checks its name, and writes, replaces and deletes a file; 
 Aminet disks of the trial: the count must not go down.
 
 ### 8.12 Built so far (2026-12-31)
-Parts (1), (2) and (3): `user/zine/disks.c` and `dkset.c` (the reader, the set's file), `prefix.c`, `zine.c`, `zvol.c`, `blibs.c`, `bnext.c`,
+Parts (1) to (4). Parts (1), (2) and (3): `user/zine/disks.c` and `dkset.c` (the reader, the set's file), `prefix.c`, `zine.c`, `zvol.c`, `blibs.c`, `bnext.c`,
 `diskstart.c`, `dksave.c`. As designed, with these exact choices:
 - a disk's name of ZINE's own (`RAM`, `SYS`, `C`, ...) is found by `zv_named`; the lookup on the other disks is `other_disk` in blibs.c. A command's
   name is looked for in the current folder and `C:` before the other disks;
-- the set's file says `start disk` only when disk 1 has no startup-sequence and boot code of its own, or no files at all;
+- the set's file says `start disk` when disk 1 has boot code of its own, or no files at all (9.2);
 - `diskstart PROGRAM ARGS` runs one program from its own folder; that is how a program inside a set's folder gets the set's disks;
 - a command of the script that is missing or cannot be loaded is said, and the script goes on (a Shell would stop): more disks work so. What
   diskstart does itself never fails harder than a warning (5);
@@ -213,10 +213,92 @@ Parts (1), (2) and (3): `user/zine/disks.c` and `dkset.c` (the reader, the set's
 - `Run` in a script runs to its end, as ZINE's Execute always did: a menu disk that starts a program in the background and goes on stops there
   (Ho-Pac90). A disk that opens the Workbench says so and points at the menu.
 - `Info` says a validated disk (82), as a floppy that takes writes does.
+- (4), Zenith's window: `display/ztools/amidisk.c`, with `user/zine/dkname.c` (shared with the tool: the game's name out of an image's name, the
+  order of names, which images are disks of one game). Beyond 8.9: when the first image is picked, the others of its game in the same folder come along;
+  files can be dropped on it. The choice "whole screen or window" waits for (5); `zine set SET start window` is refused until then.
 
 **Real disks (FS-UAE, 2026-12-31):** of twelve of the trial's Aminet disks eleven have files; eight start by their script as they come
 (Jump Besi Jump, Italy in Lockdown, L'Abbaye des Morts, beatZombie EP, Xenopew, Nuclear Disaster, Home-Coming, Gioco del 15); Ho-Pac90 as above;
-LumberjackPlatform ends with its engine's own error, as in the trial. Dust Digger opens the Workbench. Team Hoi Saga 1 starts itself (step 2).
+LumberjackPlatform ends with its engine's own error, as in the trial. Dust Digger opens the Workbench. Team Hoi Saga 1 starts itself (9.8).
 
-## 9. The design of step 2: disks from memory
-Written when step 1 stands. The set's file already has its place: `N.adf`, KINDS `adf`, `start disk`.
+## 9. The design of step 2: disks that start themselves (2026-12-31, revision 2 after one review; built)
+
+### 9.1 In plain words
+Such a disk has a small program in its first two sectors, the boot block. The Amiga's ROM loads it and runs it, and it loads the rest, by sector
+numbers and not by files. ZINE does the ROM's part, and gives the program a `trackdisk.device` that reads and writes the disk's image in memory.
+Disks that go past `trackdisk.device` to the drive's hardware still do not work (section 2: about two thirds of the popular demos); ZINE cannot see
+that beforehand, so it is said at the install, and Ctrl-Amiga-Amiga comes back as for every program. Most games of this kind never end by themselves,
+and then what they wrote is lost with the restart (9.7).
+
+### 9.2 Which images are kept
+As in 8.2, and: when disk 1 has boot code of its own or no files, **every** disk's image is kept (`files,adf`), since such a program reads disk 2 by
+sectors too. The copies are the set's own; the user's ADF files are never written. `start disk` is written whenever disk 1 has boot code of its own,
+also with a startup-sequence beside it: CyberRace's program looks for what its boot block left behind, and a boot block that wants AmigaDOS says so (9.5).
+
+### 9.3 The images in the volume
+A set started from its boot block gets its images into ZINE's volume (a set started by its files gets none: its programs find no `trackdisk.device`, as before). They
+have no entries; the header has a table (`zv_hdr.img[12]`: place, size, runs), and they lie last in the block, after `save_end`, where the records of what was
+saved (8.6) have to stop. `zine` keeps its own copy of the table from before the hand-over, since the program can write over the volume's.
+The images come first in the budget (half the free fast RAM), disk 1 before the others. One that does not fit is left on an IDE disk and read in the session
+(d29 16.23), and is then write-protected; where that cannot be, disk 1 starts by its files if it has any, else it is refused with a sentence, and a later disk is said
+to be missing. The disks' files go in only when they fit beside the images. An image is taken only when it is a regular file the user can read, of 880 KB or 1,760 KB.
+
+### 9.4 trackdisk.device (`user/zine/btrack.c`, public interface: devices/trackdisk.h, the RKRM Devices manual)
+There only for such a set; else `OpenDevice` fails as before. Units 0-3 are disks 1-4 (9.6 for more); a unit without a disk of the set does not
+open. Everything is done inside BeginIO, at once. Commands:
+- `CMD_READ`, `CMD_WRITE`, `TD_FORMAT` and their `ETD_` forms: length and offset multiples of 512, inside the image, else
+  `IOERR_BADLENGTH`, `IOERR_BADADDRESS`; no bytes is no error. The buffer must be even and the program's to write (chip RAM, or fast RAM in its memory plan: `zb_mine`), else
+  `IOERR_BADADDRESS`, said once. After a read the
+  caches are flushed: what was read is often code. An `ETD_` command with `iotd_Count` below the change count is `TDERR_DiskChanged`; `iotd_SecLabel` gets 16
+  zeros a sector. A write marks the image as changed; to a disk left on the IDE drive it is `TDERR_WriteProt`;
+- `TD_MOTOR` answers the old state, on at the start as the ROM leaves it; `TD_CHANGENUM`, `TD_CHANGESTATE`, `TD_PROTSTATUS`, `TD_GETDRIVETYPE`, `TD_GETNUMTRACKS`,
+  `TD_GETGEOMETRY` as the image is (11 or 22 sectors, 2 heads, 80 cylinders); `TD_ADDCHANGEINT`'s request stays in an exec list (old programs take it off with
+  `Remove`) until `TD_REMCHANGEINT`, `AbortIO` or `CloseDevice`; `TD_REMOVE` sets the old one interrupt, 0 clears it; `CMD_RESET`, `CMD_UPDATE`, `CMD_CLEAR`, `CMD_STOP`,
+  `CMD_START`, `CMD_FLUSH`, `TD_SEEK` succeed;
+- `TD_RAWREAD`, `TD_RAWWRITE`, `TD_EJECT` and all else: `IOERR_NOCMD`.
+
+### 9.5 Starting (`diskstart -b`)
+`zine -t SET` with `start disk` runs `diskstart -b`, as the ROM's strap does: `trackdisk.device` unit 0 opened with an `IOExtTD` and a port, 1024 bytes of
+chip RAM from the top (loaders use fixed places low down), sectors 0 and 1 read, `DOS` and the sum checked, the caches flushed, then a call to byte 12 with the request in
+A1 and ExecBase in A6. D0 not 0 is said and ends the session (20). With D0 0, A0 is what comes next: `dos.library`'s `rt_Init` (or 0) is AmigaDOS, and the script of
+8.4 is run if the disk has one; any other address is the disk's own next part and is called, and may go on with AmigaDOS in its turn (Electric Lifeforms).
+`FindResident("dos.library")` answers a RomTag of ZINE's for such a set, and `FindResident("intuition.library")` one with the Workbench screen's name after it: boot blocks
+that hide the first Shell window search the ROM for that name from there on, without an end.
+
+Real boot blocks asked for more than the rules promise (*verified* with the disks named; now so in every ZINE program):
+- `SuperState`, `UserState`, `DoIO`, `SendIO` and `WaitIO` keep A1 (MiniDemo sends one request again and again without loading it);
+- `AddIntServer` switches a chain's interrupt on with its first server, and `RemIntServer` the copper's off after the last, as the autodocs say (MiniDemo's copper server);
+- while no screen is shown Copper list 1 only goes on with list 2, as AmigaOS's own does: a program that sets `COP2LC` alone is seen (Interference);
+- intuition `OpenIntuition` (-30) does nothing (Rewardision).
+
+### 9.6 Changing disks
+Every disk of a set with up to four disks is in a drive of its own, and many programs look there. For one that wants the next disk in DF0:, ZINE changes the disk
+itself, only while the program waits. That is: it has read from the disk in DF0:, and then for three seconds, five times at least, it only asks for the drive's state or
+count, or reads one place again and again. Then DF0: is empty for half a second (count +1, the interrupts caused) and the next disk is in (count +1, caused again); after the
+last, disk 1. One change for each wait: the new disk has to be read before the next can come. It never happens after a write to the disk in DF0:, when the program has opened another drive,
+or once a hand has changed a disk: **Amiga+F1 to F10** put disk 1 to 10 into DF0:.
+A disk put in stays also in its own drive. The time is the frame counter's; a program that never calls the device while it waits gets nothing changed
+(the keys are for that, while ZINE's keyboard handler lives).
+This is a guess about programs we have not seen: a real multi-disk game decides whether it stays.
+
+### 9.7 What is written
+A changed image (`zv_hdr.dirty`, a bit a disk) goes back into the set's own `NUMBER.adf` with 8.6's care: size checked, written beside it, renamed. Only after a normal
+end, `Exit` or a program's own restart, as in 8.6; Ctrl-Amiga-Amiga keeps nothing. The volume's files of the same disk are not made new from it, nor the image from files
+written: a disk that starts itself uses one of the two.
+
+### 9.8 Tests
+The host: images in the volume (`zine-core-test`: order, limits, a damaged table), images written back (`adf-host-test`). The emulator (`zine-disks-test`): a set of three
+disks whose boot block (`tools/tests/zine/zboot.S`, `zboot.c`) loads its second part from
+sectors, tries each command and each refusal, waits for the disk change by asking, by interrupt and by reading, compares sectors of DF0: and DF1:, writes one, and gives a next
+part; the written sector is then looked at from Zenix. Boot code of its own that gives AmigaDOS as its next part goes on with the script.
+
+**Real disks (FS-UAE, 2026-12-31):** of the trial's 42 disks with boot code of their own 12 run: FASTER, FASTER AGA, c0man, CyberRace, Rogue Declan, MiniDemo, Rewardision, TEK CrapBox 21,
+Interference, Antitrax's and Dragons' Megademos, Electric Lifeforms. Rubbur loads all and crashes as its music starts (its low memory writes meet
+ExecBase, d29 16.23; not looked into further). Nearly all the others drive the floppy hardware (Team Hoi Saga 1, Karmelia 4, and most of the
+popular demos): for those the count can only grow with steps 3 and 4.
+
+**A correction to section 2's "from memory" column:** the disk itself was also in DF1: there, and a loader that looks through the drives by hardware found it (Rink a Dink, HAM
+Eager). The number for popular OCS demos is too high by those.
+
+### 9.9 Left out of step 2
+Raw reads (MFM), the drive's hardware (steps 3 and 4), DMS images, and sets in windows (8.7, still to be built).

@@ -618,10 +618,10 @@ gs_OwnBlitter:
     CF  gs_SetICR, g_SetICR, 0
     CF  gs_OpenDevice, g_OpenDevice, 4, %a0, %d0, %a1, %d1
     CF  gs_CloseDevice, g_CloseDevice, 1, %a1
-    CF  gs_DoIO, g_DoIO, 1, %a1
-    CF  gs_SendIO, g_SendIO, 1, %a1
+    CFK gs_DoIO, %a1, g_DoIO, 1, %a1
+    CFK gs_SendIO, %a1, g_SendIO, 1, %a1
     CF  gs_CheckIO, g_CheckIO, 1, %a1
-    CF  gs_WaitIO, g_WaitIO, 1, %a1
+    CFK gs_WaitIO, %a1, g_WaitIO, 1, %a1
     CF  gs_AbortIO, g_AbortIO, 1, %a1
     CF  gs_CreateIORequest, g_CreateIORequest, 2, %a0, %d0
     CF  gs_DeleteIORequest, g_DeleteIORequest, 1, %a0

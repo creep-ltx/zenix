@@ -101,6 +101,10 @@ void zi_key(u8 sdr)
         matrix[k >> 3] &= (u8)~b;
     else
         matrix[k >> 3] |= b;
+    if (zb_td_base && matrix[12] & 0xC0 && c >= 0x50 && c <= 0x59) {
+        zb_td_key(c - 0x50);            /* Amiga+F1 to F10: a disk into DF0: (d138 9.6), not the program's key */
+        return;
+    }
     u16 t = KRING(114) & 124;           /* the ring, whoever listens: a full one loses its oldest key */
     KRING(116 + t) = c;
     KRING(118 + t) = (u16)(matrix[12]); /* (0x60-0x67 held: the qualifier keys' bits in IEQUALIFIER's order) */

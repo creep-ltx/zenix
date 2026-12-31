@@ -806,10 +806,10 @@ $(BUILD)/crt0-zl.o: user/crt0-zl.S $(BUILD)/zl/libzt-abi.h | $(BUILD)
 ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock leave notice) $(patsubst %,$(BUILD)/zf-%.no,main list ops pics amicon) \
     $(patsubst %,$(BUILD)/ze-%.no,buf edit syn) $(BUILD)/zv-zview.no $(BUILD)/zs-settings.no $(BUILD)/zterm.no \
     $(BUILD)/zterm-model.no $(BUILD)/term-tio.no $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $(BUILD)/mousefile.no \
-    $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/cfgfile.uo $(BUILD)/gq-zprefix.uo $(BUILD)/miniz_tdef.uo $(BUILD)/ztgallery.uo \
+    $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/cfgfile.uo $(BUILD)/gq-zprefix.uo $(BUILD)/gq-dkname.uo $(BUILD)/miniz_tdef.uo $(BUILD)/ztgallery.uo \
     $(BUILD)/zltest.uo $(BUILD)/zkr.no \
     $(patsubst %,$(BUILD)/zx-%.no,zx calc calcnum monitor shot zrun pngw software mdview mdr help) \
-    $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench amiga amiset amicat look need) $(BUILD)/places.no \
+    $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench amiga amiset amidisk amicat look need) $(BUILD)/places.no \
     $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip) $(BUILD)/ttf-ttf.no $(BUILD)/zdev-zdebug.no \
     $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(BUILD)/recent.no $(patsubst %,$(BUILD)/zo-%.no,sheet series fxcomp fxeval fxfn numfmt book recalc bookio filter chart iff pdfw print pdfimp xlsx ods zdoc arczip filesimp filtui filtimp chdraw chedit chartui chartimp fxmore fxfin fxstat fxeng functionsimp) $(BUILD)/zpart.no $(BUILD)/zt-ztsheet.no
 ZLAPPOBJS += $(patsubst %,$(BUILD)/zo-%.no,write wextra wdoc wlay wio wfont keep wprint wzip docx odt wspell wpdfimp wfilesimp spellimp)     # (D127: zenith-write and its parts)
@@ -1113,7 +1113,8 @@ $(BUILD)/zenith-monitor.uelf: $(BUILD)/zx-monitor.no $(ZXCOMMON)
 	$(ZLLINK)
 # DESIGN D88 (docs/d88-zine-desktop.md): Amiga Programs, ZINE's programs started from the desktop (kit widgets only)
 $(BUILD)/zx-amiset.no: user/cfgfile.h user/zine/zprefix.h
-$(BUILD)/zenith-amiga.uelf: $(BUILD)/zx-amiga.no $(BUILD)/zx-amiset.no $(BUILD)/zx-amicat.no $(BUILD)/zx-zrun.no $(BUILD)/cfgfile.uo $(BUILD)/gq-zprefix.uo $(ZLDEPS)
+$(BUILD)/zx-amidisk.no $(BUILD)/zx-amiga.no: user/zine/disks.h user/zine/dkname.h
+$(BUILD)/zenith-amiga.uelf: $(BUILD)/zx-amiga.no $(BUILD)/zx-amiset.no $(BUILD)/zx-amidisk.no $(BUILD)/zx-amicat.no $(BUILD)/zx-zrun.no $(BUILD)/cfgfile.uo $(BUILD)/gq-zprefix.uo $(BUILD)/gq-dkname.uo $(ZLDEPS)
 	$(ZLLINK)
 # the menus' text's reader (display/menutext.h): zdesk's bar and Zenith's panel (D70 stage 6: one reader)
 $(BUILD)/menutext.no: display/lib/menutext.c display/menutext.h display/proto.h | $(BUILD)
@@ -2187,7 +2188,7 @@ ZINECMD := $(BUILD)/zine.uo $(BUILD)/gq-dkset.uo $(BUILD)/gq-dksave.uo $(BUILD)/
 # a5 an AmigaOS program would reach; the guest below likewise)
 $(BUILD)/zine.uelf: $(ZINECMD) $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(ZINECMD) $(BUILD)/libz.uo $(LIBGCC) -o $@
-ZBLOBOBJS := $(BUILD)/zb-blobs.o $(BUILD)/zb-blob.o $(BUILD)/zb-binput.o $(BUILD)/zb-bgad.o $(BUILD)/zb-blibs.o $(BUILD)/zb-blibload.o $(BUILD)/zb-bres.o $(BUILD)/zb-bkeys.o $(BUILD)/zb-bmore.o $(BUILD)/zb-bmath.o $(BUILD)/zb-bnext.o $(BUILD)/zb-bfont.o $(BUILD)/zb-amifont.o $(BUILD)/zb-bfpu.o $(BUILD)/zb-btask.o $(BUILD)/zb-bcore.o $(BUILD)/zb-bmem.o $(BUILD)/zb-bdraw.o $(BUILD)/zb-butil.o $(BUILD)/zb-bargs.o $(BUILD)/zc-zpath.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-zplan.uo
+ZBLOBOBJS := $(BUILD)/zb-blobs.o $(BUILD)/zb-blob.o $(BUILD)/zb-binput.o $(BUILD)/zb-bgad.o $(BUILD)/zb-blibs.o $(BUILD)/zb-blibload.o $(BUILD)/zb-bres.o $(BUILD)/zb-bkeys.o $(BUILD)/zb-bmore.o $(BUILD)/zb-bmath.o $(BUILD)/zb-bnext.o $(BUILD)/zb-bfont.o $(BUILD)/zb-amifont.o $(BUILD)/zb-bfpu.o $(BUILD)/zb-btask.o $(BUILD)/zb-btrack.o $(BUILD)/zb-bcore.o $(BUILD)/zb-bmem.o $(BUILD)/zb-bdraw.o $(BUILD)/zb-butil.o $(BUILD)/zb-bargs.o $(BUILD)/zc-zpath.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-zplan.uo
 $(BUILD)/zb-blobs.o: user/zine/blobs.S user/zine/zcf.i user/zine/zlibx.i | $(BUILD)
 	$(CC) $(ASFLAGS) $< -o $@
 # the blob writes low memory (the vectors at 0, ExecBase at 0x800): addresses near 0 are not null pointers to it
@@ -2251,7 +2252,7 @@ $(BUILD)/%.card: $(BUILD)/%.cardelf tools/mkzexe.py tools/mkcarddrv.py tools/che
 	tools/mkzexe.py $< $@.zx
 	python3 tools/mkcarddrv.py $@.zx $@ $<
 # the trace build (tests only, /tests/zine/trace.blob): every library call named on the serial port
-ZTBLOBOBJS := $(BUILD)/zt-blobs.o $(BUILD)/zb-blob.o $(BUILD)/zb-binput.o $(BUILD)/zb-bgad.o $(BUILD)/zb-blibs.o $(BUILD)/zb-blibload.o $(BUILD)/zb-bres.o $(BUILD)/zb-bkeys.o $(BUILD)/zb-bmore.o $(BUILD)/zb-bmath.o $(BUILD)/zb-bnext.o $(BUILD)/zb-bfont.o $(BUILD)/zb-amifont.o $(BUILD)/zb-bfpu.o $(BUILD)/zb-btask.o $(BUILD)/zb-bcore.o $(BUILD)/zb-bmem.o $(BUILD)/zb-bdraw.o $(BUILD)/zb-butil.o $(BUILD)/zb-bargs.o $(BUILD)/zc-zpath.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-zplan.uo
+ZTBLOBOBJS := $(BUILD)/zt-blobs.o $(BUILD)/zb-blob.o $(BUILD)/zb-binput.o $(BUILD)/zb-bgad.o $(BUILD)/zb-blibs.o $(BUILD)/zb-blibload.o $(BUILD)/zb-bres.o $(BUILD)/zb-bkeys.o $(BUILD)/zb-bmore.o $(BUILD)/zb-bmath.o $(BUILD)/zb-bnext.o $(BUILD)/zb-bfont.o $(BUILD)/zb-amifont.o $(BUILD)/zb-bfpu.o $(BUILD)/zb-btask.o $(BUILD)/zb-btrack.o $(BUILD)/zb-bcore.o $(BUILD)/zb-bmem.o $(BUILD)/zb-bdraw.o $(BUILD)/zb-butil.o $(BUILD)/zb-bargs.o $(BUILD)/zc-zpath.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-zplan.uo
 $(BUILD)/zt-blobs.o: user/zine/blobs.S user/zine/zcf.i user/zine/zlibx.i | $(BUILD)
 	$(CC) $(ASFLAGS) -DZINE_TRACE $< -o $@
 $(BUILD)/zine-trace.elf: $(ZTBLOBOBJS) link/user.ld
@@ -2321,13 +2322,14 @@ $(BUILD)/guest.zx: $(BUILD)/guest.uelf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	tools/mkzexe.py --split $< $@ $(STACK_DEFAULT)
 # the prefix tool (15.3): /lib/zine/prefix, run by zine install/uninstall/list as the user
-$(BUILD)/zprefix.uelf: $(BUILD)/gq-prefix.uo $(BUILD)/gq-disks.uo $(BUILD)/gq-dkset.uo $(BUILD)/gq-adf.uo $(BUILD)/gq-zprefix.uo $(BUILD)/cfgfile.uo $(BUILD)/zx-amicat.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/gq-prefix.uo $(BUILD)/gq-disks.uo $(BUILD)/gq-dkset.uo $(BUILD)/gq-adf.uo $(BUILD)/gq-zprefix.uo $(BUILD)/cfgfile.uo $(BUILD)/zx-amicat.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/zprefix.uelf: $(BUILD)/gq-prefix.uo $(BUILD)/gq-disks.uo $(BUILD)/gq-dkset.uo $(BUILD)/gq-dkname.uo $(BUILD)/gq-adf.uo $(BUILD)/gq-zprefix.uo $(BUILD)/cfgfile.uo $(BUILD)/zx-amicat.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/gq-prefix.uo $(BUILD)/gq-disks.uo $(BUILD)/gq-dkset.uo $(BUILD)/gq-dkname.uo $(BUILD)/gq-adf.uo $(BUILD)/gq-zprefix.uo $(BUILD)/cfgfile.uo $(BUILD)/zx-amicat.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 # (a set of disk images, d138: Ahiru's reader of AmigaDOS disks)
 $(BUILD)/gq-adf.uo: ports/ahiru/upstream/core/adf.c ports/ahiru/upstream/core/adf.h ports/ahiru/upstream/core/arc.h | $(BUILD)
 	$(CC) $(UCFLAGS) $(ARC_FLAGS) -Os -c $< -o $@
 $(BUILD)/gq-disks.uo $(BUILD)/gq-dkset.uo $(BUILD)/gq-dksave.uo: $(BUILD)/gq-%.uo: user/zine/%.c user/zine/disks.h user/zine/zvol.h ports/ahiru/upstream/core/adf.h ports/ahiru/upstream/core/arc.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) $(ARC_FLAGS) -Iuser -Os -c $< -o $@
+$(BUILD)/gq-dkname.uo $(BUILD)/gq-prefix.uo: user/zine/dkname.h
 $(BUILD)/zprefix.zx: $(BUILD)/zprefix.uelf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	tools/mkzexe.py $< $@ $(STACK_DEFAULT)
@@ -2454,6 +2456,15 @@ $(BUILD)/zinetests/zdisks: tools/tests/zine/zdisks.c tools/tests/zine/ggadc.S to
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/zdisks-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/zdisks-s.o $(BUILD)/zinetests/zdisks-c.o -o $(BUILD)/zinetests/zdisks.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/zdisks.o $@
+# zboot (d138 9.8): a boot block and what it loads, the first sectors of a test disk that starts itself
+$(BUILD)/zinetests/zboot: tools/tests/zine/zboot.c tools/tests/zine/zboot.S tools/tests/zine/zboot.ld tools/tests/zine/ggadc.S | $(BUILD)
+	@mkdir -p $(BUILD)/zinetests
+	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/zboot.c -o $(BUILD)/zinetests/zboot-c.o $(DEPTO) $(BUILD)/zinetests/zboot-c.o.dep
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/zboot-c.o
+	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/zboot-g.o
+	$(CC) $(ASFLAGS) tools/tests/zine/zboot.S -o $(BUILD)/zinetests/zboot-s.o
+	$(TOOLPREFIX)ld --no-warn-rwx-segments -T tools/tests/zine/zboot.ld $(BUILD)/zinetests/zboot-s.o $(BUILD)/zinetests/zboot-g.o $(BUILD)/zinetests/zboot-c.o -o $(BUILD)/zinetests/zboot.elf
+	$(TOOLPREFIX)objcopy -O binary $(BUILD)/zinetests/zboot.elf $@
 # gsock (25) in C, built as ggfx is
 $(BUILD)/zinetests/gsock: tools/tests/zine/gsock.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests

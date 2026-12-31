@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Sets of disk images (docs/d138-adf.md 8) in FS-UAE: two floppies made by tools/mkdosadf.py, installed with zine install, their
 # first disk's S/Startup-Sequence done by /lib/zine/diskstart in the whole-machine mode, the second one there by its name
-# and as DF1: (tools/tests/zine/zdisks.c checks it from the inside); what cannot be started is refused with a sentence.
+# and as DF1: (tools/tests/zine/zdisks.c checks it from the inside); three disks started from the first one's boot block, read
+# and written by trackdisk.device (section 9; tools/tests/zine/zboot.c).
 cd "$(dirname "$0")/.." || exit 1
 BD=${ZENIX_BUILD:-build}
 make -s BUILD=$BD all >/dev/null 2>&1 || { echo "build failed"; exit 1; }
-make -s BUILD=$BD $BD/zinetests/zdisks >/dev/null 2>&1 || { echo "zdisks does not build"; exit 1; }
+make -s BUILD=$BD $BD/zinetests/zdisks $BD/zinetests/zboot >/dev/null 2>&1 || { echo "zdisks or zboot does not build"; exit 1; }
 OUT=${ZENIX_OUT:-/tmp/zenix-zdisks}; mkdir -p $OUT/1/S $OUT/1/Game $OUT/1/C $OUT/2/data $OUT/3
 cp $BD/zinetests/zdisks $OUT/1/Game/zdisks
 cp $BD/zinetests/zhello $OUT/1/C/Hello
@@ -52,15 +53,28 @@ X
 D=$BD/zinetests/aminet/disks; mkdir -p "$D"
 python3 tools/mkdosadf.py $D/Game1.adf Game1 $OUT/1 && python3 tools/mkdosadf.py --ofs $D/Game2.adf Game2 $OUT/2 &&
     python3 tools/mkdosadf.py --boot own $D/Own.adf Own $OUT/3 &&
-    python3 tools/mkdosadf.py --boot own $D/Intro.adf Intro $OUT/1 || { echo "FAIL the test's disks could not be made"; exit 1; }
+    python3 tools/mkdosadf.py --boot more $D/Intro.adf Intro $OUT/1 || { echo "FAIL the test's disks could not be made"; exit 1; }
 head -c 901120 /dev/zero > $D/Blank.adf
+python3 - tools $BD/zinetests/zboot $D/Boot <<'X' || exit 1     # disks of sectors that say which they are
+import struct, sys
+sys.path.insert(0, sys.argv[1])
+from mkdosadf import bootsum
+code = open(sys.argv[2], 'rb').read()
+assert len(code) <= 64 * 512
+for d in 1, 2, 3:
+    b = bytearray(b''.join(struct.pack('>I', d << 16 | n) * 128 for n in range(1760)))
+    if d == 1:
+        b[:len(code)] = code
+        bootsum(b)
+    open(f'{sys.argv[3]}{d}.adf', 'wb').write(b)
+X
 mkdir -p $OUT/4/S $OUT/4/Things; echo LoadWB > $OUT/4/S/startup-sequence; cp $BD/zinetests/zhello $OUT/4/Things/Tool
 python3 - $OUT/4/Things/Tool.info <<'X'          # an icon's head: magic, version, WBTOOL
 import struct, sys
 d = bytearray(78); struct.pack_into('>HH', d, 0, 0xE310, 1); d[48] = 3; open(sys.argv[1], 'wb').write(d)
 X
 python3 tools/mkdosadf.py $D/Bench.adf Bench $OUT/4 || exit 1
-rm -f $BD/zenix.hdf; make -s BUILD=$BD $BD/zenix.hdf >/dev/null 2>&1
+rm -f $BD/zenix.hdf; make -s BUILD=$BD ROOTHD_SIZE=32M $BD/zenix.hdf >$OUT/hdf.log 2>&1 || { echo "FAIL the disk image could not be made ($OUT/hdf.log)"; exit 1; }
 cat > $OUT/session.txt <<'X'
 wait zenix:/# 120
 send cd /tests/aminet/disks; zine install Game1.adf Game2.adf "My Game"; echo inst-rc=$?\r
@@ -77,14 +91,18 @@ send zine -t "$W/My Game/1/Game/zdisks" one two; echo prog-rc=$?\r
 wait prog-rc=\d 120
 send zine install Game1.adf Game2.adf "My Game"; echo again-rc=$?\r
 wait again-rc=\d 60
-send zine install Own.adf; zine -t $W/Own; echo own-rc=$?\r
+send zine install Boot1.adf Boot2.adf Boot3.adf Boot; zine -t $W/Boot; echo boot-rc=$?\r
+wait boot-rc=\d 180
+send for i in 1 2 3; do cmp Boot$i.adf $W/Boot/$i.adf; done; grep -c WROT $W/Boot/1.adf; zine uninstall Boot; echo wrote-rc=$?\r
+wait wrote-rc=\d 60
+send zine install Own.adf; cat $W/Own/disks; echo own-rc=$?\r
 wait own-rc=\d 60
 send zine list; zine uninstall "My Game"; zine uninstall Own; ls $W; echo un-end\r
 wait (?m)^un-end 60
 send zine install Blank.adf; echo blank-rc=$?\r
 wait blank-rc=\d 60
-send zine uninstall Blank; zine install Intro.adf; cat $W/Intro/disks; zine uninstall Intro; echo intro-rc=$?\r
-wait intro-rc=\d 60
+send zine uninstall Blank; zine install Intro.adf; cat $W/Intro/disks; zine -t $W/Intro; zine uninstall Intro; echo intro-rc=$?\r
+wait intro-rc=\d 120
 send zine install Bench.adf Game2.adf; cat $W/../../../.config/zdesk/amiga; echo bench-rc=$?\r
 wait bench-rc=\d 60
 stop
@@ -117,10 +135,16 @@ check "zine says what it kept" "$s" "^ZINE: kept on the set's disks: 2/"
 n=$(echo "$p" | grep -ac '^zdisks: .* ok$')
 [ "$n" = 22 ] && has '^prog-rc=5' && ok "a program of the set started by its own name has the set's disks" || no "a program of the set: $n ok; $(echo "$p" | tail -5)"
 has '^again-rc=[1-9]' && ok "a second install over a set is refused" || no "a second install: $(part again)"
-has '^own-rc=1' && check "a disk that starts itself is refused with a sentence" "$(part own)" 'its first disk starts itself'
+s=$(part boot); want=$(grep -c '^ *ok("' tools/tests/zine/zboot.c)
+n=$(echo "$s" | grep -ac '^zboot: .* ok$'); b=$(echo "$s" | grep -a '^zboot: .* BAD')
+[ "$n" = $((want + 1)) ] && [ -z "$b" ] && has '^boot-rc=0' && ok "a disk that starts itself: all $n checks" || no "a disk that starts itself: $n of $((want + 1)) ok; $b"
+s=$(part wrote)
+check "zine says which disk was written on" "$(part boot)" "^ZINE: what was written on disk 1 is kept"
+[ "$(echo "$s" | grep -ac 'differ')" = 1 ] && echo "$s" | grep -aq '1.adf.*differ' && echo "$s" | grep -aqx '[1-9][0-9]*' && ok "it is on the set's own first disk, the others as they were" || no "what was written: $s"
+check "a first disk without files starts itself" "$(part own)" '^start disk'
 has '^blank-rc=[0-9]' && ok "a blank image: $(part blank | grep -a '^zine' | head -1)"
 l=$(part intro)
-echo "$l" | grep -aq '^disk 1 files,adf Intro' && ! echo "$l" | grep -aq '^start disk' && ok "a disk with boot code of its own and a script starts by its script, its image kept" || no "own boot code with a script: $l"
+echo "$l" | grep -aq '^disk 1 files,adf Intro' && echo "$l" | grep -aq '^start disk' && echo "$l" | grep -aq '^ds: if and else' && ok "boot code of its own that goes on with AmigaDOS: the script is run" || no "own boot code with a script: $l"
 l=$(part bench)
 check "a disk that opens the Workbench: its programs with icons are in the menu" "$l" "^Tool = zine -t '.*/Bench/1/Things/Tool'"
 u=$(echo "$log" | sed -n '/^own-rc/,/^un-end/p')

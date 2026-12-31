@@ -4,7 +4,7 @@ NAME
     zenith-amiga - Amiga Programs: start ZINE's programs from Zenith
 
 SYNOPSIS
-    zenith-amiga [-v]
+    zenith-amiga [-v] [DISK.adf...]
     zenith-amiga -K
 
 DESCRIPTION
@@ -34,6 +34,17 @@ DESCRIPTION
     it: in a window (Return), or on the whole machine, with that question
     after.
 
+    Add disks... (Ctrl+D) is for a game or a demo that comes on floppies: the
+    images of its disks (ADF files) in a list, the first one starts. Add
+    file... picks one; the others of the same game beside it come along,
+    found by their names (one number or letter differs, after the word disk
+    or at the end), and stand in the order of those. Up, Down and Remove
+    change the list, Name is what the Amiga menu calls it. Files dropped on
+    the window are added too. Add runs zine install (zine(1)); its line is
+    then the chosen one in the list, and Start runs it on the whole machine.
+    DISK.adf... opens this window with those disks: Files does it for an
+    .adf file.
+
     Settings... (Ctrl+S) opens a window on the chosen program's settings;
     each change is made at once by zine set (zine(1)) and holds from the
     program's next start. This program: how it starts (in a window, as
@@ -58,10 +69,10 @@ DESCRIPTION
     the machine over.
 
     Keys: every key is the keys file's (display/keys.h's format: KEYS
-    ACTION a line), ~/.config/zenith-amiga/keys, written with the
-    built-in keys when missing; zenith-amiga -K prints them. The built-in
-    keys: Return start, Ctrl+T whole, Ctrl+O other, Ctrl+S
-    settings, Esc or Ctrl+Q quit, F1 or Help help. Up and Down move in the
+    ACTION a line), ~/.config/zenith-amiga/keys, written with the built-in
+    keys when missing; zenith-amiga -K prints them. The built-in keys:
+    Return start, Ctrl+T whole, Ctrl+O other, Ctrl+S settings, Ctrl+D
+    disks, Esc or Ctrl+Q quit, F1 or Help help. Up and Down move in the
     list.
 
 OPTIONS
@@ -80,6 +91,10 @@ FILES
     /usr/share/zenith/apps/amiga.app          its line in the launcher
 
 NOTES
+    A disk's image is a file of 901,120 or 1,802,240 bytes; a set has at
+    most 12. Two games of a series that differ only in the last number of
+    their names are taken for two disks of one: Remove takes the wrong one
+    out.
     At most 256 programs are listed; a file over 16 KB is not read at all. A
     line that needs the shell (; | & < > $ and the like) is run by sh -c; if
     it mentions zine it is asked about first, as a hand-over. Eight programs

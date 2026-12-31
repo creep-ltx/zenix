@@ -64,6 +64,7 @@ struct ziv { u32 data, code; struct znode *node; };
 #define ZEXEC      0x0800u
 #define ZEXEC_SLOTS 152u                /* exec's vectors up to -912 (the NDK 3.2's exec_lib.fd) */
 #define ZBLANK     0x0B00u              /* the blank Copper list */
+#define ZCOP1      0x0B60u              /* list 1 while no screen is shown: "go on with list 2" */
 #define ZNULLSPR   0x0B80u              /* 16 zero bytes */
 #define ZUSERVEC   0x0BA0u              /* round 13: "jmp zv_crash", where the user vectors 64-255 point */
 #define EB(o, t)   (*(volatile t *)(ZEXEC + (o)))
@@ -222,6 +223,18 @@ void zi_beginio(u8 *io);
 void zi_abort(u8 *io);
 int zi_pending(u8 *io);
 void c_GetSysTime(u32 *tv);
+/* btrack.c (d138 9.4): trackdisk.device on the images of a set of disks that starts from its boot block */
+extern u32 zb_td_base;                  /* 0: there is none */
+void zb_td_init(u32 base);
+u32 zb_td_open(u8 *io, u32 unit);
+void zb_td_close(u8 *io);
+void zb_td_beginio(u8 *io);
+void zb_td_abort(u8 *io);
+int zb_td_pending(const u8 *io);
+void zb_td_key(int disk);               /* Amiga+F1 to F10: that disk of the set into DF0: */
+void zb_td_frame(void);                 /* the vertical blank: a change under way */
+int zb_mine(u32 p, u32 n);              /* blob.c: n bytes at p all in the program's memory */
+int zb_img_read(u32 off, u32 nx, u32 pos, u8 *buf, u32 n);     /* blibs.c */
 /* bmore.c, bmath.c (d29 16.12): the libraries beyond the four (utility and the math ones), the ROM font */
 #define ZB_NXLIB 11                     /* utility, mathffp, mathtrans, mathieeedoubbas/-doubtrans, -singbas/-singtrans,
                                          * diskfont (16.13), keymap, gadtools (16.17), lowlevel (16.18) */

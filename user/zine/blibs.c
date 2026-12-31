@@ -59,12 +59,16 @@ u32 c_SetIntVector(u32 n, struct zint *is)
 }
 
 static struct zlist chains[16];
+/* The autodocs: a chain's first server switches its interrupt on, the last one gone switches it off (MiniDemo's copper
+ * server, d138 9). ZINE's own chains (the CIAs', the vertical blank) and the NMI's, which has no bit of its own, stay. */
 void c_AddIntServer(u32 n, struct zint *is)
 {
     if (n < 16 && chains[n].tailpred) {
         u16 s = INTENAR & 0x4000;
         INTENA = 0x4000;
         c_Enqueue(&chains[n], &is->node);
+        if (n < 14)
+            INTENA = (u16)(0x8000u | 1u << n);
         if (s)
             INTENA = 0xC000;
     }
@@ -81,6 +85,8 @@ void c_RemIntServer(u32 n, struct zint *is)
         for (struct znode *k = chains[c].tailpred ? chains[c].head : 0; k && k->succ; k = k->succ)
             if (k == &is->node) {
                 c_Remove(k);
+                if (c == 4 && !chains[c].head->succ)
+                    INTENA = 0x0010;
                 goto out;
             }
 out:
@@ -240,6 +246,8 @@ u32 c_OpenDevice(const char *name, u32 unit, u8 *io, u32 flags)
         return zi_open(io, zb_kbd_base, unit);  /* binput.c (16.17) */
     if (name && streq(name, "gameport.device"))
         return zi_open(io, zb_gp_base, unit);
+    if (name && zb_td_base && streq(name, "trackdisk.device"))
+        return zb_td_open(io, unit);    /* btrack.c: a set of disk images (d138 9.4) */
     if (name) {
         zb_out(msg, sizeof msg - 1);
         zb_out(name, slen(name));
@@ -260,6 +268,8 @@ void c_CloseDevice(u8 *io)
         zb_con_close(io);
     else if (io && is_zi(io))
         zi_close(io);
+    else if (io && zb_td_base && *(u32 *)(io + ZO_IORequest_io_Device) == zb_td_base)
+        zb_td_close(io);
 }
 
 u32 c_SetFunction(u8 *lib, s32 off, u32 fn)
@@ -811,6 +821,11 @@ bad:;
     }
     return -1;
 }
+int zb_img_read(u32 off, u32 nx, u32 pos, u8 *buf, u32 n)   /* (d138) an image that stayed on the disk: btrack.c */
+{
+    struct zv_ent e = { .off = off, .nx = nx, .name = "a disk's image" };
+    return disk_bytes(&e, pos, buf, n);
+}
 /* a file's bytes for loading: 0 and *f, *size, *ent (~0 for a RAM: file), or -ZE_NOENT; with f &probe only whether
  * it is there (a file on the disk is not read) */
 static const zu8 *probe;
@@ -1169,7 +1184,7 @@ void zb_saves(void)
     struct zv_hdr *h = (struct zv_hdr *)Z.a.vol;
     if (!h->ndisk)
         return;
-    u32 at = (sizeof *h + 3) & ~3u, end = h->size;
+    u32 at = (sizeof *h + 3) & ~3u, end = h->save_end;
     for (int i = 0; i < NRAM; i++) {
         const char *n = ramf[i].name;
         u32 c = 0;
@@ -3813,7 +3828,7 @@ F(Output); F(Input); F(Write); F(Read); F(PutStr); F(VPrintf); F(VFPrintf); F(FP
 F(SetIoErr); F(CompareDates); F(LockDosList); F(UnLockDosList); F(NextDosEntry); F(FindDosEntry); F(GetDeviceProc); F(FreeDeviceProc); F(DeviceProc); F(Delay); F(Execute); F(SystemTagList); F(CloseWorkBench); F(OpenWorkBench); F(rts);
 F(InitStruct); F(MakeLibrary); F(MakeFunctions); F(FindResident); F(InitResident); F(AddLibrary); F(RemLibrary);
 F(SumLibrary); F(AddResource); F(InitSemaphore); F(ObtainSemaphore); F(ReleaseSemaphore); F(AttemptSemaphore);
-F(DeleteFile); F(Rename); F(AudioBeginIO); F(AudioAbortIO); F(ConBeginIO); F(ConAbortIO); F(ViewAddress); F(InpBeginIO); F(ZiBeginIO); F(ZiAbortIO); F(RawKeyConvert); F(PeekQualifier); F(RetA0);
+F(DeleteFile); F(Rename); F(AudioBeginIO); F(AudioAbortIO); F(ConBeginIO); F(ConAbortIO); F(ViewAddress); F(InpBeginIO); F(ZiBeginIO); F(ZiAbortIO); F(TdBeginIO); F(TdAbortIO); F(RawKeyConvert); F(PeekQualifier); F(RetA0);
 X(Supervisor); X(Disable); X(Enable); X(Forbid); X(Permit); X(SetSR); X(GetCC); X(CacheClearU); X(ColdReboot); X(Exit);
 X(SuperState); X(UserState);
 F(RawIOInit); F(RawMayGetChar); F(RawPutChar); F(CreateIORequest); F(DeleteIORequest); F(AddPort); F(RemPort);
@@ -3892,10 +3907,11 @@ static void (*const dos_fn[])(void) = { zs_Rename, zs_Read, zs_Write, zs_Input, 
     zs_DeviceProc, zs_DoPkt, zs_SetAttr, zs_SetAttr, zs_SetAttr, zs_FGetC, zs_UnGetC, zs_FGets,
     zs_AssignLock, zs_AssignPath, zs_AssignPath, zs_AssignAdd, zs_RemAssignList, zs_SystemTagList,
     zs_GetProgramDir, zs_SetProgramDir, zs_CreateDir, zs_WaitForChar };
-static const u16 int_lvo[] = { 792, 78, 210, 612, 198, 66, 252, 246, 606, 204, 72, 150, 270, 60, 300,
+static const u16 int_lvo[] = { 30, 792, 78, 210, 612, 198, 66, 252, 246, 606, 204, 72, 150, 270, 60, 300,
     510, 516, 426, 768, 774, 780,
     474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294, 282, 348, 330, 264, 702, 54, 126, 132 };
-static void (*const int_fn[])(void) = { zs_MoveScreen, /* (ScreenPosition: as MoveScreen, no answer) */ zs_CloseWorkBench, zs_OpenWorkBench, zs_OpenScreenTagList, zs_OpenScreen,
+static void (*const int_fn[])(void) = { zs_rts,    /* (OpenIntuition: it is open) */
+    zs_MoveScreen, /* (ScreenPosition: as MoveScreen, no answer) */ zs_CloseWorkBench, zs_OpenWorkBench, zs_OpenScreenTagList, zs_OpenScreen,
     zs_CloseScreen, zs_ScreenToFront, zs_ScreenToBack, zs_OpenWindowTagList, zs_OpenWindow, zs_CloseWindow,
     zs_ModifyIDCMP, zs_SetPointer, zs_SetPointer, zs_ViewPortAddress,
     zs_LockPubScreen, zs_UnlockPubScreen, zs_GetScreenData, zs_AllocScreenBuffer, zs_FreeScreenBuffer,
@@ -4103,21 +4119,21 @@ void c_TimerAbortIO(u8 *io)
 u32 c_CheckIO(u8 *io)
 {
     zb_timer_poll();
-    return io && pending(io) < 0 && !zb_audio_pending(io) && !zb_con_pending(io) && !zi_pending(io) ? (u32)io : 0;
+    return io && pending(io) < 0 && !zb_audio_pending(io) && !zb_con_pending(io) && !zi_pending(io) && !zb_td_pending(io) ? (u32)io : 0;
 }
 s32 c_WaitIO(u8 *io)
 {
     if (!io)
         return 0;
     u8 *wp = *(u8 **)(io + 14);
-    while (zt_on && wp && (pending(io) >= 0 || zb_audio_pending(io) || zb_con_pending(io) || zi_pending(io)))
+    while (zt_on && wp && (pending(io) >= 0 || zb_audio_pending(io) || zb_con_pending(io) || zi_pending(io) || zb_td_pending(io)))
         c_Wait(wp[15] < 32 ? 1u << wp[15] : 0);  /* more than one task: the reply port's signal (16.16) */
     while (pending(io) >= 0)
         timer_step();
     while (zb_audio_pending(io))        /* an audio write: its interrupt ends it */
         if (EB(ZO_ExecBase_IDNestCnt, s8) >= 0 || !(INTENAR & 0x4000))
             zb_stop(ZH_STOP, ZS_WAIT);
-    while (zb_con_pending(io) || zi_pending(io)) {  /* a read of keys or a port: the vertical blank ends it */
+    while (zb_con_pending(io) || zi_pending(io) || zb_td_pending(io)) {  /* a read of keys or a port: the vertical blank ends it */
         if (!timer_step() && (EB(ZO_ExecBase_IDNestCnt, s8) >= 0 || !(INTENAR & 0x4000) || !(INTENAR & 0x0020)))
             zb_stop(ZH_STOP, ZS_WAIT);
     }
@@ -4142,6 +4158,8 @@ void c_SendIO(u8 *io)
         zb_inp_beginio(io);
     else if (is_zi(io))
         zi_beginio(io);
+    else if (*(u32 *)(io + 20) == zb_td_base && zb_td_base)
+        zb_td_beginio(io);
     else {
         io[31] = (u8)-1;
         zb_io_done(io);
@@ -4160,6 +4178,8 @@ s32 c_DoIO(u8 *io)
         zb_inp_beginio(io);
     else if (is_zi(io))
         zi_beginio(io);
+    else if (*(u32 *)(io + 20) == zb_td_base && zb_td_base)
+        zb_td_beginio(io);
     else
         io[31] = (u8)-1;
     return c_WaitIO(io);
@@ -4174,6 +4194,8 @@ void c_AbortIO(u8 *io)
         zb_con_abort(io);
     else if (io && is_zi(io))
         zi_abort(io);
+    else if (io && *(u32 *)(io + 20) == zb_td_base && zb_td_base)
+        zb_td_abort(io);
 }
 
 void c_AddTime(u32 *d, const u32 *s2)
@@ -4427,6 +4449,21 @@ void zb_libs_init(void)
         l->version = 40;
         l->idstring = (char *)idstr;
         *(i ? &zb_gp_base : &zb_kbd_base) = dev[4 + i] = base;
+    }
+    if (((const struct zv_hdr *)Z.a.vol)->boot) {       /* trackdisk.device (btrack.c, d138 9.4) */
+        static const u16 tlvo[] = { 6, 12, 18, 24, 30, 36 };
+        static void (*const tfn[])(void) = { zs_rts, zs_rts, zs_rts, zs_rts, zs_TdBeginIO, zs_TdAbortIO };
+        static const char tname[] = "trackdisk.device";
+        u32 base = take(6 * 6 + 34) + 6 * 6;
+        zb_jumptable(base, 6, tlvo, tfn, 6);
+        struct zlib *l = (struct zlib *)base;
+        l->node.type = 3;               /* NT_DEVICE */
+        l->node.name = (char *)tname;
+        l->negsize = 36;
+        l->possize = 34;
+        l->version = 40;
+        l->idstring = (char *)idstr;
+        zb_td_init(base);
     }
     zi_init();
     extern u32 zb_tracing;

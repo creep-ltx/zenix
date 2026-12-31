@@ -25,3 +25,16 @@ lcall:
     rts
 1:  movem.l (%sp)+,%d2-%d7/%a2-%a6
     rts
+
+/* bootcall(pc, io, sys, a0): pc called with A1 the request and A6 ExecBase, all else saved; d0 back, its A0 stored */
+    .globl  bootcall
+bootcall:
+    movem.l %d2-%d7/%a2-%a6,-(%sp)
+    move.l  48(%sp),%a0
+    move.l  52(%sp),%a1
+    move.l  56(%sp),%a6
+    jsr     (%a0)
+    move.l  60(%sp),%a1
+    move.l  %a0,(%a1)
+    movem.l (%sp)+,%d2-%d7/%a2-%a6
+    rts

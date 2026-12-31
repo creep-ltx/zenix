@@ -1,17 +1,28 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
 """A small AmigaDOS floppy writer for the tests of disk sets (docs/d138-adf.md 8.11).
-usage: tools/mkdosadf.py [--ofs] [--boot none|std|own] IMAGE VOLUME FOLDER        a folder's files as an ADF
+usage: tools/mkdosadf.py [--ofs] [--boot none|std|own|more] IMAGE VOLUME FOLDER        a folder's files as an ADF
 As a module: Adf(volume, ffs=True, boot='std'), .file(path, data, ...), .dir(path), .link(path, target), .save(name)."""
 import os, struct, sys
 
 STD = bytes.fromhex('43fa00184eaeffa04a80670a20402068001670004e7570ff60fa') + b'dos.library\0'
 OWN = bytes.fromhex('4e7133fc0f0000dff18060f6')      # (any code that is not AmigaDOS's)
 ROOT, SIZE = 880, 1760
+BOOT = {'std': STD, 'own': OWN, 'more': bytes.fromhex('4e71') + STD}     # more: code of its own that goes on as AmigaDOS's does
 
 
 def up(c):
     return c - 32 if 97 <= c <= 122 or 224 <= c <= 254 and c != 247 else c
+
+
+def bootsum(out):
+    """the boot block's sum put into an image"""
+    out[4:8] = bytes(4)
+    s = 0
+    for (w,) in struct.iter_unpack('>I', out[:1024]):
+        s += w
+        s = (s & 0xFFFFFFFF) + (s >> 32)
+    out[4:8] = struct.pack('>I', ~s & 0xFFFFFFFF)
 
 
 class Adf:
@@ -106,14 +117,10 @@ class Adf:
             out[n * 512:n * 512 + 512] = b
         out[0:4] = b'DOS' + bytes([self.ffs])
         if self.boot != 'none':
-            code = STD if self.boot == 'std' else OWN
+            code = BOOT[self.boot]
             out[8:12] = struct.pack('>I', ROOT)
             out[12:12 + len(code)] = code
-            s = 0
-            for (w,) in struct.iter_unpack('>I', out[:1024]):
-                s += w
-                s = (s & 0xFFFFFFFF) + (s >> 32)
-            out[4:8] = struct.pack('>I', ~s & 0xFFFFFFFF)
+            bootsum(out)
         return bytes(out)
 
     def heads(self):

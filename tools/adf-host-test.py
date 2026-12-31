@@ -66,8 +66,11 @@ int main(int c, char **v)
     unsigned at = (sizeof h + 3) & ~3u;
     unsigned char *b = malloc(at + n);          /* (exactly as long as it says: ASAN sees a byte too many) */
     h.nsave = atoi(v[3]);
+    struct zv_img img[ZV_MAXDISK] = { { 0 } };
+    if (c > 4)                                  /* the records are two images of 512 bytes instead: which were written to */
+        h.dirty = atoi(v[4]), img[0].off = at, img[1].off = at + 512, img[0].size = img[1].size = 512;
     memcpy(b, &h, sizeof h), memcpy(b + at, raw, n);
-    printf("%d\n", dk_keep(v[1], &s, b, at + n));
+    printf("%d\n", dk_keep(v[1], &s, b, at + n, img));
     free(b);
     return 0;
 }
@@ -135,6 +138,22 @@ def keep_test():
     lone = [keep([h]) for h in (rec(0, 1, b'x', b'1', nlen=0xFFFFFFF0), rec(0, 1, b'x', b'1', size=0xFFFFFFFF), rec(0, 9, b'x', b'1'),
                                 rec(0, 0, b'x', b'1'), b'ab', rec(0, 1, b'x', b'1', size=5000))] + [keep([], 0xFFFFFFF), keep([rec(0, 1, b'')], 3)]
     check('lengths, kinds and counts past the end: refused', all(r[:2] == (0, '-1') for r in lone) and tree() == was, (lone, tree()))
+    def images(dirty, *there):
+        fresh()
+        for n, size in there:
+            with open(f'{s}/{n}.adf', 'wb') as f:
+                f.write(b'-' * size)
+        with open(f'{T}/recs', 'wb') as f:
+            f.write(b'A' * 512 + b'B' * 512)
+        r = subprocess.run([f'{T}/keep', s, f'{T}/recs', '0', str(dirty)], capture_output=True, timeout=60)
+        return r.returncode, r.stdout.decode().strip().split('\n')[-1], [open(f'{s}/{n}.adf', 'rb').read() for n, _ in there]
+    r = images(2, (1, 512), (2, 512))
+    check('an image written on goes back to its own file, the other stays', r == (0, '1', [b'-' * 512, b'B' * 512]), r)
+    r = images(3, (1, 500), (2, 512))
+    check('an image of another size now is not replaced', r == (0, '-1', [b'-' * 500, b'B' * 512]), r)
+    r = images(0xFFFFFFF0 - (1 << 32), (1, 512), (2, 512))
+    check('images of disks the set has not: nothing', r == (0, '0', [b'-' * 512, b'-' * 512]), r)
+    fresh()
     rnd = random.Random(7)
     base = b''.join([rec(0, 1, b'NEW/a', b'1' * 50), rec(0, 3, b'New'), rec(1, 2, b'x'), rec(0, 1, b'Old', b'n')])
     fine = 0
@@ -248,8 +267,29 @@ def main():
     check('400 damaged disks', not worst, worst)
 
 
+def names():                            # user/zine/dkname.c: what the images' names say
+    with open(f'{T}/nm.c', 'w') as f:
+        f.write('#include "dkhost.h"\n#include "../../user/zine/dkname.h"\nint main(int c, char **v) { char o[32]; (void)c;\n'
+                ' dk_name(v[1], o, sizeof o, atoi(v[3])); int d = dk_order(v[1], v[2]);\n'
+                ' printf("%s|%d|%d", o, dk_mates(v[1], v[2]), (d > 0) - (d < 0)); return 0; }\n')
+    r = subprocess.run(['gcc', '-D_GNU_SOURCE', '-DDKHOST', '-Wall', '-Wextra', '-fsanitize=address,undefined', '-fno-sanitize-recover', '-Itools/host',
+                        f'{T}/nm.c', 'user/zine/dkname.c', '-o', f'{T}/nm'], capture_output=True, text=True)
+    check('dkname.c builds', not r.returncode and not r.stderr, r.stderr)
+    for a, b, n, want in (
+            ('/x (1)/Monkey Island (1990)(Lucas)(Disk 1 of 4).adf', 'Monkey Island (1990)(Lucas)(Disk 2 of 4).adf', 4, 'Monkey Island|1|-1'),
+            ('superfrog2.adf', 'SuperFrog10.adf', 4, 'superfrog|1|-1'), ('Hoi_Saga-Disk1.adf', 'Hoi_Saga-Disk2.ADF', 3, 'Hoi Saga|1|-1'),
+            ('Game b.adf', 'Game a.adf', 2, 'Game|1|1'), ('GameDiskA.adf', 'GameDiskB.adf', 2, 'Game|1|-1'), ('Turrican 2.adf', 'x', 1, 'Turrican 2|0|-1'),
+            ('state of the art.adf', 'state of the ark.adf', 2, 'state of the art|0|1'), ('M (1990)(Disk 1).adf', 'M (1991)(Disk 1).adf', 2, 'M|0|-1'),
+            ('G v1.0 x.adf', 'G v1.1 x.adf', 1, 'G v1.0 x|0|-1'), ('a.adf', 'a.adf', 2, 'a|0|0'), ('Disk1.adf', 'Disk2.adf', 2, 'Disk|1|-1'),
+            ('', '1', 2, '|0|-1'), ('1', '2', 2, '1|0|-1'), ('((((.adf', '.adf', 2, '|0|-1'), ('disk', 'disk', 2, 'disk|0|0'),
+            ('a very long name of a game that never seems to end 1.adf', 'q', 1, 'a very long name of a game tha|0|-1')):
+        r = subprocess.run([f'{T}/nm', a, b, str(n)], capture_output=True, text=True)
+        check(f'the name {a!r} beside {b!r}', r.stdout == want and not r.stderr, f'{r.stdout} {r.stderr[:300]}')
+
+
 try:
     main()
+    names()
 finally:
     shutil.rmtree(T, ignore_errors=True)
 print(f'adf-host-test: {ok} passed, {bad} failed')
