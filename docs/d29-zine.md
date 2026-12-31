@@ -306,7 +306,7 @@ supported" stop** (9.1).
 
 `GfxBase` with: `ActiView` = `&IntuitionBase->ViewLord` (an embedded `struct View`, 5.5, whose `LOFCprList->start`
 points at the blank list, for demos that restore `COP1LC` through it; a program that saves it and later `LoadView`s it,
-or `LoadView`s the `ViewLord`, gets the blank screen back; while no screen is shown list 1 only jumps to list 2, d138 9.5), `copinit` and `LOFlist`/`SHFlist` (the blank list),
+or `LoadView`s the `ViewLord`, gets the blank screen back), `copinit` (list 1, which only jumps to list 2, 16.45) and `LOFlist`/`SHFlist` (the blank list),
 `DisplayFlags`
 (`PAL` or `NTSC` from what Zenix measured, `REALLY_PAL` from the E-clock, *proposed*: 5), `ChipRevBits0` (`HR_AGNUS`
 and `AA_ALICE` from the Agnus/Alice id in VPOSR bits 8-14, `HR_DENISE` and `AA_LISA` from `DENISEID`: an ECS Agnus with
@@ -2826,6 +2826,18 @@ explode.library). `zine` now puts the libraries listed in the prefix's `Installe
 name in the prefix's own `SYS/Libs`, never by the path in the list. One that does not fit beside the program's files is left out, and that is said. Gadgets, classes and fonts are not (fonts: 16.13).
 
 **Checks:** `zcase` run a second time with zt.library added and not in its folder (`tools/zine-emu-test.sh`).
+
+### 16.45 A screen's Copper list is list 2, and AvailMem keeps d1 (2026-12-31)
+New Stubb City (Domark's 3D Construction Kit) writes its own Copper list to COP1LC and opens a screen afterwards, to draw through. On AmigaOS its list stays: graphics writes COP1LC once at the boot
+(`gb_copinit`, which goes on with list 2) and hands the shown screen's list, `gb_LOFlist`, to COP2LC every frame. *Measured* on AmigaOS 3.1 with a list that asks for the Copper interrupt: it still
+runs after OpenScreen, ScreenToBack, ScreenToFront, MoveScreen, RethinkDisplay, LoadView (of a View and of 0) and CloseScreen, and a list in `gb_LOFlist` runs only while COP1LC is `gb_copinit`.
+ZINE wrote its screens' lists to COP1LC, so the game's title was a grey screen. Now everything ZINE shows is list 2, COP1LC is written only when the program is started, and `gb_copinit` is that list 1.
+A new list takes effect with the next frame, as there. Not as there: a COP2LC the program writes itself stays until the next change of view (d138 9).
+
+The game was still grey: its Copper list lay in fast RAM. Its own allocator calls `AvailMem` with the memory type in d1 and then `AllocMem` without setting d1 again. `AvailMem` leaves d1 as it
+was (*measured* on 3.1 and 3.2 with eleven types), and does so here now, in a window too; before, d1 came back 0 and every such request got fast RAM.
+
+**Checks:** `znext` step 9: a list in COP1LC before OpenScreen runs after it, and stops when `gb_copinit` is put back; `gcalls`: AvailMem's d1.
 
 ## 17. Questions for the owner (what ZINE should be)
 

@@ -2765,8 +2765,7 @@ static void show_screen(u8 *sc)
     Z.shown = (u32)sc;
     zb_screen_frame();                  /* the RasInfo's offsets and BitMap (16.13) */
     lof_set((u32)c);
-    COP1LC = (u32)c;
-    COPJMP1 = 0;
+    COP2LC = (u32)c;                    /* from the next frame on; a program's own list 1 stays (16.45) */
 }
 
 u32 c_OpenScreenTagList(const u8 *ns, const u32 *tags)
@@ -3332,7 +3331,7 @@ void zb_lof_frame(void)
         BPLCON3 = 0x0C00;
         BPLCON4 = 0x0011;
     }
-    COP1LC = own ? l : Z.shown ? *(u32 *)(Z.shown + SC_SIZEOF + 68) : ZBLANK;
+    COP2LC = own ? l : Z.shown ? *(u32 *)(Z.shown + SC_SIZEOF + 68) : ZBLANK;
 }
 void zb_screen_frame(void)
 {
@@ -4725,7 +4724,7 @@ void zb_libs_init(void)
     *(u32 *)(cpr + ZO_cprlist_start) = ZBLANK;
     *(u32 *)(IB_VIEWLORD(ib) + ZO_View_LOFCprList) = cpr;
     *(u32 *)(gb + ZO_GfxBase_ActiView) = IB_VIEWLORD(ib);
-    *(u32 *)(gb + ZO_GfxBase_copinit) = ZBLANK;
+    *(u32 *)(gb + ZO_GfxBase_copinit) = ZCOP1;
     *(u32 *)(gb + ZO_GfxBase_LOFlist) = ZBLANK;
     *(u32 *)(gb + ZO_GfxBase_SHFlist) = ZBLANK;
     /* the display's facts as AmigaOS 3.2.1 has them (guest.c gfx_facts, measured): PAL and REALLY_PAL, or NTSC; the

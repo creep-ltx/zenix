@@ -1681,6 +1681,8 @@ static void check_keeps(void)
 {
     u32 o = keeps(Gfx, -456), w = keeps(Gfx, -228), d = keeps(Gfx, -462);
     ok("blitter calls keep registers", !(o | w | d), o << 8 | w, d);
+    u32 m = keeps(Sys, -216);           /* AvailMem leaves the memory type in d1 (measured on 3.1 and 3.2; d29 16.45) */
+    ok("AvailMem keeps d1", !(m & 2), m, 0);
 }
 /* AssignLock, AssignAdd, RemAssignList, AssignPath (d29 16.26): this program's own folder, then RAM: after it */
 static u32 there(const char *p)

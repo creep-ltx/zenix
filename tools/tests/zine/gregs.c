@@ -12,7 +12,8 @@ void *memcpy(void *d, const void *s, unsigned long n) { u8 *p = d; const u8 *q =
 static void pr(const char *f, u32 a, u32 b, u32 c, u32 d) { u32 v[4] = { a, b, c, d }; C(Dos, -954, _r[D1] = (u32)f, _r[D2] = (u32)v); }
 #define X 0xFFFFFFFFu
 #define M0 0x11110000u
-/* X: a marker there. Prints for d0 d1 a0 a1: k kept, 0 zero, d the same as d0's answer, - changed */
+/* An argument that may be kept is never 0: a register lost to 0 would look kept (AvailMem's d1 did, d29 16.45).
+ * X: a marker there. Prints for d0 d1 a0 a1: k kept, 0 zero, d the same as d0's answer, - changed */
 static u32 go(const char *n, u8 *base, s32 lvo, u32 d0, u32 d1, u32 a0, u32 a1, u32 d2, u32 d3, u32 a2)
 {
     u32 r[7] = { d0 == X ? M0 : d0, d1 == X ? M0 + 2 : d1, a0 == X ? M0 + 4 : a0, a1 == X ? M0 + 6 : a1, d2, d3, a2 }, o[4];
@@ -44,14 +45,14 @@ int gmain(void)
     u32 b = go("AllocSignal", Sys, -330, X, X, X, X, 0, 0, 0);
     go("Signal", Sys, -324, 1u << (b & 31), X, X, me, 0, 0, 0);
     go("Wait", Sys, -318, 1u << (b & 31), X, X, X, 0, 0, 0);
-    go("SetSignal", Sys, -306, 0, 0, X, X, 0, 0, 0);
+    go("SetSignal", Sys, -306, 0, 1u << 30, X, X, 0, 0, 0);
     go("FreeSignal", Sys, -336, b, X, X, X, 0, 0, 0);
     go("SetTaskPri", Sys, -300, 0, X, X, me, 0, 0, 0);
     u32 m = go("AllocMem", Sys, -198, 64, 0x10001, X, X, 0, 0, 0);
     go("FreeMem", Sys, -210, 64, X, X, m, 0, 0, 0);
     m = go("AllocVec", Sys, -684, 64, 0x10001, X, X, 0, 0, 0);
     go("FreeVec", Sys, -690, X, X, X, m, 0, 0, 0);
-    go("AvailMem", Sys, -216, X, 0, X, X, 0, 0, 0);
+    go("AvailMem", Sys, -216, X, 2, X, X, 0, 0, 0);
     go("TypeOfMem", Sys, -534, X, X, X, (u32)msg, 0, 0, 0);
     go("CopyMem", Sys, -624, 20, X, (u32)n1, (u32)n2, 0, 0, 0);
     li[0] = (u32)&li[1], li[1] = 0, li[2] = (u32)&li[0];
@@ -85,8 +86,8 @@ int gmain(void)
     go("RectFill", Gfx, -306, 2, 2, X, (u32)rpt, 30, 30, 0);
     go("WritePixel", Gfx, -324, 5, 5, X, (u32)rpt, 0, 0, 0);
     go("ReadPixel", Gfx, -318, 5, 5, X, (u32)rpt, 0, 0, 0);
-    go("SetRast", Gfx, -234, 0, X, X, (u32)rpt, 0, 0, 0);
-    go("BltClear", Gfx, -300, 1600, 0, X, pl, 0, 0, 0);
+    go("SetRast", Gfx, -234, 1, X, X, (u32)rpt, 0, 0, 0);
+    go("BltClear", Gfx, -300, 1600, 1, X, pl, 0, 0, 0);
     go("WaitTOF", Gfx, -270, X, X, X, X, 0, 0, 0);
     C(Gfx, -228);
     char *as = (char *)C(Dos, -534);
@@ -110,7 +111,7 @@ int gmain(void)
     go("PolyDraw", Gfx, -336, 2, X, (u32)xy, (u32)rpt, 0, 0, 0);
     go("WaitBlit", Gfx, -228, X, X, X, X, 0, 0, 0);
     it[0] = 1, *(char **)(it + 12) = "abc";
-    go("PrintIText", Int, -216, 0, 0, (u32)rpt, (u32)it, 0, 0, 0);
+    go("PrintIText", Int, -216, 3, 1, (u32)rpt, (u32)it, 0, 0, 0);
     go("IntuiTextLen", Int, -330, X, X, (u32)it, X, 0, 0, 0);
     go("FindTagItem", Util, -30, 0x80000001u, X, (u32)tg, X, 0, 0, 0);
     go("FindTagItem no", Util, -30, 7, X, (u32)tg, X, 0, 0, 0);

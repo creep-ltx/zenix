@@ -388,11 +388,43 @@ main:
     SAY     m_dos
     /* ---- graphics ---- */
     STEP    9                   /* a PAL hires screen: GetVPModeID, ModeNotAvailable */
+    moveq   #12,%d0             /* first a Copper list of our own in COP1LC (it asks for the Copper interrupt): the screen's */
+    moveq   #2,%d1              /* list is list 2, so ours still runs once the screen is open (d29 16.45); MEMF_CHIP */
+    move.l  4.w,%a6
+    jsr     LVO_AllocMem(%a6)
+    move.l  %d0,%d4
+    beq     fail
+    move.l  %d4,%a0
+    move.l  #0x009C8010,(%a0)+
+    move.l  #0xFFFFFFFE,(%a0)
+    move.l  %d4,0xDFF080
     lea     scrtags(%pc),%a1
     sub.l   %a0,%a0
     CALL    V_int, LVO_OpenScreenTagList
     move.l  %d0,V_sc(%a4)
     beq     fail
+    CALL    V_gfx, LVO_WaitTOF
+    jsr     LVO_WaitTOF(%a6)
+    move.w  #0x0010,0xDFF09C    /* INTREQ: COPER cleared */
+    jsr     LVO_WaitTOF(%a6)
+    jsr     LVO_WaitTOF(%a6)
+    jsr     LVO_WaitTOF(%a6)
+    move.w  0xDFF01E,%d0
+    btst    #4,%d0
+    beq     fail
+    move.l  38(%a6),0xDFF080    /* gb_copinit: the system's list 1 again, and ours no more */
+    jsr     LVO_WaitTOF(%a6)
+    jsr     LVO_WaitTOF(%a6)
+    move.w  #0x0010,0xDFF09C
+    jsr     LVO_WaitTOF(%a6)
+    jsr     LVO_WaitTOF(%a6)
+    move.w  0xDFF01E,%d0
+    btst    #4,%d0
+    bne     fail
+    move.l  %d4,%a1
+    moveq   #12,%d0
+    move.l  4.w,%a6
+    jsr     LVO_FreeMem(%a6)
     move.l  V_gfx(%a4),%a6      /* gb_LOFlist: the shown screen's Copper list, its display window in it (d29 16.42) */
     move.l  50(%a6),%a0
     moveq   #63,%d0

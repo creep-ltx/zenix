@@ -284,7 +284,9 @@ static void chips_for_program(void)
     *c++ = 0x08A, *c++ = 0;
     *c++ = 0xFFFF, *c++ = 0xFFFE;
     zmemset((void *)ZNULLSPR, 0, 16);
+    COP1LC = ZCOP1;
     zb_blank_view();
+    COPJMP1 = 0;
     for (unsigned i = 4; i < 32; i++)   /* (0-3 stay the console's: a program without colours of its own is read on black) */
         ((volatile u16 *)0xDFF180)[i] = (u16)def_scr(i);
     ADKCON = 0x7FFF;
@@ -294,12 +296,11 @@ static void chips_for_program(void)
     DMACON = 0x8000 | 0x0200 | 0x0100 | 0x0080 | 0x0040 | 0x0020;   /* master, planes, Copper, blitter, sprites */
 }
 
-/* the display as LoadView(NULL) leaves it (5.3): the blank list, the chips' display state the OS's defaults */
+/* the display as LoadView(NULL) leaves it (5.3): the blank list, the chips' display state the OS's defaults. Everything
+ * ZINE shows is list 2: COP1LC is written once at the start, so a list of the program's own there stays (16.45) */
 void zb_blank_view(void)
 {
     COP2LC = ZBLANK;
-    COP1LC = ZCOP1;
-    COPJMP1 = 0;
     BPLCON0 = 0x0200;
     BPLCON2 = 0;
     if (Z.aga) {

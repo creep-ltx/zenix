@@ -363,7 +363,7 @@ gs_SetSR:
     CF  gs_Deallocate, c_Deallocate, 3, %a0, %a1, %d0
     CF  gs_AllocMem, zx_AllocMem, 2, %d0, %d1
     CFK gs_FreeMem, %d0/%a1, zx_FreeMem, 2, %a1, %d0
-    CFK gs_AvailMem, %a0, g_AvailMem, 1, %d1
+    CFK gs_AvailMem, %d1/%a0, g_AvailMem, 1, %d1
     CFK gs_Insert, %a0, c_Insert, 3, %a0, %a1, %a2
     CFK gs_AddHead, %a0, c_AddHead, 2, %a0, %a1
     CF  gs_AddTail, c_AddTail, 2, %a0, %a1

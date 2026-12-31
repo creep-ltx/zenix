@@ -760,7 +760,7 @@ zb_putch:
     CF  zs_AllocMem, zx_AllocMem, 2, %d0, %d1
     CF  zs_AllocAbs, c_AllocAbs, 2, %d0, %a1
     CFK zs_FreeMem, %d0/%a1, zx_FreeMem, 2, %a1, %d0
-    CFK zs_AvailMem, %a0, c_AvailMem, 1, %d1
+    CFK zs_AvailMem, %d1/%a0, c_AvailMem, 1, %d1
     CF  zs_AllocEntry, c_AllocEntry, 1, %a0
     CF  zs_FreeEntry, c_FreeEntry, 1, %a0
     CFK zs_Insert, %a0, c_Insert, 3, %a0, %a1, %a2

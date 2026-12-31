@@ -9,7 +9,7 @@ FindPort       0--k
 AllocSignal    --k-
 Signal         -0-k
 Wait           kkk-
-SetSignal      -k--
+SetSignal      -0--
 FreeSignal     k-k-
 SetTaskPri     -kkk
 AllocMem       -0-d
@@ -60,7 +60,7 @@ GetAPen        -kkk
 EraseRect      ----
 PolyDraw       ---k
 WaitBlit       kkkk
-PrintIText     -k--
+PrintIText     -0--
 IntuiTextLen   --0-
 FindTagItem    --k-
 FindTagItem no 00--
