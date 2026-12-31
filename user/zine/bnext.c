@@ -170,13 +170,14 @@ void c_BltClear(u8 *mem, u32 count, u32 flags)
  * MoveSprite(vp a0, ss a1, x d0, y d1) (-426), GetExtSpriteA(es a2, tags a1) (-930), AllocSpriteDataA(bm a2, tags a1)
  * (-1020), ChangeExtSpriteA(vp a0, old a1, new a2, tags a3) (-1026), FreeSpriteData(es a2) (-1032).
  * A SimpleSprite: posctldata 0, height 4, x 6, y 8, num 10; an ExtSprite adds es_wordwidth 12 and es_flags 14.
- * Hardware sprites 1-7 are handed out first (0 is the mouse pointer's, as intuition keeps it; ZINE shows no pointer, so
- * a program asking for 0 by number gets it too). A sprite's data is shown through zg_spr (the screen's Copper list
+ * Hardware sprite 0 is the mouse pointer's, as intuition keeps it, until the program calls FreeSprite(0); the lowest free
+ * number is handed out first (measured on 3.1 and 3.2, d57 29.12). A sprite's data is shown through zg_spr (the screen's Copper list
  * points the sprite there each frame, blibs.c zg_spr_show); 16-pixel sprites, and on AGA 32 and 64 (FMODE's sprite
  * bits, zg_sprfm: all sprites have the width of the widest one taken). ---- */
 u32 zg_spr[8];                          /* each sprite's data, 0: the null sprite */
 u16 zg_sprfm;                           /* FMODE's sprite width bits: 0, 0x4 (32), 0xC (64) */
 static u8 sprites_taken, spr_ext;       /* taken; taken by GetExtSpriteA */
+static u8 spr_sys = 1;                  /* 1: sprite 0 is the pointer's */
 static u8 spr_ww[8];                    /* the data's width in words (1, 2, 4) */
 static u8 *spr_ss[8];                   /* the ExtSprite shown (its partner moves with it) */
 static u8 spr_att;                      /* bit n: sprite n+1 is n's attached partner */
@@ -209,11 +210,10 @@ static s32 spr_take(s32 num, int pair, u32 ww)
             return -1;
     if (num < -1 || num > 7 || (pair && num >= 0 && (num & 1)))
         return -1;
-    static const u8 order[8] = { 1, 2, 3, 4, 5, 6, 7, 0 }, porder[4] = { 2, 4, 6, 0 };
     for (int k = 0; k < (num >= 0 ? 1 : pair ? 4 : 8); k++) {
-        s32 i = num >= 0 ? num : pair ? porder[k] : order[k];
+        s32 i = num >= 0 ? num : pair ? 2 * k : k;
         u32 m = (pair ? 3u : 1u) << i;
-        if (!(sprites_taken & m)) {
+        if (!((sprites_taken | spr_sys) & m)) {
             sprites_taken |= (u8)m;
             for (s32 j = i; j <= i + pair; j++)
                 spr_ww[j] = (u8)ww, spr_ss[j] = 0;
@@ -233,6 +233,8 @@ s32 c_GetSprite(u8 *ss, s16 num)
 }
 void c_FreeSprite(s16 num)
 {
+    if (!num)
+        spr_sys = 0;
     if (num < 0 || num > 7 || !(sprites_taken & (1u << num)))
         return;
     sprites_taken &= (u8)~(1u << num);

@@ -1240,7 +1240,7 @@ static u32 c12(u16 v);
  * screen of the display's own does not show them: said once ---- */
 #define NSPR (8 + ZGELS_VS)              /* the hardware's, then zgels.library's VSprites (23.24: their words and colours) */
 static struct zspr { u8 *ss; struct zs *s; s16 x, y; u16 h; const u16 *img, *col; } sprs[NSPR];
-static u8 sprs_taken = 1;               /* (0 is the mouse pointer's) */
+static u8 sprs_taken = 1, spr_sys = 1;  /* (0 is the mouse pointer's until FreeSprite(0), as on 3.1 and 3.2) */
 static R spr_rect(const struct zspr *p) /* where it is on the BitMap */
 {
     int w = 16 << (p->s->super ? 2 : p->s->hires ? 1 : 0), x = p->x + p->s->rx, y = p->y + p->s->ry;
@@ -1278,8 +1278,8 @@ s32 c_GetSprite(u8 *ss, s16 num)
 {
     s32 n = num;
     if (n < 0)
-        for (n = 1; n < 8 && (sprs_taken >> n & 1); n++) ;
-    if (n > 7 || (n && (sprs_taken >> n & 1)))
+        for (n = 0; n < 8 && (sprs_taken >> n & 1); n++) ;
+    if (n > 7 || (sprs_taken >> n & 1))
         n = -1;
     if (ss)
         P16(ss, 10) = (u16)n;
@@ -1298,7 +1298,9 @@ static void spr_off(struct zspr *p)
 }
 void c_FreeSprite(s16 n)
 {
-    if (n > 0 && n < 8)
+    if (!n)
+        spr_sys = 0;
+    if (n >= 0 && n < 8)
         spr_off(&sprs[n]), sprs_taken &= (u8)~(1u << n);
 }
 static void spr_said(const struct zs *s)
@@ -1334,7 +1336,7 @@ void c_MoveSprite(u8 *vp, u8 *ss, s16 x, s16 y)
     P16(ss, 6) = (u16)x, P16(ss, 8) = (u16)y;
     u32 n = P16(ss, 10);
     struct zs *s = vp ? of_vpcm(vp) : front_scr;
-    if (!n || n > 7 || !(sprs_taken >> n & 1))
+    if ((!n && spr_sys) || n > 7 || !(sprs_taken >> n & 1))
         return;
     struct zspr *p = &sprs[n];
     spr_off(p);

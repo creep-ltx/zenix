@@ -2226,7 +2226,7 @@ misses). Host-tested (`tools/host/zine-test.sh`, two more zh_lean cases).
 **Sprites** (graphics; the RKRM Libraries' sprite chapter and the NDK 3.2's autodocs for what each call does,
 graphics/sprite.h for the structures, the AHRM and the AGA documents for SPRxPOS/SPRxCTL and FMODE; `user/zine/bnext.c`).
 Asked for by Loonies' Impossible and The Morning Trip (AllocSpriteDataA).
-- `GetSprite` (-408, 16.13) and `FreeSprite` (-414) as before (1-7 first, 0 the pointer's last); `ChangeSprite` (-420)
+- `GetSprite` (-408, 16.13) and `FreeSprite` (-414) as before (0 is the pointer's until it is freed: d57 29.12); `ChangeSprite` (-420)
   shows the data at the sprite; `MoveSprite` (-426) writes the two control words from x and y in the ViewPort's
   resolution (hires and superhires halved and quartered, interlace halved, the ViewPort's offsets and the display
   window's corner $2C/$81 added; a SimpleSprite one pixel to the left, as the autodoc's BUGS section says), the

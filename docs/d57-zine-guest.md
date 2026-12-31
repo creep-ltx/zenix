@@ -5255,3 +5255,12 @@ Checked by `gcalls long templates and lists` and `arguments as on AmigaOS`. *See
 ### 29.11 An alert's list without an end (2026-12-31)
 QuadraComposer's text for `DisplayAlert` lacks the 0 that ends the list, so what follows in the program is read as more lines, at places outside the box, where an Amiga shows
 nothing. The requester ends at the first line outside the box now, and two texts at one height share a line.
+
+### 29.12 Sprite 0 (2026-12-31)
+Solar System Wars asks for all eight sprites by number and wants 1 to 7: it stops when it is given 0 too. On AmigaOS sprite 0 is the pointer's, so `GetSprite` refuses it until
+the program calls `FreeSprite(0)`; after that the lowest free number comes first (measured on 3.1 and 3.2, the same). Both modes do so now. Checked by `gcalls sprite numbers`.
+
+### 29.13 A window with a Requester stays active (2026-12-31)
+A program's Requester is a window of its own on the desktop (23.28), and its focus came while it was being opened, before ZINE had noted whose it was: the program was told that
+its window was no longer active (`IDCMP_INACTIVEWINDOW`), which AmigaOS does not say, since the requester is in the window. Solar System Wars then went to the background. It is
+known from the start now. Checked by `ggad`.

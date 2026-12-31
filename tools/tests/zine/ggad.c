@@ -283,7 +283,7 @@ int gmain(void)
     *(u16 *)(bool_gad + 12) = 0, *(u16 *)(bool_gad + 14) = 1, *(u16 *)(bool_gad + 16) = 1;  /* HCOMP, RELVERIFY, BOOL */
     *(u32 *)(bool_gad + 18) = (u32)bborder, *(u32 *)(bool_gad + 26) = (u32)btext, *(u16 *)(bool_gad + 38) = 13;
     *(u32 *)g = (u32)bool_gad;
-    u32 idcmp = 0x40 | 0x20 | 0x10 | 0x100 | 0x200 | 0x200000 | 0x400000 | 0x2000000 | 0x4 | 0x8 | 0x80 | 0x1000;
+    u32 idcmp = 0x40 | 0x20 | 0x10 | 0x100 | 0x200 | 0x200000 | 0x400000 | 0x2000000 | 0x4 | 0x8 | 0x80 | 0x1000 | 0x80000;
     u32 wt[] = { TAG(1), 40, TAG(2), 30, TAG(3), 480, TAG(4), 150, TAG(0xB), (u32)"ggad: GadTools in a guest",
                  TAG(7), idcmp, TAG(9), glist, TAG(0x1F), 1, TAG(0x20), 1, TAG(0x21), 1, TAG(0x26), 1, 0 };
     u8 *w = (u8 *)C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt);
@@ -447,6 +447,10 @@ int gmain(void)
                 break;
             case 0x80:                  /* REQSET, REQCLEAR */
                 pr("ggad: reqset\n", 0, 0, 0, 0);
+                break;
+            case 0x80000:               /* INACTIVEWINDOW: not for its own Requester (29.13) */
+                if (*(u32 *)(w + 36))
+                    pr("ggad: left\n", 0, 0, 0, 0);
                 break;
             case 0x1000:
                 pr("ggad: reqclear %ld %ld\n", *(u16 *)(req + 28) & 0x2000, *(u32 *)(w + 36) != 0, 0, 0);

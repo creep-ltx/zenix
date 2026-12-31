@@ -1662,6 +1662,23 @@ static void check_mkdir(void)
     ok("create dir", r == 0xFF, r, C(Dos, -132));
 }
 /* GetPrefs and GetDefPrefs: the default Preferences, as many bytes as asked for (d29 16.34) */
+/* the sprites' numbers: 0 is the pointer's until it is freed, then the lowest first (measured on 3.1 and 3.2, d57 29.12) */
+static void check_sprites(void)
+{
+    static const signed char ask[] = { 0, 1, 1, 8, 6, 6 }, got[] = { -1, 1, -1, -1, 6, -1 };
+    u32 bad = 0;
+    for (int i = 1; i < 8; i++)
+        C(Gfx, -414, _r[D0] = (u32)i);                  /* FreeSprite */
+    for (int i = 0; i < 6; i++)
+        bad |= (u32)((s16)C(Gfx, -408, _r[D0] = (u32)(s32)ask[i]) != got[i]) << i;
+    C(Gfx, -414, _r[D0] = 1);
+    bad |= (u32)((s16)C(Gfx, -408, _r[D0] = ~0u) != 1) << 6;
+    C(Gfx, -414);
+    bad |= (u32)((s16)C(Gfx, -408, _r[D0] = ~0u) != 0 || (s16)C(Gfx, -408, _r[D0] = ~0u) != 2) << 7;
+    for (int i = 1; i < 8; i++)
+        C(Gfx, -414, _r[D0] = (u32)i);
+    ok("sprite numbers", !bad, bad, 0);
+}
 static void check_prefs(void)
 {
     static u8 b[240];
@@ -1878,6 +1895,7 @@ int gmain(void)
         check_prefs();
         check_flags();
         check_readargs();
+        check_sprites();
         check_intserver();
         if (!drawing)
             check_cutcopy();
@@ -1939,6 +1957,7 @@ int gmain(void)
     check_prefs();
     check_flags();
     check_readargs();
+    check_sprites();
     check_intserver();
     if (!drawing)
         check_cutcopy();

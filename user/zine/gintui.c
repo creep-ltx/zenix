@@ -907,7 +907,9 @@ static void pointer(struct gw *g, const u16 *rows, s32 h, s32 x, s32 y)
         p->image[2 * i] = rows[2 * i], p->image[2 * i + 1] = rows[2 * i + 1];
     gx_wreq(g, DPY_WIN_SET, WS_POINTER, (u32)p, 0);
 }
-static u8 as_part;                      /* the window being opened is a Requester's (gx_req_open) */
+static struct gw *part_of;              /* the window being opened is the Requester part_req's, over this one (gx_req_open):
+                                         * known from the start, its focus comes while it opens (29.13) */
+static u8 *part_req;
 u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
 {
     s32 x = 0, y = 0, W = 0, H = 0, iw = 0, ih = 0, minw = 0, minh = 0, maxw = 0, maxh = 0;
@@ -1014,6 +1016,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     if (!m)
         return 0;
     memset(g, 0, sizeof *g);
+    g->parent = part_of, g->req = part_req;
     g->scr = s == pubscr ? 0 : s;
     g->dri = sdri;
     g->pens = s == pubscr ? gx_pens : (u16 *)P32(sdri, 4);
@@ -1100,7 +1103,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     d.flags = (u16)((fl & WFLG_REPORTMOUSE ? WF_MOTION : 0) | (fl & WFLG_RMBTRAP ? WF_RMB : 0) |
                     (fl & WFLG_ACTIVATE ? 0 : WF_NOFOCUS) |
                     ((fl & (0x100 | WFLG_ACTIVATE)) == 0x100 ? WF_BACK : 0) |    /* WFLG_BACKDROP (22.19) */
-                    (as_part ? WF_PART : 0));
+                    (part_of ? WF_PART : 0));
     d.x = (short)x, d.y = (short)y, d.w = (unsigned short)W, d.h = (unsigned short)H;
     if (fl & WFLG_SIZEGADGET) {
         P32(w, WD_Flags) |= WFLG_HASZOOM;       /* a window with a size gadget has a zoom gadget too (23.4, measured) */
@@ -2079,14 +2082,14 @@ struct gw *gx_req_open(u8 *r, struct gw *p)
         x = x + W > p->cw ? p->cw - W : x, y = y + H > p->ch ? p->ch - H : y;
         x = x < 0 ? 0 : x, y = y < 0 ? 0 : y;
     }
-    gx_req_scr = p->scr, as_part = 1;
+    gx_req_scr = p->scr, part_of = p, part_req = r;
     u8 *w = (u8 *)gx_open_internal(S16(p->w, WD_LeftEdge) + x, S16(p->w, WD_TopEdge) + y, W, H, 0, 0,
                                    WFLG_BORDERLESS | WFLG_ACTIVATE | WFLG_RMBTRAP | (P32(p->w, WD_Flags) & WFLG_REPORTMOUSE), 0);
-    gx_req_scr = 0, as_part = 0;
+    gx_req_scr = 0, part_of = 0, part_req = 0;
     struct gw *c = gx_gw_of(w);
     if (!c)
         return 0;
-    c->parent = p, c->req = r, c->rx = (s16)x, c->ry = (s16)y;
+    c->rx = (s16)x, c->ry = (s16)y;
     for (u32 *l = (u32 *)(P32(w, WD_WScreen) + SC_FirstWindow); *l; l = (u32 *)(*l + WD_NextWindow))
         if (*l == (u32)w) {             /* (not a window the program should meet on the screen's list) */
             *l = P32(w, WD_NextWindow);
