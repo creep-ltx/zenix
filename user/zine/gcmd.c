@@ -386,6 +386,7 @@ static int one(struct cmdrun *r, const char *s, u32 n, u32 in, u32 out, int asyn
             if (lk ? !g_AssignAdd(r->ac.name, lk) : !g_AssignPath(r->ac.name, r->ac.dir[i]))
                 *rc = RETURN_FAIL;
         }
+        gx_set_assign(r->ac.name);
         return 0;
     }
     int k = words(r, s + r->c.args, r->c.arglen);

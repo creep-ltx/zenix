@@ -4,6 +4,7 @@
  * a descriptor: NFD is 16), processes made by CreateNewProc. Written from the AmigaDOS Manual and the RKRM's dos
  * autodocs (behaviour), the NDK's names and numbers. */
 #include "guest.h"
+#include "disks.h"
 #include "zprefix.h"
 #include "zpath.h"
 
@@ -65,7 +66,8 @@ u32 g_SetIoErr(u32 e)
 #define NASSIGN 48                      /* 19 of ZINE's own, 12 common, 12 of the program (27.2), some for itself */
 #define PMAX 256
 #define NDIR 12                         /* (LIBS: starts with four, and programs add theirs) */
-static struct { char name[32]; char *dir[NDIR]; } as[NASSIGN];  /* dir: each its own block; 0: none */
+static struct { char name[32]; u8 mine; char *dir[NDIR]; } as[NASSIGN];    /* dir: each its own block; 0: none. mine: made while a set of disks
+                                         * runs, for the programs it starts too */
 static const char *adir(int i, int k) { return as[i].dir[k] ? as[i].dir[k] : ""; }
 static void adir_free(int i, int k)
 {
@@ -87,7 +89,7 @@ static void as_drop(int i)
 {
     for (int k = 0; k < NDIR; k++)
         adir_free(i, k);
-    as[i].name[0] = 0;
+    as[i].name[0] = as[i].mine = 0;
 }
 static char prefix[PMAX], progdir[PMAX];
 static char wbdir[PMAX];                /* the user's Workbench folder, PREFIX/Workbench (23); "": none */
@@ -128,6 +130,20 @@ static void assign(const char *name, const char *d0, const char *d1)
     strcpy(as[k].name, name);
     if (d1)
         adir_set(k, 1, d1);
+}
+
+/* ---- a set of disks (docs/d138-adf.md 8.7): each disk a volume of its own, its root the set's folder NUMBER ---- */
+static struct vol { char *root; char name[32]; u32 node; } *vols;       /* node: its entry in dos's list; 0: no set */
+static int nvol;
+/* the volume an absolute path lies on: its number, or -1 (Zenix's own tree) */
+static int vol_of(const char *p)
+{
+    for (int i = 0; i < nvol; i++) {
+        u32 l = strlen(vols[i].root);
+        if (!strncmp(p, vols[i].root, l) && (!p[l] || p[l] == '/'))
+            return i;
+    }
+    return -1;
 }
 
 static int as_find(const char *n);
@@ -207,6 +223,120 @@ static void read_assigns(void)
             gx_say("%s/assigns: a line that is not NAME: FOLDER", prefix);
     }
     free(buf);
+}
+static void nocase(char *path);
+/* a set of disks (d138 8.7): path is a set's folder (2), or a program inside a set or one started by a set's (1); else 0.
+ * Its disks are the volumes from now on: SYS: is disk 1, whose C, S, L, Libs, Fonts and Devs come before the usual ones; DF0: is
+ * disk 1 and then the others (a name that is not on it is looked for on them), DF1: ... the others; a name of ZINE's own stays ZINE's */
+int gx_set(const char *path, char *root, u32 max)
+{
+    static const char *const no[] = { "SYS", "PROGDIR", "C", "S", "L", "DEVS", "LIBS", "FONTS", "ENV", "ENVARC", "LOCALE", "T", "RAM", "CLIPS",
+                                      "Zenix", "NIL", "CON", "RAW", 0 };
+    static const char *const fr[][2] = { { "C", "C" }, { "S", "S" }, { "L", "L" }, { "LIBS", "Libs" }, { "FONTS", "Fonts" }, { "DEVS", "Devs" } };
+    struct dk_set *ds = malloc(sizeof *ds);
+    char *p = malloc(PMAX), *q = malloc(2 * PMAX);
+    struct ustat st;
+    int kind = 0;
+    if (!ds || !p || !q)
+        gx_die("starting", zwhy("out of memory"));
+    if (zrealpath(path, p, PMAX) >= 0) {
+        kind = dk_read(p, ds) ? 2 : 0;
+        for (char *e = p + strlen(p); !kind && (e = strrchr(p, '/')) != 0 && e > p; ) {         /* ".../2/x": the folder before the number */
+            *e = 0;
+            char *b = strrchr(p, '/');
+            int k = b && b > p ? atoi(b + 1) : 0;
+            if (k < 1 || k > DK_MAX || (u32)snprintf(q, 8, "%d", k) != strlen(b + 1) || strcmp(q, b + 1))
+                continue;
+            *b = 0;
+            if (dk_read(p, ds) && k <= ds->n)
+                kind = 1;
+            else
+                *b = '/';
+        }
+    }
+    const char *env = getenv("ZINE_SET");
+    if (!kind && env && strlen(env) < PMAX && dk_read(env, ds))
+        strcpy(p, env), kind = 1;
+    if (!kind)
+        goto out;
+    if (kind == 2 && (ds->way == DK_WAY_DISK || !(ds->d[0].kind & DK_FILES)))
+        gx_die(path, "its first disk starts itself, which needs the whole machine: zine -t");
+    setenv("ZINE_SET", p, 1);
+    vols = (struct vol *)gx_alloc((u32)ds->n * sizeof *vols, MEMF_PUBLIC | MEMF_CLEAR);
+    if (!vols)
+        gx_die("starting", zwhy("out of memory"));
+    for (int i = 0; i < ds->n; i++) {
+        char n[8];
+        if ((u32)snprintf(q, PMAX, "%s/%d", p, i + 1) >= PMAX || !(vols[i].root = strdup(q)))
+            gx_die(p, zwhy("name too long"));
+        snprintf(n, sizeof n, "DF%d", i);
+        if (sys_stat(q, &st) < 0)       /* (an image only: nothing to read as files) */
+            sys_mkdir(q);
+        assign(n, q, 0);
+        const char *v = ds->d[i].vol;
+        int own = !v[0] || strlen(v) >= sizeof vols[i].name;
+        for (int k = 0; !own && no[k]; k++)
+            own = strlen(no[k]) == strlen(v) && ieq(no[k], v, strlen(v));
+        for (int k = 0; !own && k < i; k++)
+            own = strlen(vols[k].name) == strlen(v) && ieq(vols[k].name, v, strlen(v));
+        strcpy(vols[i].name, own ? n : v);
+        if (!own)
+            assign(v, q, 0);
+        if (i)
+            assign_add(as_find("DF0"), q);
+    }
+    nvol = ds->n;
+    assign("SYS", vols[0].root, 0);
+    for (u32 i = 0; i < sizeof fr / sizeof fr[0]; i++) {
+        snprintf(q, PMAX, "%s/%s", vols[0].root, fr[i][1]);
+        nocase(q);
+        if (sys_stat(q, &st) < 0 || (st.mode & S_IFMT) != S_IFDIR)
+            continue;
+        char *l = malloc(strlen(q) + 16);
+        if (l)
+            sprintf(l, "%s: \"%s\"", fr[i][0], q), assign_line(l, 1);
+        free(l);
+    }
+    for (char *a = getenv("ZINE_SETAS") ? strdup(getenv("ZINE_SETAS")) : 0, *l = a, *e; l && *l; l = e) {     /* the assigns the script made */
+        if ((e = strchr(l, '\n')) != 0)
+            *e++ = 0;
+        char *c = strchr(l, ':');
+        if (c && assign_line(l, 0) && (*c = 0, as_find(l)) >= 0)
+            as[as_find(l)].mine = 1;
+    }
+    if (root)
+        snprintf(root, max, "%s", vols[0].root);
+out:
+    free(ds), free(p), free(q);
+    return kind;
+}
+/* an assign made by a command (gcmd.c), or taken away: the programs a set starts get it too (an assign is the whole system's on
+ * an Amiga). In the environment, one line each as the assigns file's */
+void gx_set_assign(const char *name)
+{
+    int i = nvol ? as_find(name) : -1;
+    if (!nvol)
+        return;
+    if (i >= 0)
+        as[i].mine = 1;
+    u32 n = 1;
+    for (i = 0; i < NASSIGN; i++)
+        for (int k = 0; as[i].name[0] && as[i].mine && k < NDIR && as[i].dir[k]; k++)
+            n += (k ? 0 : strlen(as[i].name) + 2) + strlen(as[i].dir[k]) + 3;
+    char *o = malloc(n), *q = o;
+    if (!o)
+        return;
+    *q = 0;
+    for (i = 0; i < NASSIGN; i++) {
+        if (!as[i].name[0] || !as[i].mine)
+            continue;
+        q += sprintf(q, "%s:", as[i].name);
+        for (int k = 0; k < NDIR && as[i].dir[k]; k++)
+            q += sprintf(q, " \"%s\"", as[i].dir[k]);
+        *q++ = '\n', *q = 0;
+    }
+    setenv("ZINE_SETAS", o, 1);
+    free(o);
 }
 /* the program's own settings (27.2): its section "[PATH]" of PREFIX/programs, after the section of the program that
  * started it (ZINE_PARENT: its assigns only) */
@@ -399,6 +529,14 @@ static int join(char *out, u32 max, const char *dir, const char *rest)
         u32 l = e ? (u32)(e - r) : strlen(r);
         const char *part = l ? r : "..";
         u32 pl = l ? l : 2;
+        char *up = !l && nvol ? strrchr(out, '/') : 0;
+        if (up && up > out) {           /* (a set's disks: whole paths, so the place can be compared with the disk's root) */
+            *up = 0, n = (u32)(up - out);
+            if (!e)
+                break;
+            r = e + 1;
+            continue;
+        }
         if (n + 1 + pl >= max)
             return -ENAMETOOLONG;
         if (n && out[n - 1] != '/')
@@ -546,6 +684,7 @@ int gx_wpath(const char *a, char *out, u32 max)
 
 /* an Amiga name as a Zenix path: "NAME:rest" through the assigns (each folder of NAME in turn, the first that holds
  * it), ":rest" on SYS:, a name without a volume relative to the current directory's lock (or Zenix's own) */
+static const char *lk_abs(u32 lk, char *buf);
 static int path2(const char *a, char *out, u32 max);
 /* (23.28) a volume or assign nobody has: the program's own folder, when it has that name or holds what is asked for there,
  * from now on: the assign its installer was to make (the whole machine does so too). Else its name is kept for the last line */
@@ -559,6 +698,16 @@ static int own_volume(const char *a, u32 nl, char *out, u32 max)
     memcpy(n, a, nl), n[nl] = 0;
     if (strchr(n, '/'))
         return 0;
+    for (int i = 0; a[nl + 1] && i < nvol; i++) {       /* (d138 8.5: a disk of the set that has what is asked for) */
+        if (join(out, max, vols[i].root, a + nl + 1))
+            continue;
+        nocase(out);
+        if (sys_lstat(out, &st) < 0 || vol_of(out) != i)
+            continue;
+        gx_say("%s: is not among the disks: taken as %s:, which has %s", n, vols[i].name, a + nl + 1);
+        assign(n, vols[i].root, 0);
+        return as_find(n) >= 0;
+    }
     const char *b = strrchr(progdir, '/');
     b = b ? b + 1 : progdir;
     int own = progdir[0] && strlen(b) == nl && ieq(b, a, nl);
@@ -592,23 +741,32 @@ int gx_path(const char *a, char *out, u32 max)
     u[n] = 0;
     return path2(u, out, max);
 }
+/* rest onto the folder base: -ENOENT when it climbs over the root of the disk base is on (a set's) */
+static int under(char *out, u32 max, const char *base, const char *rest)
+{
+    int v = vol_of(base), r = join(out, max, base, rest);
+    if (r)
+        return r;
+    if (v >= 0 && vol_of(out) != v)
+        return -ENOENT;
+    nocase(out);
+    return 0;
+}
 static int path2(const char *a, char *out, u32 max)
 {
     const char *c = strchr(a, ':');
-    if (!c) {
+    u32 nl = c ? (u32)(c - a) : 0;
+    if (!nl) {
         u8 *t = THIS;
         u32 cd = is_proc(t) ? P32(t, ZO_Process_pr_CurrentDir) : 0;
-        const char *base = cd ? (const char *)((cd << 2) + ZO_FileLock_SIZEOF) : ".";
-        int r = join(out, max, base, a);
-        if (!r)
-            nocase(out);
-        return r;
-    }
-    u32 nl = (u32)(c - a);
-    if (!nl) {
-        int r = join(out, max, adir(0, 0), c + 1);   /* (as[0] is SYS:, set first) */
-        if (!r)
-            nocase(out);
+        char *b = nvol ? malloc(PMAX) : 0;
+        const char *base = b ? lk_abs(cd, b) : cd ? (const char *)((cd << 2) + ZO_FileLock_SIZEOF) : ".";
+        if (c) {                        /* ":x": the root of the disk the current folder is on; else SYS: (as[0], set first) */
+            int v = b ? vol_of(base) : -1;
+            base = v >= 0 ? vols[v].root : adir(0, 0);
+        }
+        int r = under(out, max, base, c ? c + 1 : a);
+        free(b);
         return r;
     }
     for (int i = 0; i < NASSIGN; i++) {
@@ -616,18 +774,14 @@ static int path2(const char *a, char *out, u32 max)
             continue;
         for (int k = 0; k < NDIR && as[i].dir[k]; k++) {   /* the first folder holding it; none: the first (a new
                                                              * file goes there, as AmigaDOS's multi-assigns) */
-            int r = join(out, max, adir(i, k), c + 1);
+            int r = under(out, max, adir(i, k), c + 1);
             if (r)
                 return r;
-            nocase(out);
             struct ustat st;
             if (!as[i].dir[1] || sys_lstat(out, &st) >= 0)
                 return 0;
         }
-        int r = join(out, max, adir(i, 0), c + 1);
-        if (!r)
-            nocase(out);
-        return r;
+        return under(out, max, adir(i, 0), c + 1);
     }
     if (nl == 3 && ieq(a, "NIL", 3) && !c[1]) {
         snprintf(out, max, "/dev/null");
@@ -988,7 +1142,8 @@ static u32 lock_new(const char *path, s32 mode)
     P32(l, ZO_FileLock_fl_Access) = (u32)mode;
     P32(l, ZO_FileLock_fl_Key) = n;
     P32(l, ZO_FileLock_fl_Task) = (u32)gx_vport;
-    P32(l, ZO_FileLock_fl_Volume) = gx_vol >> 2;        /* (FileMaster reads its volume's name through it, 23.19) */
+    int v = nvol && path[0] == '/' ? vol_of(path) : -1;
+    P32(l, ZO_FileLock_fl_Volume) = (v >= 0 ? vols[v].node : gx_vol) >> 2;      /* (FileMaster reads its volume's name through it, 23.19) */
     memcpy(l + ZO_FileLock_SIZEOF, path, n);
     return (u32)l >> 2;
 }
@@ -1166,6 +1321,9 @@ u32 g_Examine(u32 lk, u8 *fib)
     const char *z = lk_abs(lk, abs), *b = strrchr(z, '/') + 1;
     if (!*b)                            /* the top: the volume's name, ST_ROOT (23.23) */
         b = "Zenix", P32(fib, ZO_FileInfoBlock_fib_DirEntryType) = P32(fib, ZO_FileInfoBlock_fib_EntryType) = 1;
+    int v = vol_of(z);
+    if (v >= 0 && !z[strlen(vols[v].root)])
+        b = vols[v].name, P32(fib, ZO_FileInfoBlock_fib_DirEntryType) = P32(fib, ZO_FileInfoBlock_fib_EntryType) = 1;
     fib_name(fib, b);
     /* the RWED bits are set when NOT allowed (AmigaOS's protection), from the owner's Unix bits */
     u32 prot = (st.mode & 0400 ? 0 : 8) | (st.mode & 0200 ? 0 : 5) | (st.mode & 0100 || !dir ? 0 : 2);
@@ -1619,7 +1777,8 @@ u32 g_ParentDir(u32 lk)
     char b[PMAX], p[PMAX];
     snprintf(p, sizeof p, "%s", lk_abs(lk, b));
     char *s = strrchr(p, '/');
-    if (!s || !strcmp(p, "/"))
+    int v = vol_of(p);
+    if (!s || !strcmp(p, "/") || (v >= 0 && !p[strlen(vols[v].root)]))
         return 0;
     s[s == p] = 0;
     return lock_new(p, SHARED_LOCK);
@@ -1636,6 +1795,11 @@ u32 g_NameFromLock(u32 lk, char *buf, u32 len)
         u32 l = strlen(adir(i, 0));
         if (l > 1 && !strncmp(z, adir(i, 0), l) && (z[l] == 0 || z[l] == '/'))
             best = "RAM", rest = z + l + (z[l] == '/');
+    }
+    int v = vol_of(z);
+    if (v >= 0) {
+        u32 l = strlen(vols[v].root);
+        best = vols[v].name, rest = z + l + (z[l] == '/');
     }
     if (!buf || (u32)snprintf(buf, len, "%s:%s", best, rest) >= len) {
         ioerr(212);
@@ -1683,6 +1847,9 @@ u32 g_Rename(const char *a, const char *b)
     int r = gx_wpath(a, p, sizeof p);
     if (r >= 0)
         r = gx_wpath(b, q, sizeof q);
+    struct ustat st;
+    if (r >= 0 && strcmp(p, q) && sys_lstat(q, &st) >= 0)       /* (AmigaDOS never renames over a file; Zenix's rename would) */
+        r = -EEXIST;
     int was = r >= 0 ? gx_inst_was(q) : 0;
     if (r >= 0 && (r = sys_rename(p, q)) >= 0) {
         fh_moved(p, q);
@@ -1715,13 +1882,16 @@ u32 g_SetComment(const char *name, const char *c) { (void)name, (void)c; return 
 u32 g_Info(u32 lk, u32 *id)
 {
     struct ustatfs f;
-    (void)lk;
+    char b[PMAX];
+    int v = nvol ? vol_of(lk_abs(lk, b)) : -1;
     if (!id || sys_statfs(&f) < 0)
         return 0;
     zmemset(id, 0, 36);
     id[2] = 82;                         /* ID_VALIDATED */
     id[3] = f.blocks, id[4] = f.blocks - f.bfree, id[5] = f.bsize;
     id[6] = 0x444F5301;                 /* "DOS\1" */
+    if (v >= 0)
+        id[1] = (u32)v, id[7] = vols[v].node >> 2;
     return (u32)-1;
 }
 u32 g_IsFileSystem(const char *n) { char p[PMAX]; return gx_path(n, p, sizeof p) >= 0 ? (u32)-1 : 0; }
@@ -1765,7 +1935,8 @@ s32 g_SameLock(u32 l1, u32 l2)
     if (!l1 || !l2)
         return -1;
     const char *a = (const char *)((l1 << 2) + ZO_FileLock_SIZEOF), *b = (const char *)((l2 << 2) + ZO_FileLock_SIZEOF);
-    return strcmp(a, b) ? 1 : 0;        /* one volume: Zenix's single tree */
+    char x[PMAX], y[PMAX];
+    return !strcmp(a, b) ? 0 : nvol && vol_of(lk_abs(l1, x)) != vol_of(lk_abs(l2, y)) ? -1 : 1;      /* (else one volume: Zenix's single tree) */
 }
 /* GetProgramName(buf d1, len d2) (-576): the CLI's cli_CommandName (a BSTR), as take-over's c_GetProgramName; cut:
  * DOSFALSE and ERROR_LINE_TOO_LONG; without a CLI ERROR_OBJECT_WRONG_TYPE */
@@ -2284,13 +2455,14 @@ u32 g_RemAssignList(const char *name, u32 lk)
 #define DLT_DIRECTORY 1
 #define DLT_VOLUME 2
 #define LDF_DEVICES 4                   /* dos/dosextens.h: LDF_READ 1, LDF_WRITE 2 */
+#define DLT_DEVICE 0
 #define LDF_VOLUMES 8
 #define LDF_ASSIGNS 16
 static u8 *dl_mem;
 static u32 dl_size;
 static u32 dl_type_ok(u32 t, u32 fl)
 {
-    return (t == DLT_DIRECTORY && (fl & LDF_ASSIGNS)) || (t == DLT_VOLUME && (fl & LDF_VOLUMES));
+    return (t == DLT_DEVICE && (fl & LDF_DEVICES)) || (t == DLT_DIRECTORY && (fl & LDF_ASSIGNS)) || (t == DLT_VOLUME && (fl & LDF_VOLUMES));
 }
 static u8 *dosinfo;                     /* the RootNode's: programs older than LockDosList walk the list from there */
 static int dl_locks;                    /* the list is made again only when no LockDosList holds it */
@@ -2316,13 +2488,18 @@ u32 g_LockDosList(u32 fl)
         if (!as[i].name[0] || !strcmp(as[i].name, "PROGDIR"))
             continue;
         u8 *e = (u8 *)gx_vol;
-        if (!e || strcmp(as[i].name, "Zenix")) {
+        for (int v = 0; v < nvol; v++)  /* (a disk of the set) */
+            if (!strcmp(as[i].name, vols[v].name) && !strcmp(adir(i, 0), vols[v].root))
+                e = (u8 *)vols[v].node;
+        if (!e || (e == (u8 *)gx_vol && strcmp(as[i].name, "Zenix"))) {
             e = dl_mem + k++ * (DOL_SIZEOF + 36);
             u8 *bs = e + DOL_SIZEOF;
             u32 l = strlen(as[i].name);
             bs[0] = (u8)l;
             memcpy(bs + 1, as[i].name, l);
             P32(e, DOL_Type) = DLT_DIRECTORY;
+            if (nvol && l > 2 && l < 5 && ieq(as[i].name, "DF", 2) && as[i].name[2] <= '9')     /* the drives */
+                P32(e, DOL_Type) = DLT_DEVICE, P32(e, ZO_DosList_dol_Task) = (u32)gx_vport;
             P32(e, DOL_Name) = (u32)bs >> 2;
         }
         P32(e, DOL_Next) = 0;
@@ -2360,6 +2537,17 @@ void gx_dos_root(u8 *port)
     P32(v, DOL_Type) = DLT_VOLUME, P32(v, DOL_DiskType) = 0x444F5301;   /* as Info's */
     P32(v, ZO_DosList_dol_Task) = (u32)gx_vport, P32(v, DOL_Name) = (u32)s >> 2;
     gx_vol = (u32)v;
+    for (int i = 0; i < nvol; i++) {
+        u8 *e = (u8 *)gx_alloc(DOL_SIZEOF + 36, MEMF_PUBLIC | MEMF_CLEAR);
+        if (!e)
+            gx_die("starting", zwhy("out of memory"));
+        strcpy((char *)e + DOL_SIZEOF + 1, vols[i].name);
+        gx_latin1((char *)e + DOL_SIZEOF + 1);
+        e[DOL_SIZEOF] = (u8)strlen((char *)e + DOL_SIZEOF + 1);
+        P32(e, DOL_Type) = DLT_VOLUME, P32(e, DOL_DiskType) = 0x444F5301;
+        P32(e, ZO_DosList_dol_Task) = (u32)gx_vport, P32(e, DOL_Name) = (u32)(e + DOL_SIZEOF) >> 2;
+        vols[i].node = (u32)e;
+    }
     g_LockDosList(0), g_UnLockDosList(0);
 }
 u32 g_NextDosEntry(u32 dl, u32 fl)

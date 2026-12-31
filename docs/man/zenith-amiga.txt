@@ -40,8 +40,10 @@ DESCRIPTION
     found by their names (one number or letter differs, after the word disk
     or at the end), and stand in the order of those. Up, Down and Remove
     change the list, Name is what the Amiga menu calls it. Files dropped on
-    the window are added too. Add runs zine install (zine(1)); its line is
-    then the chosen one in the list, and Start runs it on the whole machine.
+    the window are added too. Runs says how it will start: on the whole
+    machine (most games and demos need that) or in a window, for one that
+    keeps to AmigaOS's own calls; Settings changes it later. Add runs zine
+    install (zine(1)); its line is then the chosen one in the list.
     DISK.adf... opens this window with those disks: Files does it for an
     .adf file.
 

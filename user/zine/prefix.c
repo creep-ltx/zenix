@@ -506,7 +506,7 @@ static int entries(const char *prog, int icons)     /* icons: only programs with
                 if (pass == 0)
                     tools += t;
                 else if (tools || icons ? t : n < MAXTOOLS)
-                    n += menu_add(nm[i], p, icons == 2 ? 2 : t);
+                    n += menu_add(nm[i], p, t);
                 else if (!tools && !icons)
                     dprintf(1, "zine: install: %s: not in the Amiga menu (at most %d programs without icons)\n", p,
                             MAXTOOLS);
@@ -1158,7 +1158,8 @@ static void own_boot(const char *name, const struct dk_set *s)
                    "hardware itself, which ZINE cannot give it\n", name);
 }
 
-static int install_disks(int n, char **img, const char *want)
+/* win (-g): it starts as a guest, in the desktop's windows, where its first disk allows that */
+static int install_disks(int n, char **img, const char *want, int win)
 {
     struct dk_set s = { 0 };
     char name[40];
@@ -1192,7 +1193,9 @@ static int install_disks(int n, char **img, const char *want)
     if (sys_rename(tmp, dest) < 0)
         fail(dest, zwhy("cannot be made"));
     tmp[0] = 0;
-    menu_add(name, dest, 2);
+    if (win && s.way)
+        dprintf(1, "%s: its first disk starts itself, which needs the whole machine: it does not start in a window\n", name);
+    menu_add(name, dest, win && !s.way ? 0 : 2);
     char *one = pj(dest, "1");
     disk_tools(one, plain || s.way);
     free(one);
@@ -1225,10 +1228,13 @@ static int run_disks(int n, char **img, char *opt)
     char *dir = pj(tmp, name);
     if (sys_mkdir(tmp) < 0 || sys_mkdir(dir) < 0)
         fail(tmp, zwhy("cannot be made"));
+    int win = opt && !strcmp(opt, "-g");
     unpack_set(n, img, dir, name, &s);
+    if (win && s.way)
+        fail(name, "its first disk starts itself, which needs the whole machine: zine without -g");
     own_boot(name, &s);
     unlock();                           /* (another install leaves the folder alone while this process lives: stale()) */
-    char *av[] = { "zine", "-t", opt ? opt : dir, opt ? dir : 0, 0 };
+    char *av[] = { "zine", win ? "-g" : "-t", opt && !win ? opt : dir, opt && !win ? dir : 0, 0 };
     signal(SIGTERM, pass_on);
     signal(SIGHUP, pass_on);
     child = sys_spawn("/bin/zine", av, 0);
@@ -1950,7 +1956,7 @@ static void unlock(void)
     sys_unlink(lockp);
 }
 
-static const char USAGE[] = "usage: zine install [-c] [-t] [-s SCRIPT] ARCHIVE [NAME] | zine install DISK.adf... [NAME]\n"
+static const char USAGE[] = "usage: zine install [-c] [-t] [-s SCRIPT] ARCHIVE [NAME] | zine install [-g] DISK.adf... [NAME]\n"
                             "       zine uninstall NAME | zine list\n"
                             "       zine add FILE... | zine workbench [FOLDER | none]\n"
                             "       zine assign [NAME: FOLDER... | NAME: none]\n"
@@ -1968,7 +1974,7 @@ int main(int argc, char **argv)
         ru = !strcmp(verb, "run");      /* zine's own word for zine DISK.adf...: run OPTION|- DISK.adf... */
     if (se && argc > 2 && (!strcmp(argv[2], "-l") || !strcmp(argv[2], "--")))
         byl = argv[2][1] == 'l', argc--, argv++;
-    int copy = 0, text = 0;
+    int copy = 0, text = 0, win = 0;
     const char *which = 0;
     if (ins)
         for (; argc > 2 && argv[2][0] == '-' && argv[2][1]; argc--, argv++) {
@@ -1980,6 +1986,8 @@ int main(int argc, char **argv)
                 copy = 1;
             else if (!strcmp(argv[2], "-t"))
                 text = 1;
+            else if (!strcmp(argv[2], "-g"))
+                win = 1;
             else if (!strcmp(argv[2], "-s") && argc > 3)
                 which = argv[3], argc--, argv++;
             else
@@ -1988,7 +1996,7 @@ int main(int argc, char **argv)
     int nd = 0;                         /* disk images: a set (d138); one more word is its name */
     while (ins && !copy && !text && !which && 2 + nd < argc && dk_image(argv[2 + nd]))
         nd++;
-    if ((ins && (argc < 3 || argc > (nd ? 3 + nd : 4))) || (un && argc != 3) || (ls && argc != 2) || (wb && argc > 3) || (ad && argc < 3) || (ru && argc < 4) ||
+    if ((win && !nd) || (ins && (argc < 3 || argc > (nd ? 3 + nd : 4))) || (un && argc != 3) || (ls && argc != 2) || (wb && argc > 3) || (ad && argc < 3) || (ru && argc < 4) ||
         (as && argc == 3) || (se && (argc < 3 || argc == 4)) || !(ins || un || ls || wb || ad || as || se || ru))
         zusage(USAGE);
     if (zp_where(prefix, sizeof prefix) < 0)
@@ -2018,7 +2026,7 @@ int main(int argc, char **argv)
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
     signal(SIGHUP, on_sig);
-    int r = ru ? run_disks(argc - 3, argv + 3, argv[2][1] ? argv[2] : 0) : se ? set(argv[2], argv[3], argv + 4, argc - 4, byl) : as ? assign(argv[2], argv + 3, argc - 3) : ad ? add(argc - 2, argv + 2) : wb ? workbench(argv[2]) : ins && nd ? install_disks(nd, argv + 2, argc == 3 + nd ? argv[2 + nd] : 0) : ins ? install(argv[2], argc == 4 ? argv[3] : 0, which, copy, text) : uninstall(argv[2], 0);
+    int r = ru ? run_disks(argc - 3, argv + 3, argv[2][1] ? argv[2] : 0) : se ? set(argv[2], argv[3], argv + 4, argc - 4, byl) : as ? assign(argv[2], argv + 3, argc - 3) : ad ? add(argc - 2, argv + 2) : wb ? workbench(argv[2]) : ins && nd ? install_disks(nd, argv + 2, argc == 3 + nd ? argv[2 + nd] : 0, win) : ins ? install(argv[2], argc == 4 ? argv[3] : 0, which, copy, text) : uninstall(argv[2], 0);
     cleanup();
     if (r < 0)
         zusage(USAGE);

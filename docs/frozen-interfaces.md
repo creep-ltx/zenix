@@ -761,7 +761,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   window|full|none | start window|shell|machine]` and what it prints (`assign ...`, `stack N`, `screen WAY`, `start WAY` lines); `zine assign NAME: FOLDER...`
   with several folders; the prefix's file `programs`: `[PATH]` sections with `assign NAME: FOLDER...` and `stack N` lines, `#` comments, an unknown line
   passed over with a word. A line of the Amiga menu file belongs to its program's path. The variable `ZINE_PARENT` is between ZINE's own parts, not frozen.
-- **Sets of disks (2026-12-31; docs/d138-adf.md 8):** `zine install DISK.adf... [NAME]`, `zine -t SET [PROGRAM [ARGS...]]`; in the prefix
+- **Sets of disks (2026-12-31; docs/d138-adf.md 8):** `zine install [-g] DISK.adf... [NAME]`, `zine [-g | -c | -l] DISK.adf...`, `zine -g SET`, `zine -t SET [PROGRAM [ARGS...]]`; in the prefix
   `Work/NAME/disks` (`disk NUMBER KINDS VOLUME` lines in order, KINDS `files`, `adf` or `files,adf`, VOLUME in UTF-8 to the line's end, `-` none; `start
   files|disk`; `#` comments; a line whose first word is not known is skipped), the disks' folders `1`, `2`, ... and `NUMBER.adf`. `start disk`: from disk 1's boot block. Amiga+F1 to F10 put a disk into
   DF0: then. ZINE's volume (`zvol.h`) and `diskstart -b` are between ZINE's own parts, not frozen.

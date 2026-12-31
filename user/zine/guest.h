@@ -562,6 +562,8 @@ extern u32 gx_own_stack;
 void gx_own_settings(const char *path);     /* the program's section of PREFIX/programs (27.2) */
 void gx_inst_note(char kind, const char *path, const char *to);        /* ... what the call did, for its list */
 void gx_inst_rc(int rc);
+int gx_set(const char *path, char *root, u32 max);      /* gdos.c (d138 8.7): a set of disks: 2 its folder, 1 a program of it, 0 none */
+void gx_set_assign(const char *name);
 void gx_user_startup(void);             /* gdos.c (26.2): S:User-Startup's assigns */
 int gx_in_wb(const char *path);         /* a Zenix path in the user's Workbench folder */
 void gx_progdir(const char *dir);

@@ -1210,7 +1210,10 @@ static void bases(void)
 /* ---- the kernel's faults (K2) and Unix signals ---- */
 void gx_need(const char *what, u32 pc)
 {
-    dprintf(2, "zine: %s needs the whole machine (%s at %x): zine -t %s\n", G.name, what, pc, G.name);
+    const char *set = getenv("ZINE_SET");       /* (d138 8.7) a set of disks starts as one */
+    int once = set && strstr(set, "/Work/.inst-") != 0;
+    dprintf(2, "zine: %s needs the whole machine (%s at %x): zine %s%s\n", G.name, what, pc,
+            once ? "without -g" : "-t ", once ? "" : set ? set : G.name);
     sys_exit(3);
     __builtin_unreachable();
 }
@@ -1788,6 +1791,7 @@ static void ask_file(int rc, int argc, char **argv)
         sys_exit_handing(ST_HANDED | pid, pid);
 }
 
+#define DISKSTART "/lib/zine/diskstart"
 static const char USAGE[] = "usage: /lib/zine/guest [--zine PID] [-w] PROGRAM [ARGS...] (run by zine -g and zine -w)\n";
 int main(int argc, char **argv)
 {
@@ -1826,14 +1830,26 @@ int main(int argc, char **argv)
     signals();
     gx_dos_init();
     gx_intui_init();
+    static char root[256];
+    const char *what = path;
+    if (gx_set(path, root, sizeof root) == 2) {         /* (d138 8.7) its first disk's script, by the starter; as from a Shell */
+        static char nm[256];
+        if (zrealpath(path, nm, sizeof nm) < 0)
+            gx_die(path, zwhy("name too long"));
+        what = nm, path = DISKSTART, wb = 0;
+        G.name = strrchr(nm, '/') + 1;
+        if (sys_chdir(root) < 0)
+            gx_die(root, zwhy("cannot be read"));
+    }
     G.seglist = load(path);
     char dir[256];
-    u32 dl = (u32)(G.name - path);
+    u32 dl = what == path ? (u32)(G.name - path) : strlen(strcpy(dir, root));
     if (dl >= sizeof dir)
         gx_die(path, zwhy("name too long"));
-    memcpy(dir, path, dl);
+    if (what == path)
+        memcpy(dir, path, dl);
     dir[dl] = 0;
-    gx_own_settings(path);
+    gx_own_settings(what);
     gx_progdir(dl ? dir : ".");
     gx_user_startup();
     /* the main Process with its CLI (12.4, review B 6), or started as from the Workbench (14.5): the icon's stack,

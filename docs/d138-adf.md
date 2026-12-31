@@ -173,11 +173,24 @@ which nobody needs any more; `zine` gives up root and puts it into the set's fol
 - an existing file is found without case; a new one is written beside it, then renamed;
 - after a crash, a restart or a table that does not check out, nothing is kept, and that is said. What did not fit is named.
 
-### 8.7 Sets in windows (built after 8.4-8.6)
+### 8.7 Sets in windows (built 2026-12-31)
 `zine -g Work/NAME`. The guest needs real volumes too, not only assigns: a small table (root path, name, DOS list entry), with RAM: as one of its
 rows, used by `Examine`, `ParentDir`, `NameFromLock`, `Info`, `SameLock`, `Lock` and the DOS list. The script's own `Assign`s are handed to the
 programs it starts. `SYS:` is disk 1; `C:` `S:` `L:` `LIBS:` `FONTS:` `DEVS:` are disk 1's folders first and the usual ones after. Writes go straight
 into the set's folders.
+
+**As built** (`gdos.c` `gx_set`): a set's folder given to the guest runs `diskstart`, a program inside one runs itself, and both have the disks. The table
+holds each disk's root, name and entry in dos's list. `DF0:` is an assign of all the disks in order, which gives "a name not on `DF0:` is
+looked for on the others" for nothing; `DFn` are devices in the list. A volume no disk has is taken as the first disk that holds what is asked for.
+`/` never climbs over a disk's root. The programs a script starts are guests of their own: they get the set (`ZINE_SET`) and the script's assigns
+(`ZINE_SETAS`) in the environment; both are between ZINE's own parts, not frozen. RAM: is no row of the table (it was a folder of its own already).
+A first disk that starts itself is refused with a sentence (`trackdisk.device` is the whole machine's). `zine install -g` and Add disks' "In a window"
+write the menu line with `-g`; a disk's programs with tool icons get `-w` lines, since they are the Workbench's.
+
+**Real disks (2026-12-31):** of ten games and demos of the trial none runs in a window: nearly all take the display themselves. A window suits
+disks made for the Workbench. The message says how to start the set on the whole machine.
+
+**Found on the way:** the guest's `Rename` wrote over a file that was there. AmigaDOS refuses (203), and so does ZINE now.
 
 ### 8.8 Settings, menu, uninstall
 `zine set` takes a set's folder as PROGRAM, and that folder is the key of its settings; `menu_line` can write `-t`. Uninstall takes the saved games
@@ -303,4 +316,4 @@ popular demos): for those the count can only grow with steps 3 and 4.
 Eager). The number for popular OCS demos is too high by those.
 
 ### 9.9 Left out of step 2
-Raw reads (MFM), the drive's hardware (steps 3 and 4), DMS images, and sets in windows (8.7, still to be built).
+Raw reads (MFM), the drive's hardware (steps 3 and 4), and DMS images.

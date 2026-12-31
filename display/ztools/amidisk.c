@@ -9,7 +9,7 @@
 #include "../../user/zine/dkname.h"
 
 static struct zt_win *win;
-static struct zt_w *list, *field, *bar, *b_add, *b_file, *b_up, *b_down, *b_out;
+static struct zt_w *list, *field, *way, *bar, *b_add, *b_file, *b_up, *b_down, *b_out;
 static char *disk[DK_MAX], name[32], given[32], row_text[96], last_line[200];
 static int n, picking;
 static struct zrun job = { .out = -1, .in = -1, .done = 1 };
@@ -182,7 +182,7 @@ static void on_line(struct zrun *r, const char *l)
 static void add_fn(struct zt_w *w)
 {
     (void)w;
-    char *av[DK_MAX + 4] = { "/lib/zine/prefix", "install" };
+    char *av[DK_MAX + 5] = { "/lib/zine/prefix", "install" };
     int k = 2;
     if (!n || amidisk_busy())
         return;
@@ -192,6 +192,8 @@ static void add_fn(struct zt_w *w)
         zt_draw(field);
         return;
     }
+    if (way->value == 1)
+        av[k++] = "-g";
     for (int i = 0; i < n; i++)
         av[k++] = disk[i];
     av[k++] = name;
@@ -253,7 +255,7 @@ void amidisk_open(char *const *image_, int k, void (*done)(const char *))
     if (!win) {
         name[0] = given[0] = 0;
         struct zt_w *root = zt_vbox(), *h = zt_add(root, zt_label("The disks of one game or demo (ADF files); the first one starts")),
-                    *r = zt_add(root, zt_hbox()), *side, *l, *f;
+                    *r = zt_add(root, zt_hbox()), *side, *l, *m, *f;
         list = zt_add(r, zt_list(0, row, row_fn));
         side = zt_add(r, zt_vbox());
         b_file = but(side, "Add file...", file_fn);
@@ -263,12 +265,16 @@ void amidisk_open(char *const *image_, int k, void (*done)(const char *))
         l = zt_add(root, zt_hbox());
         zt_add(l, zt_label("Name"));
         field = zt_add(l, zt_field(name, sizeof name - 1, add_fn));
+        static const char *const ways[] = { "Whole machine", "In a window" };
+        m = zt_add(root, zt_hbox());
+        zt_add(m, zt_label("Runs"));
+        way = zt_add(m, zt_segment(ways, 2, 0, 0));
         bar = zt_add(root, zt_infobar());
         f = zt_add(root, zt_hbox());
         zt_add(f, zt_space());
         struct zt_w *c = zt_add(f, zt_button("Cancel", cancel_fn));
         b_add = zt_add(f, zt_button("Add", add_fn));
-        if (h && list && b_file && b_up && b_down && b_out && field && bar && c && b_add) {
+        if (h && list && b_file && b_up && b_down && b_out && field && way && bar && c && b_add) {
             r->flags |= ZWF_FILL | ZWF_GROW;
             list->flags |= ZWF_FILL | ZWF_GROW;
             zt_rows(list, 5);

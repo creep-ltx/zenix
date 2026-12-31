@@ -111,6 +111,14 @@ send ls -a $W; ls ~/.zine/default/Installed; echo left-rc=$?\r
 wait left-rc=\d 60
 send zine Game1.adf nosuch.adf; echo nofile-rc=$?\r
 wait nofile-rc=\d 60
+send zine install -g Game1.adf Game2.adf "Win Game" > /dev/null; grep Win ~/.config/zdesk/amiga | cat; zine -g "$W/Win Game"; echo gset-rc=$?\r
+wait gset-rc=\d 120
+send cd "$W/Win Game/2"; ls data saves .; cat both data/score saves/a renamed data/moved ../1/Game/here; ls -l both; cd -; echo gkept-rc=$?\r
+wait gkept-rc=\d 60
+send zine uninstall "Win Game"; zine -g Game1.adf Game2.adf; ls -a $W; echo gloose-rc=$?\r
+wait gloose-rc=\d 120
+send zine -g Boot1.adf Boot2.adf; echo gboot-rc=$?\r
+wait gboot-rc=\d 60
 send zine install Bench.adf Game2.adf; cat $W/../../../.config/zdesk/amiga; echo bench-rc=$?\r
 wait bench-rc=\d 60
 stop
@@ -137,7 +145,7 @@ new
 saved
 renamed
 moved
-changed'
+changed'; want3=$want
 [ "$(echo "$k" | sed -n '/^two, changed/,/^changed/p')" = "$want" ] && ! echo "$k" | grep -aqw 'gone\|move\|new.tmp' && ok "what it wrote is on the set's disks: replaced, new, in a new folder, renamed, deleted" || no "what it wrote: $k"
 check "zine says what it kept" "$s" "^ZINE: kept on the set's disks: 2/"
 n=$(echo "$p" | grep -ac '^zdisks: .* ok$')
@@ -161,8 +169,18 @@ s=$(part lboot); n=$(echo "$s" | grep -ac '^zboot: .* ok$')
 s=$(part left)
 echo "$s" | grep -aq '^\.\.$\|\.\.' && ! echo "$s" | grep -aq 'inst-\|Game\|Boot$' && ok "nothing of them is left" || no "left behind: $s"
 check "an image that is not there is said" "$(part nofile)" "nosuch.adf: no such file"
+check "zine install -g: its line starts it as a guest" "$(part gset)" "^Win Game = zine -g"
+s=$(part gset); b=$(echo "$s" | grep -a 'BAD')
+m=0; for l in "ds: if and else" "ds: copied" "second script" "hello from an AmigaOS program" "ds: assigned" "ds: warned"; do echo "$s" | grep -aq "^$l" && m=$((m + 1)); done
+n=$(echo "$s" | grep -ac '^zdisks: .* ok$')
+[ "$m" = 6 ] && [ "$n" = 22 ] && [ -z "$b" ] && ok "the set as a guest (zine -g): its script's 6 lines and all $n checks" || no "the set as a guest: $m of 6 lines, $n of 22; $b"
+k=$(part gkept | sed -n '/^data:$/,$p')
+[ "$(echo "$k" | sed -n '/^two, changed/,/^changed/p')" = "$want3" ] && ! echo "$k" | grep -aqw 'gone\|move\|new.tmp' && ok "what it wrote as a guest is on the set's disks" || no "what it wrote as a guest: $k"
+s=$(part gloose)
+[ "$(echo "$s" | grep -ac '^zdisks: .* ok$')" = 22 ] && ! echo "$s" | sed -n '/^zdisks/,$p' | grep -aq 'inst-' && ok "images as a guest without an install" || no "images as a guest: $(echo "$s" | tail -4)"
+check "a set that starts itself says it needs the whole machine" "$(part gboot)" "needs the whole machine"
 l=$(part bench)
-check "a disk that opens the Workbench: its programs with icons are in the menu" "$l" "^Tool = zine -t '.*/Bench/1/Things/Tool'"
+check "a disk that opens the Workbench: its programs with icons are in the menu" "$l" "^Tool = zine -w '.*/Bench/1/Things/Tool'"
 u=$(echo "$log" | sed -n '/^own-rc/,/^un-end/p')
 echo "$u" | grep -aq "^    My Game = zine -t" && echo "$u" | grep -aq '^My Game: uninstalled, with its disks' && ! echo "$u" | sed -n '/^Own: uninst/,$p' | grep -aqx 'Own' && ok "listed, and taken out" || no "uninstall: $u"
 [ $pass = 1 ] && echo "zine-disks-test: all checks passed" || { echo "zine-disks-test: FAILED (log: $OUT/serial.log)"; exit 1; }

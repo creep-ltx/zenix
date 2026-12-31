@@ -793,10 +793,27 @@ static int prefix_tool(char **argv)
     int st = sys_wait(pid);
     return st < 0 ? 1 : st;
 }
+/* (d138 8.10) disks not installed: the prefix tool unpacks them as the user, runs zine on the folder (opt: how) and removes it */
+static int is_adf(const char *p)
+{
+    u32 n = strlen(p);
+    return n > 4 && p[n - 4] == '.' && (p[n - 3] | 32) == 'a' && (p[n - 2] | 32) == 'd' && (p[n - 1] | 32) == 'f';
+}
+static int run_adf(int argc, char **argv, char *opt)
+{
+    char *av[64] = { "prefix", "run", opt };
+    if (argc > 60)
+        die("zine: %s", zwhy("argument list too long"));
+    for (int i = 1; i < argc; i++)
+        av[i + 2] = argv[i];
+    return prefix_tool(av);
+}
 static int guest(int argc, char **argv, int wb)
 {
     if (argc < 2)
         zusage(USAGE_G);
+    if (is_adf(argv[1]))
+        return run_adf(argc, argv, "-g");
     if (sys_getuid() == 0 || in_zine_group())
         sys3(103, 3, 0, 0);     /* SYS_guest GUEST_ALLOW (D57 22): a player may have the sound chip, memory protection or not */
     if (sys_setuid((u32)sys_getuid()) < 0)
@@ -847,15 +864,17 @@ again:
             asked = 1;
             goto again;
         }
-        dprintf(2, "zine: %s ended by a fault (a program that touches the hardware may need the whole machine: zine -t %s)\n",
-                nm, argv[1]);
+        int once = strstr(argv[1], "/Work/.inst-") != 0;        /* (d138 8.10) disks not installed */
+        dprintf(2, "zine: %s ended by a fault (a program that touches the hardware may need the whole machine: zine %s%s)\n",
+                once ? "the disks' program" : nm, once ? "without -g" : "-t ", once ? "" : argv[1]);
     }
     return st < 0 ? 1 : st;
 }
 
 static const char USAGE[] = "usage: zine [-g | -w | -t] [--blob FILE] [-c | -l] [-m] PROGRAM [ARGS...]\n"
-                            "       zine [-c | -l] DISK.adf...\n"
+                            "       zine [-g | -c | -l] DISK.adf...\n"
                             "       zine install [-c] [-t] [-s SCRIPT] ARCHIVE [NAME] | zine uninstall NAME | zine list\n"
+                            "       zine install [-g] DISK.adf... [NAME]\n"
                             "       zine add FILE... | zine workbench [FOLDER | none]\n"
                             "       zine assign [NAME: FOLDER... | NAME: none]\n"
                             "       zine set [-l] PROGRAM [SETTING VALUE...]\n";
@@ -898,16 +917,8 @@ int main(int argc, char **argv)
         die("zine: not allowed: root and the members of the group zine may (root can add: gpasswd -a %s zine)",
             getenv("USER") ? getenv("USER") : "NAME");
     const char *path = argv[1];
-    u32 pl = strlen(path);              /* (d138 8.10) disks not installed: the prefix tool unpacks them as the user, runs
-                                         * zine on the folder and removes it */
-    if (pl > 4 && path[pl - 4] == '.' && (path[pl - 3] | 32) == 'a' && (path[pl - 2] | 32) == 'd' && (path[pl - 1] | 32) == 'f') {
-        char *av[64] = { "prefix", "run", memmode == ZV_MEM_CHIP ? "-c" : memmode == ZV_MEM_LOW ? "-l" : "-" };
-        if (argc > 60)
-            die("zine: %s", zwhy("argument list too long"));
-        for (int i = 1; i < argc; i++)
-            av[i + 2] = argv[i];
-        return prefix_tool(av);
-    }
+    if (is_adf(path))
+        return run_adf(argc, argv, memmode == ZV_MEM_CHIP ? "-c" : memmode == ZV_MEM_LOW ? "-l" : "-");
     static char setin[ZB_ARGMAX], sname[108];
     if (find_set(path, setin, sizeof setin)) {  /* (d138) the disks' own starter; what it starts is in its arguments */
         setboot = !setin[0] && (dset.way == DK_WAY_DISK || !(dset.d[0].kind & DK_FILES));

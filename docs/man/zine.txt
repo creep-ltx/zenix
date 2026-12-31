@@ -8,8 +8,8 @@ SYNOPSIS
     zine -g PROGRAM [ARGS...]
     zine -w PROGRAM [FILE...]
     zine install [-c] [-t] [-s SCRIPT] ARCHIVE [NAME]
-    zine install DISK.adf... [NAME]
-    zine [-c | -l] DISK.adf...
+    zine install [-g] DISK.adf... [NAME]
+    zine [-g | -c | -l] DISK.adf...
     zine -t SET [PROGRAM [ARGS...]]
     zine uninstall NAME
     zine assign [NAME: FOLDER... | NAME: none]
@@ -312,7 +312,7 @@ DESCRIPTION
     archive's scripts (one for each language, often), -c copies the files
     and runs none, as without the package.
 
-    zine install DISK.adf... [NAME] adds a game or a demo that comes on
+    zine install [-g] DISK.adf... [NAME] adds a game or a demo that comes on
     floppies: the images of its disks (ADF files, at most 12), the one that
     starts first. Without NAME the first image's name says it, up to a
     bracket or the word disk. In Zenith: Add disks... in Amiga Programs, or
@@ -344,16 +344,26 @@ DESCRIPTION
     asked for a restart, which brings Zenix back), its new and changed
     files are put into the set's folders and named; deleted ones go.
     An image a disk's own program wrote on is put back whole.
-    zine DISK.adf... runs such disks without installing them, the one that
-    starts first: they are unpacked into the prefix, their program has the
-    machine, and they are removed when it ends, with what it wrote on them.
-    The names must end in .adf. After a restart from within the program the
-    unpacked disks go at the next start or install.
     Nothing is kept after a crash, or a restart by the keyboard (the only
     way out of most games that start themselves), and at
     most 64 KB more than the disks' own size. What one command starts
     with Run is run to its end before the script goes on. zine uninstall
     NAME takes the saved files too.
+    zine DISK.adf... runs such disks without installing them, the one that
+    starts first: they are unpacked into the prefix, their program has the
+    machine, and they are removed when it ends, with what it wrote on them.
+    The names must end in .adf. After a restart from within the program the
+    unpacked disks go at the next start or install.
+    zine -g ~/.zine/default/Work/NAME runs a set as a guest: the script's
+    programs open their windows and screens on the desktop. Each disk is
+    a volume, as above; SYS: is the first disk, whose C, S, L, Libs, Fonts
+    and Devs are looked in before the usual ones; an Assign in the script
+    holds for the programs after it. What is written goes straight into
+    the set's folders. zine install -g gives the set a line that starts it
+    so, zine -g DISK.adf... runs it so without an install; zine set changes
+    an installed one (start shell, start machine). A disk that starts from
+    its boot block needs the whole machine. The Workbench programs of a
+    disk get lines that start them in a window.
 
     zine add FILE... puts a library, a font or a device of yours into the
     prefix: a file named *.library, *.class, *.gadget, *.image or
