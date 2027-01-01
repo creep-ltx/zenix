@@ -90,8 +90,12 @@ protection (D60) does not change this: the code is the kernel's own; D60 section
   is made from that. The hash's bytes change no
   address, so the part's links into the kernel stay right. One make step makes both (`kernel.elf`'s recipe), so they
   can never come from two builds.
-- **Other kernels.** The test kernel with a built-in ZenixFS server (`kernel-zfs.bin`) and any kernel whose
-  `dbgmod_pin` was never written keep zeros: `DBG_LOAD` answers `-ENOSYS` at once (no hash) and zdb says "this kernel
+- **The kernel for a ZenixFS root** (`kernel-zfs.bin`, a PiStorm card's) has its symbols at other addresses. Since 2027-01-01 it takes
+  the same files: `mkkmod.py --also kernel-zfs.elf` adds, after the relocation table, that kernel's value for each word
+  that names a kernel symbol (their number in the header's word at 28), and writes the hash into both kernels. Its
+  `kmod_load` puts those values in place of the word, then adds its own address. Before, it was linked without the
+  parts: no live debugger, and no FPU package for a 68060 (found by `bench` on the A1200).
+- **Other kernels.** Any kernel whose `kmod_pin` was never written keeps zeros: `DBG_LOAD` answers `-ENOSYS` at once (no hash) and zdb says "this kernel
   has no debugger part" (review 2, finding 5). A build in
   another build directory (`CARDTEST=1`, `DIAG=...`) builds its own part with its own hash.
 - **The check scripts** `tools/check-68020-60.sh` runs on the part's ELF too.

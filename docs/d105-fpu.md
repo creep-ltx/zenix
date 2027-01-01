@@ -748,6 +748,8 @@ a window (`zine -w`, `-g`). Sections 5.5, 5.6 and 6 hold, but for this:
   packages' call-outs), `fpspmod.c` (their C half). `/lib/fpu/fpsp040.kmod` is 42,324 bytes (39,632 in memory),
   `fpsp060.kmod` 56,084 (55,864), both in base with Motorola's licences. `dbg.c`'s `kmod_load` takes any of the three
   parts by its pin (`kmod_pin`), `kmod_bad` sums the loaded ones after a ZINE session. The kernel grew by about 520 bytes.
+- **On a ZenixFS root too** (2027-01-01): `kernel-zfs` was built without the parts, so a 68060 on a PiStorm card had no
+  package; the same files now fit both kernels (D68 section 4). `fpu-test.sh sp40z sp60z` runs the checks with it.
 - **Who loads it:** the first FPU program after a start: an FPU build's start code (`crt0-zl.S`), the browser's JavaScript,
   `bench`, and ZINE before a guest starts (`user/fpupart.h`). `FPU_LOAD` a second time does nothing.
 - **Operands (5.6) without MOVES:** with protection on the kernel asks the program's own tree where an access of its goes

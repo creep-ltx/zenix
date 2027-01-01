@@ -43,7 +43,7 @@ long kmod_load(int k, u32 len, u32 buf, const void **entry)
     const volatile struct kmodpin *pin = &kmod_pin[k];
     struct part *p = &parts[k];
     if (!pin->len)
-        return -ENOSYS;                 /* a kernel built without a part (kernel-zfs.bin) */
+        return -ENOSYS;                 /* a kernel built without a part */
     if (len != pin->len)
         return -ENOEXEC;                /* (refused before any copy or hash: a loop of bad loads costs nothing) */
     if (!user_ok_rd(current, buf, len))
@@ -66,8 +66,16 @@ long kmod_load(int k, u32 len, u32 buf, const void **entry)
             memcpy(img, f, z->image_size);
             memset(img + z->image_size, 0, z->mem_size - z->image_size);
             const u32 *rel = (const u32 *)(f + z->reloc_off);
+#ifdef KERNEL_ZFSD
+            const u32 *alt = rel + z->nreloc;   /* this kernel's own values for the words that name its symbols */
+            for (u32 i = 0; i < z->nreloc; i++) {
+                u32 *w = (u32 *)(img + (rel[i] & ~1u));
+                *w = (rel[i] & 1) ? *alt++ + (u32)_start : *w + (u32)img;
+            }
+#else
             for (u32 i = 0; i < z->nreloc; i++)
                 *(u32 *)(img + (rel[i] & ~1u)) += (rel[i] & 1) ? (u32)_start : (u32)img;
+#endif
             cache_flush_code();
             const void *o = ((const void *(*)(void))img)();
             if (!o) {
