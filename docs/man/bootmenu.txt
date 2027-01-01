@@ -47,8 +47,8 @@ DESCRIPTION
                 the same, without what the system before kept in memory
                 over the restart (modules, patches).
     partition NAME kickstart FILE
-                the same as clean, and with the Kickstart in FILE (512 KB,
-                2.0 or later, for example BOOT:Kicks/kick31.rom). Only on a
+                the same as clean, and with the Kickstart in FILE (2.0 or
+                later, 512 KB, or 1 MB as Emu68 takes it, for example BOOT:Kicks/kick31.rom). Only on a
                 PiStorm with the private Emu68, as ANOTHER CPU below. It
                 stays over restarts until another entry is chosen; a
                 power-on or Ctrl-Amiga-Amiga always brings Emu68's own back.

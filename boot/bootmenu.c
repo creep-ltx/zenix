@@ -1079,15 +1079,16 @@ static int rom_choose(const struct entry *e)
         return 1;
     }
     if (cpu_can & CAN_ROM) {
-        const long size = 524288;
+        const long half = 524288;
         long f = Open(e->kick, MODE_OLDFILE), n = 0;
-        u8 *m = AllocMem(size, 0), more;
-        why = !f ? "the file is not there" : !m ? "no memory" : "it is not a Kickstart of 512 KB";
-        if (f && m && Read(f, m, size) == size && Read(f, &more, 1) == 0) n = 1;
+        u8 *m = AllocMem(2 * half, 0), more;
+        why = !f ? "the file is not there" : !m ? "no memory" : "it is not a Kickstart for this Emu68";
+        if (f && m) n = Read(f, m, 2 * half);
+        if (n != half && (n != 2 * half || Read(f, &more, 1) != 0)) n = 0;
         if (f) Close(f);
         bm_super(ew_rom, 0);                            /* so that bit 1 tells whether this one was taken */
-        if (n) { CacheClearU(); bm_super(ew_rom, (u32)m); }
-        if (m) FreeMem(m, size);
+        if (n) { CacheClearU(); bm_super(ew_rom, (u32)m | (n > half)); }
+        if (m) FreeMem(m, 2 * half);
         if (bm_super(er_rom, 0) & 2) return 1;
     }
     puts_("bootmenu: "); puts_(e->kick); puts_(": "); puts_(why); puts_("\n");
