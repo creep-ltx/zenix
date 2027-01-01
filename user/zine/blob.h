@@ -147,6 +147,10 @@ void zb_screen_report(void);
 void zb_wait_lines(u32 n);
 void zb_waitblit(void);
 void zb_blank_view(void);
+u32 zb_text(const char *t, u32 n);      /* btext.c: the program's text, on the display while it shows nothing (16.55) */
+void zb_text_show(void);
+int zb_text_drop(void);
+u32 zb_text_mem(u32 *n);                /* the page's memory, or 0 */
 u32 zx_AllocMem(u32 size, u32 attrs);
 /* the loader's memory (struct zh_ops of hunk.h): AllocMem and FreeMem from the program's lists */
 struct zh_seg;

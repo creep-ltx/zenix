@@ -802,7 +802,7 @@ static void con_text(const u8 *s, u32 n)
         else if (c == '\n' || c == '\t' || (c >= 0x20 && c != 0x7F && (c < 0x80 || c >= 0xA0)))
             buf[k++] = (char)c;
         if (k == sizeof buf || (i + 1 == n && k)) {
-            zb_out(buf, k);
+            zb_text(buf, k);
             k = 0;
         }
     }

@@ -2192,7 +2192,7 @@ ZINECMD := $(BUILD)/zine.uo $(BUILD)/gq-dkset.uo $(BUILD)/gq-dksave.uo $(BUILD)/
 # a5 an AmigaOS program would reach; the guest below likewise)
 $(BUILD)/zine.uelf: $(ZINECMD) $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(ZINECMD) $(BUILD)/libz.uo $(LIBGCC) -o $@
-ZBLOBOBJS := $(BUILD)/zb-blobs.o $(BUILD)/zb-blob.o $(BUILD)/zb-binput.o $(BUILD)/zb-bgad.o $(BUILD)/zb-blibs.o $(BUILD)/zb-blibload.o $(BUILD)/zb-bres.o $(BUILD)/zb-bkeys.o $(BUILD)/zb-bmore.o $(BUILD)/zb-bmath.o $(BUILD)/zb-bnext.o $(BUILD)/zb-bfont.o $(BUILD)/zb-amifont.o $(BUILD)/zb-bfpu.o $(BUILD)/zb-btask.o $(BUILD)/zb-btrack.o $(BUILD)/zb-bcore.o $(BUILD)/zb-bmem.o $(BUILD)/zb-bdraw.o $(BUILD)/zb-butil.o $(BUILD)/zb-bargs.o $(BUILD)/zc-zpath.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-zplan.uo
+ZBLOBOBJS := $(BUILD)/zb-blobs.o $(BUILD)/zb-blob.o $(BUILD)/zb-binput.o $(BUILD)/zb-bgad.o $(BUILD)/zb-blibs.o $(BUILD)/zb-blibload.o $(BUILD)/zb-bres.o $(BUILD)/zb-bkeys.o $(BUILD)/zb-bmore.o $(BUILD)/zb-bmath.o $(BUILD)/zb-bnext.o $(BUILD)/zb-btext.o $(BUILD)/zb-bfont.o $(BUILD)/zb-amifont.o $(BUILD)/zb-bfpu.o $(BUILD)/zb-btask.o $(BUILD)/zb-btrack.o $(BUILD)/zb-bcore.o $(BUILD)/zb-bmem.o $(BUILD)/zb-bdraw.o $(BUILD)/zb-butil.o $(BUILD)/zb-bargs.o $(BUILD)/zc-zpath.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-zplan.uo
 $(BUILD)/zb-blobs.o: user/zine/blobs.S user/zine/zcf.i user/zine/zlibx.i | $(BUILD)
 	$(CC) $(ASFLAGS) $< -o $@
 # the blob writes low memory (the vectors at 0, ExecBase at 0x800): addresses near 0 are not null pointers to it
@@ -2256,7 +2256,7 @@ $(BUILD)/%.card: $(BUILD)/%.cardelf tools/mkzexe.py tools/mkcarddrv.py tools/che
 	tools/mkzexe.py $< $@.zx
 	python3 tools/mkcarddrv.py $@.zx $@ $<
 # the trace build (tests only, /tests/zine/trace.blob): every library call named on the serial port
-ZTBLOBOBJS := $(BUILD)/zt-blobs.o $(BUILD)/zb-blob.o $(BUILD)/zb-binput.o $(BUILD)/zb-bgad.o $(BUILD)/zb-blibs.o $(BUILD)/zb-blibload.o $(BUILD)/zb-bres.o $(BUILD)/zb-bkeys.o $(BUILD)/zb-bmore.o $(BUILD)/zb-bmath.o $(BUILD)/zb-bnext.o $(BUILD)/zb-bfont.o $(BUILD)/zb-amifont.o $(BUILD)/zb-bfpu.o $(BUILD)/zb-btask.o $(BUILD)/zb-btrack.o $(BUILD)/zb-bcore.o $(BUILD)/zb-bmem.o $(BUILD)/zb-bdraw.o $(BUILD)/zb-butil.o $(BUILD)/zb-bargs.o $(BUILD)/zc-zpath.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-zplan.uo
+ZTBLOBOBJS := $(BUILD)/zt-blobs.o $(BUILD)/zb-blob.o $(BUILD)/zb-binput.o $(BUILD)/zb-bgad.o $(BUILD)/zb-blibs.o $(BUILD)/zb-blibload.o $(BUILD)/zb-bres.o $(BUILD)/zb-bkeys.o $(BUILD)/zb-bmore.o $(BUILD)/zb-bmath.o $(BUILD)/zb-bnext.o $(BUILD)/zb-btext.o $(BUILD)/zb-bfont.o $(BUILD)/zb-amifont.o $(BUILD)/zb-bfpu.o $(BUILD)/zb-btask.o $(BUILD)/zb-btrack.o $(BUILD)/zb-bcore.o $(BUILD)/zb-bmem.o $(BUILD)/zb-bdraw.o $(BUILD)/zb-butil.o $(BUILD)/zb-bargs.o $(BUILD)/zc-zpath.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-zplan.uo
 $(BUILD)/zt-blobs.o: user/zine/blobs.S user/zine/zcf.i user/zine/zlibx.i | $(BUILD)
 	$(CC) $(ASFLAGS) -DZINE_TRACE $< -o $@
 $(BUILD)/zine-trace.elf: $(ZTBLOBOBJS) link/user.ld

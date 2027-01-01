@@ -1187,7 +1187,9 @@ u32 zx_AllocMem(u32 size, u32 attrs)
     u32 r = zm_alloc(size, attrs);
     if (!r && size && !flushing) {
         flushing = 1;
-        if (zb_lib_flush())
+        if (zb_text_drop())
+            r = zm_alloc(size, attrs);
+        if (!r && zb_lib_flush())
             r = zm_alloc(size, attrs);
         flushing = 0;
         if (!r)
@@ -1265,10 +1267,10 @@ u32 c_AllocAbs(u32 size, u32 loc)
         h->free -= n;
         return a;
     }
-    return 0;
+    return zb_text_drop() ? c_AllocAbs(size, loc) : 0;
 }
 
-u32 c_AvailMem(u32 attrs)
+static u32 avail(u32 attrs)
 {
     u32 req = attrs & MEMF_REQ, sum = 0;
     for (struct zmh *h = (struct zmh *)MEMLIST->head; h->node.succ; h = (struct zmh *)h->node.succ) {
@@ -1281,6 +1283,21 @@ u32 c_AvailMem(u32 attrs)
         } else
             sum += attrs & MEMF_TOTAL ? h->upper - h->lower : h->free;
     }
+    return sum;
+}
+/* The page with the program's text (16.55) counts as free, as AllocMem gives it back when asked: it is put into the list
+ * while the list is read, and taken out at the same address, its first 8 bytes (a free block's head) kept. */
+u32 c_AvailMem(u32 attrs)
+{
+    u32 n, p = zb_text_mem(&n);
+    if (!p)
+        return avail(attrs);
+    u32 a = ((u32 *)p)[0], b = ((u32 *)p)[1];
+    zm_free(p, n);
+    u32 sum = avail(attrs);
+    c_AllocAbs(n, p);
+    ((u32 *)p)[0] = a;
+    ((u32 *)p)[1] = b;
     return sum;
 }
 

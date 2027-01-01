@@ -2116,6 +2116,35 @@ static void check_screens(void)
 __asm__("vblank: moveq #0,%d0\n rts");
 extern void vblank(void);
 
+/* d29 16.55: what this program prints is on a page of its own in chip RAM while no screen is open: the page found by its
+ * Copper list's display window and fetch, this line's "gcalls" in topaz 8 on it; given back when chip RAM runs out */
+static void check_page(void)
+{
+    const u16 *top = (const u16 *)*(u32 *)((u8 *)Sys + 62), *l = (const u16 *)0x1000;
+    static u32 ta[2] = { (u32)"topaz.font", 8 << 16 };
+    u32 f = C(Gfx, -72, _r[A0] = (u32)ta), rows = 0, n = 0, got[40], size[40], has = 0;
+    while (l < top - 8 && !(l[0] == 0x8E && l[1] == 0x2C81 && l[4] == 0x92 && l[5] == 0x3C && l[6] == 0x94 && l[7] == 0xD4))
+        l++;
+    const u8 *page = l < top - 8 ? (const u8 *)((u32)l[-3] << 16 | l[-1]) : 0;
+    for (u32 y = 0; page && f && y < 25; y++) {
+        u32 same = 1;
+        for (u32 x = 0; x < 6; x++)
+            for (u32 r = 0; r < 8; r++)
+                same &= page[(y * 8 + r) * 80 + x] == ((const u8 *)*(u32 *)(f + 34))[(u32)"gcalls"[x] - *(u8 *)(f + 32) + r * *(u16 *)(f + 38)];
+        rows += same;
+    }
+    while (page && n < 40 && !has) {
+        u32 big = C(Sys, -216, _r[D1] = 0x20002);       /* the largest chip block there is; at last one there is no room for */
+        size[n] = big > 64 ? big : 16384;
+        if (!(got[n] = C(Sys, -198, _r[D0] = size[n], _r[D1] = 2)))
+            break;      /* (AvailMem counted the page: what it said is there, is there) */
+        has = (u32)page >= got[n] && (u32)page < got[n] + size[n];
+        n++;
+    }
+    while (n)
+        n--, C(Sys, -210, _r[A1] = got[n], _r[D0] = size[n]);
+    ok("the text's page", rows > 3 && has, rows, has);
+}
 int gmain(void)
 {
     __asm__ volatile("move.l 4.w,%0" : "=a"(Sys));
@@ -2176,6 +2205,7 @@ int gmain(void)
         *(volatile u8 *)0xBFEA01 = 0;                       /* CIA-A's clock set back, as mod.not does (d29 9.7) */
         *(volatile u8 *)0xBFE901 = 0;
         *(volatile u8 *)0xBFE801 = 0;
+        check_page();
         pr("gcalls: end\n", 0, 0, 0);
         return 0;
     }

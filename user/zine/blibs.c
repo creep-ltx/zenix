@@ -330,7 +330,7 @@ static void out_put(void *u, u32 c)
 {
     char ch = (char)c;
     (void)u;
-    zb_out(&ch, 1);
+    zb_text(&ch, 1);
 }
 
 /* a command Execute runs (16.11) may have its own: Z.cur_in, Z.cur_out (0: the console's) */
@@ -1914,7 +1914,7 @@ u32 c_Write(u32 fh, const char *buf, s32 n)
         Z.ioerr = 114;                  /* ERROR_OBJECT_WRONG_TYPE: not a handle ZINE gave */
         return (u32)-1;
     }
-    return zb_out(buf, (u32)n);
+    return zb_text(buf, (u32)n);
 }
 
 
@@ -2254,7 +2254,7 @@ u32 c_PutStr(const char *s)
 {
     if (Z.cur_out)                      /* a command's redirected output (16.11) */
         return c_Write(Z.cur_out, s, (s32)slen(s)) == (u32)-1 ? (u32)-1 : 0;
-    zb_out(s, slen(s));
+    zb_text(s, slen(s));
     return 0;
 }
 
@@ -2398,6 +2398,7 @@ void c_LoadView(u32 view)
     if (view && view == IB_VIEWLORD(Z.lib[3]) && lord_show((const u8 *)view))
         return;
     zb_blank_view();
+    zb_text_show();
 }
 
 /* graphics' bitmaps (the RKRM autodocs; offsets amigaofs.h): plain data, and planes in chip RAM */
@@ -2944,6 +2945,7 @@ u32 c_CloseScreen(u8 *sc)
         lof_set(ZBLANK);
         Z.shown = 0;
         scr_fresh();
+        zb_text_show();
     }
 
     if (*(u32 *)(sc + SC_SIZEOF + 68))

@@ -653,7 +653,9 @@ OPTIONS
     -w, --workbench
                   run PROGRAM as a guest started as from the Workbench
     -t, --take-over
-                  the whole machine, as without an option. A program
+                  the whole machine, as without an option. What it prints
+                  is on the display while it shows no picture of its own,
+                  and in the terminal when it has ended. A program
                   that stops at a gadget or window call is one for the
                   Workbench: -w runs it in a window
     install, uninstall, list, assign, set

@@ -331,7 +331,7 @@ from the program's list), `BltClear`.
 
 `DosBase` with a valid `dl_Root` -> `RootNode` -> `DosInfo` -> a device list holding ZINE's volume (5.6), for programs
 that walk it. Functions: `Open` (`MODE_OLDFILE`, `MODE_NEWFILE`, `MODE_READWRITE`), `Close`, `Read`, `Write`, `Seek`,
-`Flush`, `Input` (reads give end of file), `Output` (the output ring, shown after the return), `IsInteractive` (false),
+`Flush`, `Input` (reads give end of file), `Output` (the output ring, shown after the return; on the display too while the program shows nothing, 16.55), `IsInteractive` (false),
 `WaitForChar` (false), `Lock`, `UnLock`, `DupLock`, `Examine`, `ExNext`, `CurrentDir`, `ParentDir`, `IoErr`,
 `SetIoErr`, `Delay` (50 ticks a second, counted in beam lines with the line length measured at the hand-over, so an
 NTSC or other mode does not change it), `DateStamp` (the wall clock at the hand-over plus the time counted the same
@@ -2914,6 +2914,19 @@ A task that is done often signals its maker and calls `Wait(0)`, to sleep until 
 (ReApp's end). It is such a stop only when the caller is the one task there is.
 
 **Checks:** `gcalls` "a task that is done" (both modes).
+
+### 16.55 a program's text on the display (2027-01-01)
+A demo often prints a page before its first picture and waits for the mouse, or plays music under it (Seven Sins, Deviator, orangejuice). AmigaOS's Shell window shows that text; here it came only
+after the program had ended, and the display stood black. It is now also shown at once (`btext.c`): one hires plane of 80 columns, topaz 8 on black, 32 rows (25 on NTSC), in the blank
+display's place while no screen is open and intuition's View is the one loaded. `LoadView(0)`, an own screen or an own Copper list hides it; the last `CloseScreen` or a `LoadView` of
+intuition's View brings it back. It is only ever shown when the program itself prints or makes one of those calls, never from an interrupt.
+
+- **What is understood:** line feed, return, tab, backspace, form feed, and the control sequences for the cursor (`A B C D H`) and clearing (`J K`); others, colours too, are left out. No
+  cursor, no typing. ZINE's own messages are not on it: they are printed after the session, as is the program's whole text, as before.
+- **Memory:** 20 KB of chip RAM (16 KB on NTSC) at its top, taken at the first text that would be seen. When the program's `AllocMem` finds no room the page is given back before the
+  unused libraries are and not made again. `AvailMem` counts it as free, so a program that measures its memory sees no difference.
+
+**Checks:** `gcalls` "the text's page" (whole machine: the letters on the page, and that its memory goes to a program that asks for all chip RAM); the three demos by their pictures.
 
 ## 17. Questions for the owner (what ZINE should be)
 
