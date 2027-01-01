@@ -3169,6 +3169,7 @@ as its return address (a program that patches a call and goes on to the old one 
 
 Nineteen more Aminet demos were run (2027-01-01, FS-UAE). Black or garbled on AmigaOS 3.2.1 too: the_beginning, hjb-signals,
 Tjo. PartyMassacre shows its text in ZINE and nothing on AmigaOS.
+Stonehenge 2017's parts P1-P5 and First Contact's main part run to their end (return code 0), P6 to its credits.
 
 ## 17. Questions for the owner (what ZINE should be)
 
