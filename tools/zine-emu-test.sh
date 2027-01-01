@@ -44,7 +44,7 @@ echo "$log" | grep -aq '^hello from an AmigaOS program' && echo "$log" | grep -a
 echo "$log" | grep -aq 'ztake ended (return code 0) after [0-4] s' && echo "$log" | grep -aq '^ztake-rc=0' && ok "ztake: its own Copper list for 150 frames, the display given back" || no "ztake: $(echo "$log" | grep -a 'ztake' | tail -2)"
 echo "$log" | grep -aq 'zcrash crashed: illegal instruction at' && echo "$log" | grep -aq '^zcrash-rc=1' && ok "zcrash: an illegal instruction is reported, Zenix is back" || no "zcrash: $(echo "$log" | grep -a 'zcrash' | tail -2)"
 echo "$log" | grep -aq 'zwb stopped with its own error: zwb finds it and closes it' && echo "$log" | grep -aq '^zwb-rc=1' && ok "zwb: a Blitz program finds the Workbench's screen, CloseWorkBench takes it away, and its run-time error is said" || no "zwb: $(echo "$log" | grep -a 'zwb' | tail -3)"
-echo "$log" | grep -aq 'zbadcall called exec.library AddSemaphore (offset -600, from' && ok "zbadcall: a call ZINE lacks is named, the program stopped" || no "zbadcall: $(echo "$log" | grep -a 'zbadcall' | tail -2)"
+echo "$log" | grep -aq 'zbadcall called exec.library ObtainSemaphoreList (offset -582, from' && ok "zbadcall: a call ZINE lacks is named, the program stopped" || no "zbadcall: $(echo "$log" | grep -a 'zbadcall' | tail -2)"
 echo "$log" | grep -aq '^zalloc-rc=0' && ok "zalloc: 1 MB fast and 256 KB chip from AllocMem, written and read back, freed; a pool: two small blocks next to each other in one puddle (no bookkeeping between them, a write before the second harmless), a big one apart, freed, DeletePool (16.22); AvailMem as before" || no "zalloc: $(echo "$log" | grep -a 'zalloc' | tail -2)"
 # zalloc b runs after the last memory reading: one more command line there grew the shell's own heap by 6 KB (its history), not ZINE's memory (round 13)
 echo "$log" | grep -aq '^ZINE: FreeMem of 00000040 bytes at 00f80000, in no memory list' && echo "$log" | grep -aq '^zallocb-rc=0' && ok "zalloc b: a FreeMem of a block in no memory list named (size and address, 16.22), and the program goes on, as on AmigaOS 3.1 (16.59)" || no "zalloc b: $(echo "$log" | grep -a 'FreeMem of\|zalloc' | tail -3)"
@@ -180,7 +180,7 @@ echo "$log" | grep -aq '^ggels-rc=0' && echo "$log" | grep -aiq "^ggels-sum: $wa
     no "the whole machine: ggels, not $want: $(echo "$log" | grep -a '^ggels-\|^ZINE: ggels' | tail -2)"
 echo "$log" | grep -aq '^ZINE: gcalls looks like a program for a window: in Zenith, "zine -w" runs it in one' && ok "a program stopped at a gadget call is told of zine -w" ||
     no "zine -w not named: $(echo "$log" | grep -a '^ZINE: gcalls\|^gadget-rc' | tail -3)"
-echo "$log" | grep -aq '^gregs-rc=0' && lost=$(python3 tools/regs_check.py $L 1 short 2>&1) && ok "the whole machine: exec's and graphics' calls keep the registers AmigaOS keeps (gregs, 49 calls)" ||
+echo "$log" | grep -aq '^gregs-rc=0' && lost=$(python3 tools/regs_check.py $L 1 short 2>&1) && ok "the whole machine: exec's and graphics' calls keep the registers AmigaOS keeps (gregs, 62 calls)" ||
     no "gregs: $lost"
 echo "$log" | grep -aq '^zine-null-done' || no "the script did not reach its end"
 # audit 2026-12-24 ZINE-01: the same stray write without memory protection: the kernel's own sum finds it

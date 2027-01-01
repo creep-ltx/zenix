@@ -468,9 +468,9 @@ zs_user:
 zx_CacheClearU:
 zs_flush:
     ori.w   #0,%sr
-    move.l  %d0,-(%sp)
+    movem.l %d0-%d1/%a0-%a1,-(%sp)
     jsr     zb_flush
-    move.l  (%sp)+,%d0
+    movem.l (%sp)+,%d0-%d1/%a0-%a1
     rts
 
 /* CacheControl(d0 bits, d1 mask) (exec, -648): from user mode by the privilege violation, in supervisor mode here */
@@ -869,12 +869,12 @@ zb_putch:
     CFKEEP  zs_WaitBlit, c_WaitBlit
     CFKEEP  zs_OwnBlitter, c_OwnBlitter
     CFKEEP  zs_DisownBlitter, c_DisownBlitter
-    CF  zs_VBeamPos, c_VBeamPos, 0
+    CFK zs_VBeamPos, %d1/%a0-%a1, c_VBeamPos, 0       /* (d29 16.69: ScreaM's scroller keeps its place in d1) */
     CF  zs_SetRGB4, c_SetRGB4, 5, %a0, %d0, %d1, %d2, %d3
     CF  zs_LoadRGB4, c_LoadRGB4, 3, %a0, %a1, %d0
     CFK zs_InitBitMap, %d0/%a0-%a1, c_InitBitMap, 4, %a0, %d0, %d1, %d2
-    CF  zs_AllocRaster, c_AllocRaster, 2, %d0, %d1
-    CF  zs_FreeRaster, c_FreeRaster, 3, %a0, %d0, %d1
+    CFK zs_AllocRaster, %d1, c_AllocRaster, 2, %d0, %d1
+    CFK zs_FreeRaster, %d0, c_FreeRaster, 3, %a0, %d0, %d1
     CF  zs_FreeBitMap, c_FreeBitMap, 1, %a0
     CF  zs_InitRastPort, c_InitRastPort, 1, %a1
     CF  zs_LoadRGB32, c_LoadRGB32, 2, %a0, %a1
@@ -974,7 +974,7 @@ zs_AllocBitMap:
     lea     20(%sp),%sp
     rts
     /* dos */
-    CFDD zs_Output, c_Output, 0
+    CFDDK zs_Output, c_Output, 0
     CFDD zs_Input, c_Input, 0
     CFDD zs_Write_m, c_Write, 3, %d1, %d2, %d3
     MSW zs_Write
@@ -995,7 +995,7 @@ zs_AllocBitMap:
     CFK zs_QBSBlit, %d0-%d1/%a0-%a1, c_QBSBlit, 1, %a1
     CF  zs_CurrentTime, c_CurrentTime, 2, %a0, %a1
     CF  zs_DoubleClick, c_DoubleClick, 4, %d0, %d1, %d2, %d3
-    CFDD zs_IoErr, c_IoErr, 0
+    CFDDK zs_IoErr, c_IoErr, 0
     CFDD zs_SetIoErr, c_SetIoErr, 1, %d1
     CF  zs_Delay_m, c_Delay, 1, %d1
     MSW zs_Delay
@@ -1162,6 +1162,7 @@ zs_ReleaseSemaphore:
     CF  zs_Allocate, c_Allocate, 2, %a0, %d0
     CF  zs_Deallocate, c_Deallocate, 3, %a0, %a1, %d0
     CF  zs_FindSemaphore, c_FindSemaphore, 1, %a1
+    CF  zs_AddSemaphore, c_AddSemaphore, 1, %a1
     CF  zs_GetVPModeID, c_GetVPModeID, 1, %a0
     CF  zs_ModeNotAvailable, c_ModeNotAvailable, 1, %d0
     CF  zs_FindDisplayInfo, c_FindDisplayInfo, 1, %d0
@@ -1198,12 +1199,12 @@ zs_DoPkt:
     CF  zs_MrgCop, c_MrgCop, 1, %a1
     CF  zs_GetColorMap, c_GetColorMap, 1, %d0
     CF  zs_FreeColorMap, c_FreeColorMap, 1, %a0
-    CF  zs_GetRGB4, c_GetRGB4, 2, %a0, %d0
-    CF  zs_SetRGB4CM, c_SetRGB4CM, 5, %a0, %d0, %d1, %d2, %d3
+    CFK zs_GetRGB4, %d1/%a1, c_GetRGB4, 2, %a0, %d0
+    CFK zs_SetRGB4CM, %a0, c_SetRGB4CM, 5, %a0, %d0, %d1, %d2, %d3
     CF  zs_SetRGB32CM, c_SetRGB32CM, 5, %a0, %d0, %d1, %d2, %d3
     CF  zs_GetRGB32, c_GetRGB32, 4, %a0, %d0, %d1, %a1
     CF  zs_InitVPort, c_InitVPort, 1, %a0
-    CF  zs_InitView, c_InitView, 1, %a1
+    CFK zs_InitView, %a1, c_InitView, 1, %a1
     CF  zs_SumKickData, c_SumKickData, 0
     CF  zs_Fault, c_Fault, 4, %d1, %d2, %d3, %d4
     CF  zs_PrintFault, c_PrintFault, 2, %d1, %d2

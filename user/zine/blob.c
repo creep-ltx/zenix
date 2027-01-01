@@ -15,6 +15,17 @@ u32 zb_stack_top;
 void *zmemset(void *d, int c, u32 n)
 {
     u8 *p = d;
+    if (n >= 48) {                      /* eight longs at a time: MEMF_CLEAR and the memory at the start (16.69) come here */
+        u32 v = (u8)c * 0x01010101u;
+        while ((u32)p & 3)
+            *p++ = (u8)c, n--;
+        u32 *l = (u32 *)p;
+        for (u32 k = n >> 5; k; k--) {
+            l[0] = v, l[1] = v, l[2] = v, l[3] = v, l[4] = v, l[5] = v, l[6] = v, l[7] = v;
+            l += 8;
+        }
+        p = (u8 *)l, n &= 31;
+    }
     while (n--)
         *p++ = (u8)c;
     return d;

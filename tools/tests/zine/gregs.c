@@ -88,6 +88,20 @@ int gmain(void)
     go("ReadPixel", Gfx, -318, 5, 5, X, (u32)rpt, 0, 0, 0);
     go("SetRast", Gfx, -234, 1, X, X, (u32)rpt, 0, 0, 0);
     go("BltClear", Gfx, -300, 1600, 1, X, pl, 0, 0, 0);
+    go("VBeamPos", Gfx, -384, X, X, X, X, 0, 0, 0);     /* (16.69: ScreaM's scroller keeps its place in d1 over it) */
+    u32 cm = go("GetColorMap", Gfx, -570, 4, X, X, X, 0, 0, 0);
+    go("SetRGB4CM", Gfx, -630, 1, 2, cm, X, 3, 4, 0);
+    go("GetRGB4", Gfx, -582, 1, X, cm, X, 0, 0, 0);
+    go("FreeColorMap", Gfx, -576, X, X, cm, X, 0, 0, 0);
+    static u8 vw[20] __attribute__((aligned(4))), vp[44] __attribute__((aligned(4)));
+    go("InitView", Gfx, -360, X, X, X, (u32)vw, 0, 0, 0);
+    go("InitVPort", Gfx, -204, X, X, (u32)vp, X, 0, 0, 0);
+    u32 ra = go("AllocRaster", Gfx, -492, 320, 8, X, X, 0, 0, 0);
+    go("FreeRaster", Gfx, -498, 320, 8, ra, X, 0, 0, 0);
+    go("CacheClearU", Sys, -636, X, X, X, X, 0, 0, 0);
+    go("CacheControl", Sys, -648, 0, 0, X, X, 0, 0, 0);
+    go("Output", Dos, -60, X, X, X, X, 0, 0, 0);
+    go("IoErr", Dos, -132, X, X, X, X, 0, 0, 0);
     go("WaitTOF", Gfx, -270, X, X, X, X, 0, 0, 0);
     C(Gfx, -228);
     char *as = (char *)C(Dos, -534);

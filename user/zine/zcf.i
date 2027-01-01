@@ -65,6 +65,16 @@
     move.l  %d0,%d1
     rts
 .endm
+/* CFDD with a1 kept too, as Output and IoErr do (measured on 3.1 and 3.2.1, d29 16.69) */
+.macro CFDDK name, fn, n, r:vararg
+    .globl  \name
+\name:
+    move.l  %a1,-(%sp)
+    CFB     \name\()_k, \fn, \n, \r
+    move.l  (%sp)+,%a1
+    move.l  %d0,%d1
+    rts
+.endm
 /* the same with d1 0 on return: dos.library's Close and UnLock leave 0 there (measured on 3.1), and
  * a program that sets only the low word of its next argument (Delay's ticks) lives on it */
 .macro CFZ name, fn, n, r:vararg

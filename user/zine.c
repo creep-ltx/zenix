@@ -580,7 +580,7 @@ static void walk(u32 plen, u32 parent, int depth)
     if (sys_stat(W.path[0] ? W.path : "/", &st) || !may_read(&st) || (dfd = sys_open(W.path[0] ? W.path : "/", 0)) < 0)
         return;
     while (!W.over && sys_readdir(dfd, &de) > 0) {
-        if (de.name[0] == '.' || (!depth && !W.fonts && !setdir && !strcmp(de.name, name)))
+        if (!strcmp(de.name, ".") || !strcmp(de.name, "..") || (!depth && !W.fonts && !setdir && !strcmp(de.name, name)))
             continue;
         u32 l = strlen(de.name);
         if (plen + 1 + l >= sizeof W.path) {
@@ -596,6 +596,9 @@ static void walk(u32 plen, u32 parent, int depth)
         int dir = (st.mode & S_IFMT) == S_IFDIR;
         if (!dir && (st.mode & S_IFMT) != S_IFREG)
             continue;
+        if (dir && de.name[0] == '.')
+            continue;                   /* a hidden folder is Zenix's (.cache); AmigaDOS knows no hidden names, so a
+                                         * hidden file may be the program's own (".dcs" of the demo Klone) */
         if (W.fonts && !depth && !dir && (l < 6 || strcmp(de.name + l - 5, ".font")))
             continue;                   /* the fonts' folder: NAME.font and NAME/ only (not its README) */
         zu32 have;

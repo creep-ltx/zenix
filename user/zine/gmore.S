@@ -148,8 +148,10 @@ gm_getcc:
     MORE 2, 204, g_InitVPort, 1, %a0
     MORE 2, 312, g_BltPattern, 7, %a1, %a0, %d0, %d1, %d2, %d3, %d4
     MORE 2, 330, g_Flood, 4, %a1, %d2, %d0, %d1
-    MORE 2, 360, g_InitView, 1, %a1
-    MORE 2, 384, g_VBeamPos, 0
+    CFK gm_2_360, %a1, g_InitView, 1, %a1
+    ENTRY 2, 360, gm_2_360
+    CFK gm_2_384, %d1/%a0-%a1, g_VBeamPos, 0
+    ENTRY 2, 384, gm_2_384
     MORE 2, 444, g_SyncSBitMap, 1, %a0
     MORE 2, 450, g_CopySBitMap, 1, %a0
     MORE 2, 570, c_GetColorMap, 1, %d0

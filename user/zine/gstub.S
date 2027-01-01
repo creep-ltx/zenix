@@ -418,9 +418,9 @@ gs_ReleaseSemaphore:
     rts
     CF  gs_AttemptSemaphore, g_AttemptSemaphore, 1, %a0
     CF  gs_CopyMem, g_CopyMem, 3, %a0, %a1, %d0
-    CF  gs_CacheClearU, g_CacheClearU, 0
-    CF  gs_CacheClearE, g_CacheClearU, 0
-    CF  gs_CacheControl, g_CacheControl, 2, %d0, %d1
+    CFK gs_CacheClearU, %a1, g_CacheClearU, 0
+    CFK gs_CacheClearE, %a1, g_CacheClearU, 0
+    CFK gs_CacheControl, %a0, g_CacheControl, 2, %d0, %d1
     CF  gs_CreateMsgPort, c_CreateMsgPort, 0
     CF  gs_DeleteMsgPort, c_DeleteMsgPort, 1, %a0
     CF  gs_AllocVec, c_AllocVec, 2, %d0, %d1
@@ -435,7 +435,7 @@ gs_ReleaseSemaphore:
     CFDD gs_Read, g_Read, 3, %d1, %d2, %d3
     CFDD gs_Write, c_Write, 3, %d1, %d2, %d3
     CFDD gs_Input, g_Input, 0
-    CFDD gs_Output, c_Output, 0
+    CFDDK gs_Output, c_Output, 0
     CFDD gs_Seek, g_Seek, 3, %d1, %d2, %d3
     CFDD gs_DeleteFile, g_DeleteFile, 1, %d1
     CFDD gs_Lock, g_Lock, 2, %d1, %d2
@@ -443,7 +443,7 @@ gs_ReleaseSemaphore:
     CF  gs_DupLock, g_DupLock, 1, %d1
     CF  gs_Examine, g_Examine, 2, %d1, %d2
     CFDD gs_CurrentDir, g_CurrentDir, 1, %d1
-    CFDD gs_IoErr, g_IoErr, 0
+    CFDDK gs_IoErr, g_IoErr, 0
     CFDD gs_SetIoErr, g_SetIoErr, 1, %d1
     CF  gs_Delay, c_Delay, 1, %d1
     CFDD gs_DateStamp, g_DateStamp, 1, %d1
@@ -513,8 +513,8 @@ gs_ReleaseSemaphore:
     CF  gs_AreaEllipse, g_AreaEllipse, 5, %a1, %d0, %d1, %d2, %d3
     CF  gs_DrawEllipse, g_DrawEllipse, 5, %a1, %d0, %d1, %d2, %d3
     CF  gs_InitTmpRas, g_InitTmpRas, 3, %a0, %a1, %d0
-    CF  gs_AllocRaster, g_AllocRaster, 2, %d0, %d1
-    CF  gs_FreeRaster, g_FreeRaster, 3, %a0, %d0, %d1
+    CFK gs_AllocRaster, %d1, g_AllocRaster, 2, %d0, %d1
+    CFK gs_FreeRaster, %d0, g_FreeRaster, 3, %a0, %d0, %d1
     CF  gs_SetOutlinePen, g_SetOutlinePen, 2, %a0, %d0
     CF  gs_GetOutlinePen, g_GetOutlinePen, 1, %a0
     CFK gs_BltClear, %d1/%a1, g_BltClear, 3, %a1, %d0, %d1
@@ -788,7 +788,7 @@ gs_SDivMod64:
     CF  gs_SetRGB4, g_SetRGB4, 5, %a0, %d0, %d1, %d2, %d3
     CF  gs_LoadRGB4, g_LoadRGB4, 3, %a0, %a1, %d0
     CF  gs_LoadRGB32, g_LoadRGB32, 2, %a0, %a1
-    CF  gs_SetRGB4CM, g_SetRGB4CM, 5, %a0, %d0, %d1, %d2, %d3
+    CFK gs_SetRGB4CM, %a0, g_SetRGB4CM, 5, %a0, %d0, %d1, %d2, %d3
     /* step (f) (20.5): screens in front and behind, the public screens */
     CF  gs_ScreenToFront, g_ScreenToFront, 1, %a0
     CF  gs_ScreenToBack, g_ScreenToBack, 1, %a0
@@ -798,7 +798,7 @@ gs_SDivMod64:
     CF  gs_GetDefaultPubScreen, g_GetDefaultPubScreen, 1, %a0
     CF  gs_SetDefaultPubScreen, g_SetDefaultPubScreen, 1, %a0
     CF  gs_NextPubScreen, g_NextPubScreen, 2, %a0, %a1
-    CF  gs_GetRGB4, g_GetRGB4, 2, %a0, %d0
+    CFK gs_GetRGB4, %d1/%a1, g_GetRGB4, 2, %a0, %d0
     CF  gs_ObtainBestPenA, g_ObtainBestPenA, 5, %a0, %d1, %d2, %d3, %a1
     CF  gs_FindColor, g_FindColor, 5, %a3, %d1, %d2, %d3, %d4
     CF  gs_ReleasePen, g_ReleasePen, 2, %a0, %d0

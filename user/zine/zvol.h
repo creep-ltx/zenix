@@ -59,6 +59,7 @@ struct zv_hdr {
 #define ZV_MEM_ALL  0u                  /* every free chip and fast block */
 #define ZV_MEM_CHIP 1u                  /* chip RAM only, as AmigaOS's NoFastMem leaves a program */
 #define ZV_MEM_LOW  2u                  /* chip RAM and the fast RAM below 16 MB (the 24-bit addresses) */
+#define ZV_WIPE     0x1000000u          /* of the fast RAM handed over, this much is cleared first (d29 16.69) */
 #define ZV_LOW16    0x1000000u          /* 16 MB: the end of the 24-bit addresses */
 struct zv_ent {
     zu32 parent;                        /* its directory's entry (the root: 0) */

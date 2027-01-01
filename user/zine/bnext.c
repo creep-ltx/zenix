@@ -6,14 +6,22 @@
  * autodocs, include and .fd files (names, numbers and documented behaviour); never from AmigaOS code. */
 #include "blob.h"
 #include "zvol.h"
+void c_InitSemaphore(u8 *ss);           /* blibload.c */
 
 /* ---- exec ---- */
 
-/* FindSemaphore(name a1) (-594): a public semaphore by its name (exec's SemaphoreList; AddSemaphore is not ZINE's,
- * so it finds one only when the program put it there itself) */
+/* FindSemaphore(name a1) (-594): a public semaphore by its name (exec's SemaphoreList); AddSemaphore(semaphore a1)
+ * (-600) initialises one and puts it there by its priority, RemSemaphore (-606) is Remove */
 u32 c_FindSemaphore(const char *name)
 {
     return name ? c_FindName((struct zlist *)(ZEXEC + ZO_ExecBase_SemaphoreList), name) : 0;
+}
+void c_AddSemaphore(u8 *ss)
+{
+    if (!ss)
+        return;
+    c_InitSemaphore(ss);                /* (the name and the priority are the program's) */
+    c_Enqueue((struct zlist *)(ZEXEC + ZO_ExecBase_SemaphoreList), (struct znode *)ss);
 }
 
 /* SumKickData (-612): the KickMem/KickTag lists' checksum: ZINE has none of them, 0 */

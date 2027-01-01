@@ -1143,7 +1143,7 @@ hello_checks() {    # $1 the part
     [ "$(grep -ac 'zine: gcalls needs the whole machine (its own interrupt handlers at' "$L")" -ge 2 ] && has '^takeb-rc=3-178'
     check "$1: the same after OwnBlitter alone (status 3)" $?
     has '^gregs-rc=0-179' && python3 tools/regs_check.py "$L"
-    check "$1: exec's and graphics' calls keep the registers AmigaOS keeps (gregs, 75 calls)" $?
+    check "$1: exec's and graphics' calls keep the registers AmigaOS keeps (gregs, 88 calls)" $?
     has '^gcalls: patched call ok$' && has 'zine: gcalls called graphics.library QBlit (offset -276), which guest mode does not have yet' && has '^patch-rc=3-77'
     check "$1: a call guest mode lacks, patched by the program; the old one ends it with that call's name (status 3)" $?
     has 'zine: gcalls needs the whole machine (its own display: LoadView at [0-9a-f]*): zine -t gcalls' && has '^view-rc=3-76'

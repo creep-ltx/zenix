@@ -244,7 +244,7 @@ static void machine(void)
     dprintf(1, "%s: Zenix %s\n", zhostname(host), u.kver);
     dprintf(1, "  Processor   %s%s, %u.%02u MHz%s\n", uzi_emu68(zi) ? "Emu68 as a " : "", cpu, khz / 1000, khz % 1000 / 10,
             uzi_emu68(zi) ? " (what a real one would need for its additions)" : "");
-    dprintf(1, "  FPU         %s%s\n", f < 0 || (f & 255) > 5 ? "unknown" : (f & 255) == 5 && !uzi_emu68(zi) ? "complete, needs no support code" : fk[f & 255], f > 0 && !(f & 0x100) ? " (not usable yet)" : "");
+    dprintf(1, "  FPU         %s%s\n", f < 0 || (f & 255) > 5 ? "unknown" : (f & 255) == 5 && !uzi_emu68(zi) ? "complete, needs no support code" : fk[f & 255], f > 0 && !(f & 0x100) ? f & 0x200 ? " (its support package loads at the first use)" : " (not usable)" : "");
     dprintf(1, "  Memory      chip %u KB (%u free), fast %u KB (%u free)\n", zi[UZI_CHIP] >> 10, zi[UZI_CHIPFREE] >> 10, zi[UZI_FAST] >> 10, zi[UZI_FASTFREE] >> 10);
     dprintf(1, "  Protection  %s\n", mi[4] == 2 ? "on (each program its own memory)" : mi[4] == 1 ? "the kernel only" : "none");
 }

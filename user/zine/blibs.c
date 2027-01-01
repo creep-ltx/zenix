@@ -4185,7 +4185,7 @@ F(Move); F(SetAPen); F(SetBPen); F(SetDrMd); F(RectFill); F(SetRast); F(SetChipR
 F(BestModeIDA); F(LockPubScreen); F(UnlockPubScreen); F(GetScreenData); F(AllocScreenBuffer); F(FreeScreenBuffer);
 F(ChangeScreenBuffer);
 /* d29 16.13 */
-F(Allocate); F(Deallocate); F(FindSemaphore); F(GetVPModeID); F(ModeNotAvailable); F(BltClear); F(GetSprite);
+F(Allocate); F(Deallocate); F(FindSemaphore); F(AddSemaphore); F(GetVPModeID); F(ModeNotAvailable); F(BltClear); F(GetSprite);
 F(FreeSprite); F(Draw); F(PolyDraw); F(VideoControl); F(ScrollVPort); F(MakeVPort); F(MrgCop); F(QueryOverscan);
 F(WBenchTo); F(ActivateWindow); F(DisplayAlert); F(AllocRemember); F(FreeRemember); F(DrawBorder);
 F(EasyRequestArgs); F(AutoRequest); F(IntuiTextLength); F(RethinkDisplay); F(MakeScreen); F(MoveScreen); F(Lock); F(UnLock); F(DupLock); F(Examine);
@@ -4204,7 +4204,7 @@ static const u16 exec_lvo[] = { 30, 108, 114, 120, 126, 132, 138, 144, 162, 168,
     474, 480, 180,
     78, 84, 90, 96, 102, 396, 402, 426, 486, 558, 564, 570, 576, 678, 720,
     150, 156, 504, 510, 516, 654, 660, 354, 360, 390,
-    186, 192, 594, 612, 282, 288, 312, 222, 228 };
+    186, 192, 594, 600, 606, 612, 282, 288, 312, 222, 228 };
 static void (*const exec_fn[])(void) = { zx_Supervisor, zs_Alert, zs_rts, zx_Disable, zx_Enable, zx_Forbid,
     zx_Permit, zx_SetSR, zs_SetIntVector, zs_AddIntServer, zs_RemIntServer, zs_AllocMem, zs_AllocAbs, zs_FreeMem,
     zs_AvailMem, zs_Insert, zs_AddHead, zs_AddTail, zs_Remove, zs_RemHead, zs_RemTail, zs_Enqueue, zs_FindName,
@@ -4220,7 +4220,7 @@ static void (*const exec_fn[])(void) = { zx_Supervisor, zs_Alert, zs_rts, zx_Dis
     zs_ObtainSemaphore, zs_AttemptSemaphore,
     zx_SuperState, zx_UserState, zs_RawIOInit, zs_RawMayGetChar, zs_RawPutChar, zs_CreateIORequest,
     zs_DeleteIORequest, zs_AddPort, zs_RemPort, zs_FindPort,
-    zs_Allocate, zs_Deallocate, zs_FindSemaphore, zs_SumKickData, zs_AddTask, zs_RemTask, zs_SetExcept,
+    zs_Allocate, zs_Deallocate, zs_FindSemaphore, zs_AddSemaphore, zs_Remove, zs_SumKickData, zs_AddTask, zs_RemTask, zs_SetExcept,
     zs_AllocEntry, zs_FreeEntry };
 static const u16 gfx_lvo[] = { 192, 222, 228, 270, 288, 384, 456, 462, 390, 492, 498, 918, 924, 882, 852, 198,
     72, 78, 66, 474, 54, 60, 240, 342, 348, 354, 306, 234, 888, 960, 1050,
@@ -4936,6 +4936,7 @@ void zb_libs_init(void)
     u32 mem = ((const struct zv_hdr *)Z.a.vol)->mem, vfree = 0, vbig = 0;
     extern u32 zb_tracing;
     void zb_serial_hex(char tag, const u32 *v, int n);
+    u32 wipe = ZV_WIPE;
     for (u32 r = 0; r < 8; r++) {
         struct zmh *h = 0;
         struct zchunk **tail = 0;
@@ -4981,6 +4982,11 @@ void zb_libs_init(void)
             struct zchunk *m = (struct zchunk *)c->addr;
             m->next = 0;
             m->bytes = len & ~7u;
+            if (fast) {                     /* 16.69: empty as after a start of AmigaOS, not with what Zenix left there */
+                u32 n = m->bytes - 8 < wipe ? m->bytes - 8 : wipe;
+                zmemset((u8 *)m + 8, 0, n);
+                wipe -= n;
+            }
             *tail = m;
             tail = &m->next;
             h->free += m->bytes;

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* znext: the calls the Top 100 productions asked for in ZINE's third round (docs/d29-zine.md 16.13), each called and
- * its answer checked: exec Allocate/Deallocate on a MemHeader of its own, FindSemaphore; dos Lock, Examine, ExNext,
+ * its answer checked: exec Allocate/Deallocate on a MemHeader of its own, Find/Add/RemSemaphore; dos Lock, Examine, ExNext,
  * NameFromLock, ParentDir, CurrentDir (a name relative to it opened), DateStamp, a disk's name taken as its folder; graphics GetVPModeID,
  * ModeNotAvailable, VideoControl, ScrollVPort, BltClear, GetSprite/FreeSprite, Draw, PolyDraw; intuition
  * QueryOverscan, WBenchToFront, ActivateWindow, RethinkDisplay, MakeScreen, MoveScreen, AllocRemember/FreeRemember,
@@ -12,6 +12,8 @@
 #define LVO_Allocate -186
 #define LVO_Deallocate -192
 #define LVO_FindSemaphore -594
+#define LVO_AddSemaphore -600
+#define LVO_RemSemaphore -606
 #define LVO_Lock -84
 #define LVO_CompareDates -738
 #define LVO_DoPkt -240
@@ -231,6 +233,23 @@ main:
     jsr     LVO_FindSemaphore(%a6)
     tst.l   %d0
     bne     fail
+    lea     -48(%sp),%sp        /* one added: found by its name, had and given back, then gone */
+    move.l  %sp,%a1
+    clr.b   9(%a1)
+    lea     semname(%pc),%a0
+    move.l  %a0,10(%a1)
+    jsr     LVO_AddSemaphore(%a6)
+    lea     semname(%pc),%a1
+    jsr     LVO_FindSemaphore(%a6)
+    cmp.l   %sp,%d0
+    bne     fail
+    move.l  %sp,%a1
+    jsr     LVO_RemSemaphore(%a6)
+    lea     semname(%pc),%a1
+    jsr     LVO_FindSemaphore(%a6)
+    lea     48(%sp),%sp
+    tst.l   %d0
+    bne     fail
     SAY     m_exec
     /* ---- dos ---- */
     STEP    4                   /* Lock and Examine a file two folders down */
@@ -255,6 +274,13 @@ main:
     bsr     streq
     bne     fail
     move.l  V_l1(%a4),%d1
+    jsr     LVO_UnLock(%a6)
+    lea     p_hid(%pc),%a0      /* a name that begins with a dot is a file as any other (16.69) */
+    move.l  %a0,%d1
+    moveq   #SHARED_LOCK,%d2
+    jsr     LVO_Lock(%a6)
+    move.l  %d0,%d1
+    beq     fail
     jsr     LVO_UnLock(%a6)
     STEP    5                   /* a folder by another case: Examine, ExNext lists Sub, then the end (232) */
     lea     p_data(%pc),%a0
@@ -1272,6 +1298,7 @@ intname:  .asciz "intuition.library"
 dfname:   .asciz "diskfont.library"
 semname:  .asciz "znext.nosuch"
 p_file:   .asciz "Data/Sub/f.txt"
+p_hid:    .asciz ".hid"
 p_data:   .asciz "DATA"
 p_rel:    .asciz "Sub/f.txt"
 p_up:     .asciz "/znext"

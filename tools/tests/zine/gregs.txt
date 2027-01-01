@@ -46,6 +46,19 @@ WritePixel     0--k
 ReadPixel      ----
 SetRast        k-k-
 BltClear       0k-k
+VBeamPos       -kkk
+GetColorMap    ----
+SetRGB4CM      --k-
+GetRGB4        -k-k
+FreeColorMap   ----
+InitView       ---k
+InitVPort      0---
+AllocRaster    -k-d
+FreeRaster     k---
+CacheClearU    ---k
+CacheControl   --k-
+Output         -d0k
+IoErr          000k
 WaitTOF        -0--
 TextFit        kkk-
 TextFit none   kkkk

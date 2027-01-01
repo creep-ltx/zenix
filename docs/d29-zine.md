@@ -1366,7 +1366,7 @@ MakeFunctions and the semaphores, the RKRM Devices manual for audio.device, the 
   resident modules), `InitResident`, `AddLibrary`, `RemLibrary` (the library's Expunge), `SumLibrary` (nothing),
   `AddResource` (`OpenResource` finds it), and the signal semaphores `InitSemaphore`, `ObtainSemaphore`,
   `ReleaseSemaphore`, `AttemptSemaphore` and the shared forms (one task: they never wait; `Obtain` and `Release` keep
-  every register, as the autodocs say). `zbadcall` now calls `AddSemaphore`, which ZINE still lacks.
+  every register, as the autodocs say). `zbadcall` then called `AddSemaphore`; since 16.69 it calls `ObtainSemaphoreList`, which ZINE still lacks.
 - **audio.device**: `OpenDevice` with an allocation (`ioa_Length`) gives the first wanted mask whose channels are free
   (io_Unit, an `ioa_AllocKey`), `ADCMD_ALLOCATE`, `ADCMD_FREE`, `ADCMD_LOCK` (in progress until the channels are
   freed), `ADCMD_PERVOL`, `CMD_STOP`/`CMD_RESET`/`CMD_FLUSH` (the channels' DMA off) and the others done at once;
@@ -3106,6 +3106,34 @@ structures and the Copper list), then built:
   ZINE fetches the 40 shown; the picture is the same. A sprite's place is doubled too (not measured).
 
 Checked by `gcalls` ("new screen", both modes) and `zview`'s table of Views.
+
+### 16.69 hidden names, public semaphores, more kept registers (2027-01-01)
+
+23 more AGA demos of 1995-1999 were run. 16 played or ended by themselves. What went wrong, and why:
+
+- **Hidden names:** Klone's title part is the file `.dcs`. ZINE left every name that begins with a dot out of the
+  program's files. AmigaDOS has no hidden names, so such files are now given to the program; hidden folders (`.cache`)
+  still stay out.
+- **Public semaphores:** `AddSemaphore` and `RemSemaphore` (exec). Mystique starts.
+- **Kept registers:** ScreaM's scroller counts its place in D1 and calls `VBeamPos` in between, so its text was shifted
+  sideways. `gregs` now measures 13 more calls (on AmigaOS 3.2.1), and both modes keep what AmigaOS keeps in
+  `VBeamPos`, `SetRGB4CM`, `GetRGB4`, `InitView`, `AllocRaster`, `FreeRaster`, `CacheClearU`, `Output` and `IoErr`.
+- **Fast memory handed over empty:** without its title part Klone ended with "Zenix's memory was changed". Its 3D part
+  adds a vector at three places it finds through memory it never set: in ZINE that memory held what Zenix had left
+  there, and two of the places were in Zenix (`init`, the file server). After a start of AmigaOS such memory is zero.
+  The first 16 MB of fast RAM (`ZV_WIPE`, in the order `AllocMem` takes them) are now cleared before the program
+  starts; the rest is not, as 1.8 GB would take seconds. `MEMF_CLEAR` cleared byte by byte and now does it 32 bytes
+  at a time.
+- **Klone is still not reliable:** with the emulator running ahead it played to its end page, once with wrong colours
+  there, and crashed in another run. At true speed (68030) it crashed within 44 seconds. On AmigaOS 3.2.1 it reached the
+  same end page running ahead, and at true speed its screen stayed black. It depends on the timing on both; the
+  cause was not found.
+- **Not ZINE's:** The Gate's music player, when it stops, clears one word at 672(A3) before it has set A3. On AmigaOS
+  the word is in memory nobody uses, in ZINE in the demo's own interrupt code, so it crashes before its end part.
+  ThugLife and Moments stay black on AmigaOS 3.2.1 too. Mankind Suckz is a script whose text warns of lost files: not
+  tried. Everything Dies needs `ahi.device`.
+
+Checked by `znext` (the semaphores), `gregs` (62 calls here, 88 in a window) and `zine-emu-test.sh`'s hidden file.
 
 ## 17. Questions for the owner (what ZINE should be)
 

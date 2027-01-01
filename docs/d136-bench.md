@@ -90,7 +90,7 @@ The same machine as Emu68's full-speed 68040 and posing as a 68060 at 50 MHz. Th
 | a system call | 462 ns | 448 ns | 13.7 us | 4.15 us |
 | a message to a server and back | 9.61 us | 7.84 us | 197 us | 88 us |
 | a byte to `cat` and back | 11.2 us | 10.2 us | 227 us | 98 us |
-| `stat`, cached | 67.3 us | 36.6 us | 1.10 ms | (below) |
+| `stat`, cached | 67.3 us | 36.6 us | 1.10 ms | 519 us |
 | reading a file, cached | 92.1 MB/s | 111 MB/s | 4.03 MB/s | 4.61 MB/s |
 | starting a program | 1.84 ms | 1.68 ms | 12.0 ms | 10.8 ms |
 
@@ -98,4 +98,15 @@ The same machine as Emu68's full-speed 68040 and posing as a 68060 at 50 MHz. Th
 - **The 68060's** kernel memory was marked uncached under Emu68, which its clock charges for (D41 section 4).
 - **After a program had used the FPU** the 68060's message took 484 us, and everything measured after `bench`'s FPU group
   with it (`stat` 1.12 ms): each switch wrote the DFP bit, which makes Emu68 throw its translated code away. Found by
-  these runs; since the release after, the registers are saved instead (D105 5.7). Not measured again yet.
+  these runs; since the release after, the registers are saved instead (D105 5.7). Measured the same evening, as a
+  68060 at 50 MHz, after an FPU program had run:
+
+| | z46, 2027010118 | z48, 2027010118 | z48, 2027010119 |
+|---|---|---|---|
+| a message to a server and back | 484 us | 146 us | 93 us |
+| a byte to `cat` and back | 481 us | 155 us | 105 us |
+| `stat`, cached | 1.12 ms | 638 us | 529 us |
+| starting a program | | 8.60 ms | 8.19 ms |
+
+  Emu68 z48 made the write of that bit itself cheaper. Before any FPU use a message is 87 us on 2027010118 and 93 us
+  on 2027010119.
