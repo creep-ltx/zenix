@@ -5,6 +5,7 @@
  *   - "partition NAME": boot that AmigaOS partition. The menu leaves a small helper in chip RAM (kt_blob in
  *     boot/bootmenu-start.S) that moves the partition to the head of Kickstart's boot list at the next reset, and
  *     reboots. Nothing is written to the disk; the next power-on or reset shows the menu again.
+ *     "partition NAME kickstart FILE": with that Kickstart, "partition NAME clean": without what was kept over the restart.
  *   - "run COMMAND": run an AmigaDOS command (zenixboot starts Zenix and does not come back).
  *   - "shell": leave the menu; the Startup-Sequence goes on (a rescue Shell).
  * On an Emu68 that can be another CPU, the key C leads to a page where one is chosen for the next start.
@@ -15,7 +16,7 @@ typedef unsigned long u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
 
-#define BM_VERSION "0.1b12"
+#define BM_VERSION "0.1b13"
 #define BM_DATE "01.01.2027"
 static const char version[] __attribute__((used, section(".text.start"))) = "$VER: bootmenu " BM_VERSION " (" BM_DATE ")";
 
@@ -64,6 +65,7 @@ u32 bm_super(void (*f)(void), u32 v);
 #define KICKMEMPTR   0x222
 #define KICKTAGPTR   0x226
 #define KICKCHECKSUM 0x22A
+#define EXEC_W(off) (*(volatile u16 *)((u8 *)SysBase + (off)))
 
 /* The boot note: a one-shot choice left by Zenix's "reboot amigaos" or by "bootzenix" here, in the spare bytes of the
  * first header of Zenix's log area at the top of chip RAM (kernel/kernel.h: BOOTNOTE_*, KLOG_AREA_SIZE; the same
@@ -79,7 +81,7 @@ u32 bm_super(void (*f)(void), u32 v);
 #define LINEMAX 80
 
 enum { A_PARTITION, A_RUN, A_SHELL };
-struct entry { char label[LINEMAX]; int action; char arg[LINEMAX]; };
+struct entry { char label[LINEMAX]; int action; char arg[LINEMAX]; char kick[LINEMAX]; int clean; };
 static struct entry entries[MAXENTRY];
 static int nentries, timeout = 5, defchoice, black, serial_off;
 /* the mouse buttons held at power-on, left and right: an entry's number, 0 the menu, B_AMIGAOS or B_ZENIX the first of these */
@@ -141,7 +143,17 @@ static void conf_line(char *l)
     struct entry *e = &entries[nentries];
     copytrim(e->label, l, LINEMAX);
     const char *a = skipsp(eq + 1);
-    if (startswith(a, "partition")) { e->action = A_PARTITION; copytrim(e->arg, a + 9, 32); }
+    e->kick[0] = 0;
+    e->clean = 0;
+    if (startswith(a, "partition")) {
+        e->action = A_PARTITION;
+        for (char *w = (char *)a + 9; *w; w++) {        /* "NAME kickstart FILE", "NAME clean" */
+            if (*w != ' ' && *w != '\t') continue;
+            if (startswith(w + 1, "kickstart")) { copytrim(e->kick, w + 10, LINEMAX); e->clean = 1; *w = 0; break; }
+            if (startswith(w + 1, "clean") && !*skipsp(w + 6)) { e->clean = 1; *w = 0; break; }
+        }
+        copytrim(e->arg, a + 9, 32);
+    }
     else if (startswith(a, "run")) { e->action = A_RUN; copytrim(e->arg, a + 3, LINEMAX); }
     else if (startswith(a, "shell")) { e->action = A_SHELL; e->arg[0] = 0; }
     else return;
@@ -171,10 +183,11 @@ static int read_conf(void)
  * forgets them when the Raspberry Pi starts again (Ctrl-Amiga-Amiga, power off). Anywhere else cpu_can stays 0 and the
  * menu is as it always was. The choice is written only when an entry is started (cpu_start), so looking costs nothing. */
 extern void er_ctrl(void), ew_ctrl(void), er_type(void), ew_type(void), er_clock(void), ew_clock(void), er_ppc(void),
-    ew_ppc(void), er_fast(void), ew_fast(void), er_tc(void);
+    ew_ppc(void), er_fast(void), ew_fast(void), er_rom(void), ew_rom(void), er_tc(void);
 #define CAN_TYPE 0x080000u                              /* er_ctrl */
 #define CAN_PPC  0x100000u
 #define CAN_FAST 0x200000u
+#define CAN_ROM  0x400000u                              /* another Kickstart: er_rom bit 0 now, bit 1 after the next restart */
 #define CTRL_MMU 0x010000u
 #define T_NOFPU 0x100u                                  /* er_type: 0x20-0x60 and these */
 #define T_NOMMU 0x200u                                  /* a 68030 only */
@@ -950,7 +963,7 @@ static int choose(void)
 }
 
 /* Boot partition NAME at the next reset (kt_blob, boot/bootmenu-start.S), then reboot. Returns only on failure. */
-static void boot_partition(const char *name)
+static void boot_partition(const char *name, int clean)
 {
     u32 n = kt_blob_end - kt_blob;
     u8 *p = AllocMem(n, MEMF_CHIP | MEMF_CLEAR);
@@ -961,6 +974,13 @@ static void boot_partition(const char *name)
     for (int i = 0; i < 31 && name[i]; i++) AT(kt_target)[i] = name[i];
     Forbid();
     u32 oldmem = EXEC_L(KICKMEMPTR), oldtag = EXEC_L(KICKTAGPTR);
+    if (clean) {                                        /* another system's modules and patches do not come along */
+        u16 sum = 0;
+        oldmem = oldtag = 0;
+        EXEC_L(42) = EXEC_L(46) = EXEC_L(50) = 0;       /* Cold-, Cool-, WarmCapture: under ExecBase's own checksum */
+        for (int i = 34; i < 82; i += 2) sum += EXEC_W(i);
+        EXEC_W(82) = (u16)~sum;                         /* ChkSum */
+    }
     L(kt_memlist, 0) = oldmem;                          /* ln_Succ: the lists already there stay */
     *(u32 *)(AT(kt_memlist) + 16) = (u32)p;             /* me_Addr */
     *(u32 *)(AT(kt_memlist) + 20) = n;                  /* me_Length */
@@ -1050,13 +1070,40 @@ static int note_entry(u32 kind)
     return -1;
 }
 
+/* the Kickstart for entry e, from the next restart on: its own, or the one Emu68 started with. 0: it cannot be, and why is said */
+static int rom_choose(const struct entry *e)
+{
+    const char *why = "this Amiga cannot change its Kickstart";
+    if (!e->kick[0]) {
+        if (cpu_can & CAN_ROM) bm_super(ew_rom, 0);
+        return 1;
+    }
+    if (cpu_can & CAN_ROM) {
+        const long size = 524288;
+        long f = Open(e->kick, MODE_OLDFILE), n = 0;
+        u8 *m = AllocMem(size, 0), more;
+        why = !f ? "the file is not there" : !m ? "no memory" : "it is not a Kickstart of 512 KB";
+        if (f && m && Read(f, m, size) == size && Read(f, &more, 1) == 0) n = 1;
+        if (f) Close(f);
+        bm_super(ew_rom, 0);                            /* so that bit 1 tells whether this one was taken */
+        if (n) { CacheClearU(); bm_super(ew_rom, (u32)m); }
+        if (m) FreeMem(m, size);
+        if (bm_super(er_rom, 0) & 2) return 1;
+    }
+    puts_("bootmenu: "); puts_(e->kick); puts_(": "); puts_(why); puts_("\n");
+    ser_open();
+    ser_puts("bootmenu: "); ser_puts(e->kick); ser_puts(": "); ser_puts(why); ser_puts("\n");
+    return 0;
+}
+
 static const char cpu_refused[] = "The CPU that was chosen did not come: started with this one.\n";
 /* before entry n is started: the CPU that was chosen. One that needs a restart: a partition is started by one anyway
  * (boot_partition), for anything else the menu restarts with a note to itself. Returns when the entry can go on */
 static void cpu_start(int n)
 {
-    if (!cpu_can || !cpu_changed()) return;
-    int restart = cpu_restart();
+    int restart = (cpu_can & CAN_ROM) && (bm_super(er_rom, 0) & 1);     /* the other Kickstart is there: the own one comes back */
+    if (!cpu_can || !(restart || cpu_changed())) return;
+    restart |= cpu_restart();
     cpu_write();
     if (restart && entries[n].action != A_PARTITION) note_reboot(BOOTNOTE_ENTRY + 1 + (u32)n);
     cpu_look();
@@ -1144,12 +1191,13 @@ long bm_main(void)
         puts_(e->label);
         puts_("...\n");
         if (refused) puts_(cpu_refused);
-        if (!restarted) cpu_start((int)(e - entries));
+        int go = rom_choose(e);
+        if (go && !restarted) cpu_start((int)(e - entries));
         restarted = 0;
         if (e->action != A_PARTITION)
             menu_close();                               /* the command or the rescue Shell gets the Shell's window */
         if (e->action == A_SHELL) break;
-        if (e->action == A_PARTITION) boot_partition(e->arg);
+        if (e->action == A_PARTITION) { if (go) boot_partition(e->arg, e->clean); }
         else {
             u32 tags[1] = { 0 };                        /* TAG_DONE */
             long rc = SystemTagList(e->arg, tags);
