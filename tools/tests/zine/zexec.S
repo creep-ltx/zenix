@@ -11,6 +11,7 @@
  *   7  "stack 20000": not run, DOSTRUE
  *   9  "zpart hand": a part that puts another segment list in cli_Module, as a decruncher does: DOSTRUE, 0
  *  10  SystemTagList (16.28): "zpart >NIL: one x": 5, its return code; "nosuchpart x": -1
+ *  11  RunCommand (16.70): LoadSeg of zpart, cli_Module set as a Shell does, "nest": 3, its return code; unloaded
  *   8  the marks deleted, AvailMem as at the start (every part's segments and stack freed: for "hand" the list in
  *      cli_Module when it ended, as the Shell unloads it)
  * Exit 0 when everything held; else the return code names the step (and a line says it). PC-relative code. */
@@ -22,6 +23,9 @@
 #define LVO_Execute     -222
 #define LVO_DeleteFile  -72
 #define LVO_SystemTagList -606
+#define LVO_LoadSeg     -150
+#define LVO_UnLoadSeg   -156
+#define LVO_RunCommand  -504
 #define LVO_FindTask    -294
 #define MODE_OLDFILE    1005
 #define V_dos   0
@@ -145,6 +149,38 @@ main:
     bne     fail
     lea     m_sys(%pc),%a0
     bsr     puts
+    /* 11: RunCommand: a part loaded here, run with 12,000 bytes of stack; cli_Module set as the Shell does */
+    moveq   #11,%d6
+    lea     n_part(%pc),%a0
+    move.l  %a0,%d1
+    jsr     LVO_LoadSeg(%a6)
+    move.l  %d0,%d5
+    beq     fail
+    move.l  4.w,%a6
+    sub.l   %a1,%a1
+    jsr     LVO_FindTask(%a6)
+    move.l  V_dos(%a4),%a6
+    move.l  %d0,%a0
+    move.l  172(%a0),%d0
+    lsl.l   #2,%d0
+    move.l  %d0,%a3
+    move.l  60(%a3),%a2         /* cli_Module */
+    move.l  %d5,60(%a3)
+    move.l  %d5,%d1
+    move.l  #12000,%d2
+    lea     a_nest(%pc),%a0
+    move.l  %a0,%d3
+    moveq   #5,%d4
+    jsr     LVO_RunCommand(%a6)
+    move.l  %a2,60(%a3)
+    move.l  %d0,%d2
+    move.l  %d5,%d1
+    jsr     LVO_UnLoadSeg(%a6)
+    moveq   #3,%d1
+    cmp.l   %d1,%d2
+    bne     fail
+    lea     m_runc(%pc),%a0
+    bsr     puts
     /* 8: the marks deleted, the memory as at the start */
     moveq   #8,%d6
     lea     f_one(%pc),%a0
@@ -244,6 +280,9 @@ m_one:    .asciz "zexec: part one ran with its arguments, its output to NIL:, re
 m_nest:   .asciz "zexec: the nested parts ran, return code 3\n"
 m_none:   .asciz "zexec: a missing part answered DOSFALSE, ERROR_OBJECT_NOT_FOUND\n"
 m_sys:    .asciz "zexec: SystemTagList answered 5 and -1\n"
+n_part:   .asciz "zpart"
+a_nest:   .asciz "nest\n"
+m_runc:   .asciz "zexec: RunCommand answered 3\n"
 m_mem:    .asciz "zexec: memory as at the start\n"
 m_fail:   .asciz "zexec: failed (the return code names the step)\n"
     .even

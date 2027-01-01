@@ -3135,6 +3135,28 @@ Checked by `gcalls` ("new screen", both modes) and `zview`'s table of Views.
 
 Checked by `znext` (the semaphores), `gregs` (62 calls here, 88 in a window) and `zine-emu-test.sh`'s hidden file.
 
+### 16.70 RunCommand (2027-01-01)
+
+31 more demos of 1995-2018 were run. Two start their parts with `LoadSeg` and `RunCommand` (-504), which a whole-machine
+program did not have: Broken Promises and Nosex. It runs the loaded program on a stack of its own in the caller's process and
+answers its return code, or -1 when there is no memory for the stack. The smallest stack is 8 KB, as for `Execute`. As on
+AmigaOS, the CLI's fields, PROGDIR: and the segments are the caller's business. `Execute`'s limit (eight
+inside one another) counts here too. Both demos now play. Checked by `zexec`.
+
+### 16.71 less work in the vertical blank (2027-01-01)
+
+Nuance's Vendetta plays on AmigaOS and stayed black in ZINE. Once a frame it waits for line 16 to come by (`VPOSR` and
+`VHPOSR` read until they say 16). Measured in FS-UAE (68030): ZINE's vertical blank ended on line 17 every frame, so the
+line was never seen. `zb_screen_frame` made the shown screen's fetch, modulos and plane pointers anew in each frame,
+also for a screen that had long been taken off the display. `zb_screen_tick` now compares what they are made from (the
+screen, its RasInfo with BitMap and offsets, the planes, BPLCON0, FMODE) and makes them again only after a change, or
+when the screen is interlaced. Vendetta plays to its end. Every program that runs with a screen of ZINE's has that time
+back in each frame.
+
+The rest of the 31: Invasion, NAH's Blow, Gom Jabbar and Noxzema go dark, and Capsule stops in its part 5; each goes dark
+on AmigaOS 3.2.1 as well (the same memory, the emulator running ahead in both). Hotstyle Takeover says it wants a 68060.
+Amsterdam Blessings stops after `ahi.device` is not there. The other 21 played or ended by themselves.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

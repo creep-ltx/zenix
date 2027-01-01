@@ -895,6 +895,8 @@ zb_putch:
     MSW zs_Seek
     CF  zs_Execute_m, c_Execute, 3, %d1, %d2, %d3
     MSW zs_Execute
+    CF  zs_RunCommand_m, c_RunCommand, 4, %d1, %d2, %d3, %d4
+    MSW zs_RunCommand
     CF  zs_SystemTagList_m, c_SystemTagList, 2, %d1, %d2
     MSW zs_SystemTagList
     CF  zs_UnLoadSeg, c_UnLoadSeg, 1, %d1

@@ -2206,6 +2206,38 @@ static u32 run_file(const struct zx_cmd *c, const char *line, const char *where,
     return (u32)-1;
 }
 
+/* RunCommand(seg d1, stack d2, args d3, len d4) (-504; 16.70): a program loaded by the caller, on a stack of its own in the
+ * caller's process; the CLI, PROGDIR: and the segments stay the caller's business. Its return code; -1 when there is no
+ * memory for the stack (or too many run inside one another) */
+u32 c_RunCommand(u32 seg, u32 stack, u32 args, u32 len)
+{
+    u8 *pr = (u8 *)Z.proc;
+    u32 size = stack < ZX_STACKMIN ? ZX_STACKMIN : stack > ZX_STACKMAX ? ZX_STACKMAX : (stack + 3) & ~3u;
+    u32 sp = seg && zb_depth < ZX_DEPTH ? zx_AllocMem(size, MEMF_PUBLIC) : 0;
+    if (!sp) {
+        Z.ioerr = 103;                  /* ERROR_NO_FREE_STORE */
+        return (u32)-1;
+    }
+    u32 sv[NPOFS], usp = sp + size - 8, osp = zb_segsp;
+    for (u32 i = 0; i < NPOFS; i++)
+        sv[i] = *(u32 *)(pr + pofs[i]);
+    ((u32 *)usp)[0] = (u32)zb_segret;
+    ((u32 *)usp)[1] = size;
+    *(u32 *)(pr + pofs[0]) = sp, *(u32 *)(pr + pofs[1]) = sp + size, *(u32 *)(pr + pofs[2]) = usp;
+    *(u32 *)(pr + ZO_Process_pr_StackSize) = size;
+    *(u32 *)(pr + ZO_Process_pr_StackBase) = (sp + size) >> 2;
+    *(u32 *)(pr + ZO_Process_pr_ReturnAddr) = usp + 4;
+    *(u32 *)(pr + ZO_Process_pr_Arguments) = args;
+    zb_depth++;
+    u32 rc = zb_runseg((seg << 2) + 4, usp, len, args, seg << 2);
+    zb_depth--;
+    zb_segsp = osp;
+    for (u32 i = 0; i < NPOFS; i++)
+        *(u32 *)(pr + pofs[i]) = sv[i];
+    zx_FreeMem(sp, size);
+    return rc;
+}
+
 /* one line of an Execute: DOSTRUE (done, run, or answered as done) or DOSFALSE; *stop when the rest is not run,
  * *next where the next line starts */
 static u32 exec_rc;                     /* the last command's return code (SystemTagList's answer) */
@@ -2846,6 +2878,8 @@ static u32 plane_at(const u8 *bm, u32 i, u32 con0)
  * only what the beam shows: lines $1D to $139 on PAL. px, py: its corner, also when that is outside; x0-x1, y0-y1:
  * the window, in lores pixels and lines. A screen wider or higher than the standard one shows that much of itself. */
 static s16 view_dx = 0x81, view_dy = 0x2C;
+/* what zb_screen_frame last made the shown list from (16.71); sc 0: nothing */
+static struct { const u8 *sc, *ri, *bm; const u16 *c; u32 rb, off, lb, vb, con0, fm, n, bpr, p[8]; } sf;
 static void win_set(const u8 *sc, u16 modes, u32 bmrows)
 {
     const u8 *vp = sc + SC_ViewPort;
@@ -3571,9 +3605,31 @@ void zb_lof_frame(void)
     }
     COP2LC = own ? l : Z.shown ? *(u32 *)(Z.shown + SC_SIZEOF + 68) : ZBLANK;
 }
+/* the vertical blank's: the list is made again only when something it is made from changed. Done anew in every
+ * frame, it kept a demo that waits for line 16 once a frame from ever seeing it (Nuance's Vendetta) */
+void zb_screen_tick(void)
+{
+    const u8 *sc = (const u8 *)Z.shown;
+    if (!sc)
+        return;
+    const u8 *ri = *(const u8 *const *)(sc + SC_ViewPort + VP_RasInfo);
+    const u16 *c = *(const u16 *const *)(sc + SC_SIZEOF + 68);
+    if (sc == sf.sc && c == sf.c && ri == sf.ri && !(c[41] & 0x0004) && c[41] == sf.con0 && *(const u32 *)(c + 50) == sf.fm &&
+        *(const u32 *)(sc + SC_SIZEOF + 76) == sf.lb && *(const u32 *)(sc + SC_SIZEOF + 80) == sf.vb &&
+        (!ri || (*(const u32 *)(ri + 4) == sf.rb && *(const u32 *)(ri + 8) == sf.off)) && *(const u16 *)sf.bm == sf.bpr) {
+        const u32 *p = (const u32 *)(sf.bm + ZO_BitMap_Planes);
+        u32 i = 0, n = sf.bm[ZO_BitMap_Depth] < 8 ? sf.bm[ZO_BitMap_Depth] : 8;
+        while (i < n && p[i] == sf.p[i])
+            i++;
+        if (i == n && n == sf.n)
+            return;
+    }
+    zb_screen_frame();
+}
 void zb_screen_frame(void)
 {
     u8 *sc = (u8 *)Z.shown;
+    sf.sc = 0;
     if (!sc)
         return;
     u16 *l = *(u16 **)(sc + SC_SIZEOF + 72);
@@ -3583,7 +3639,10 @@ void zb_screen_frame(void)
     const u8 *ri = *(const u8 *const *)(sc + SC_ViewPort + VP_RasInfo);
     u16 *c = *(u16 **)(sc + SC_SIZEOF + 68);
     s32 rx = 0, ry = 0, off = 0;
+    int keep = c && !ri;
     if (ri && c_TypeOfMem((u32)ri)) {
+        keep = c != 0;
+        sf.rb = *(const u32 *)(ri + 4), sf.off = *(const u32 *)(ri + 8);
         const u8 *rb = *(const u8 *const *)(sc + SC_SIZEOF + 80) ? *(const u8 *const *)(sc + SC_SIZEOF + 80) :
                        *(const u8 *const *)(ri + 4);
         if (rb && c_TypeOfMem((u32)rb))
@@ -3631,6 +3690,14 @@ void zb_screen_frame(void)
         l[1] = (u16)(p >> 16);
         l[3] = (u16)p;
     }
+    if (!keep)
+        return;
+    sf.ri = ri, sf.bm = bm, sf.c = c, sf.con0 = c[41], sf.fm = *(const u32 *)(c + 50);
+    sf.lb = *(const u32 *)(sc + SC_SIZEOF + 76), sf.vb = *(const u32 *)(sc + SC_SIZEOF + 80);
+    sf.bpr = *(const u16 *)bm, sf.n = bm[ZO_BitMap_Depth] < 8 ? bm[ZO_BitMap_Depth] : 8;
+    for (u32 i = 0; i < 8; i++)
+        sf.p[i] = *(const u32 *)(bm + ZO_BitMap_Planes + 4 * i);
+    sf.sc = sc;
 }
 
 /* ---- exec's message ports (the RKRM autodocs; offsets: MsgPort 34 bytes, mp_SigBit 15, mp_SigTask 16, mp_MsgList
@@ -4172,7 +4239,7 @@ F(ScreenToBack); F(ShowTitle); F(FreeCprList); F(UCopperListInit); F(CMove); F(C
 F(LoadRGB32); F(SetRGB32); F(OpenScreenTagList); F(OpenScreen); F(CloseScreen); F(ScreenToFront);
 F(LoadView); F(WaitTOF); F(WaitBlit); F(OwnBlitter); F(DisownBlitter); F(VBeamPos); F(SetRGB4); F(LoadRGB4);
 F(Output); F(Input); F(Write); F(Read); F(PutStr); F(VPrintf); F(VFPrintf); F(FPuts); F(FPutC); F(Flush); F(IoErr);
-F(SetIoErr); F(CompareDates); F(LockDosList); F(UnLockDosList); F(NextDosEntry); F(FindDosEntry); F(GetDeviceProc); F(FreeDeviceProc); F(DeviceProc); F(Delay); F(Execute); F(SystemTagList); F(CloseWorkBench); F(OpenWorkBench); F(rts); F(one);
+F(SetIoErr); F(CompareDates); F(LockDosList); F(UnLockDosList); F(NextDosEntry); F(FindDosEntry); F(GetDeviceProc); F(FreeDeviceProc); F(DeviceProc); F(Delay); F(Execute); F(RunCommand); F(SystemTagList); F(CloseWorkBench); F(OpenWorkBench); F(rts); F(one);
 F(InitStruct); F(MakeLibrary); F(MakeFunctions); F(FindResident); F(InitResident); F(AddLibrary); F(RemLibrary);
 F(SumLibrary); F(AddResource); F(InitSemaphore); F(ObtainSemaphore); F(ReleaseSemaphore); F(AttemptSemaphore);
 F(DeleteFile); F(Rename); F(AudioBeginIO); F(AudioAbortIO); F(ConBeginIO); F(ConAbortIO); F(ViewAddress); F(InpBeginIO); F(ZiBeginIO); F(ZiAbortIO); F(TdBeginIO); F(TdAbortIO); F(RawKeyConvert); F(PeekQualifier); F(RetA0);
@@ -4244,7 +4311,7 @@ static const u16 dos_lvo[] = { 78, 42, 48, 54, 60, 132, 144, 198, 312, 342, 354,
     156, 222, 72, 216, 324, 330, 576, 534, 798, 858, 228, 234,
     84, 90, 96, 102, 108, 114, 126, 210, 192, 372, 378, 384, 390, 402, 420, 870, 876, 882, 468, 474, 498, 138,
     738, 654, 660, 666, 690, 684, 642, 648, 174, 240, 186, 180, 396, 306, 318, 336,
-    612, 618, 624, 630, 636, 606, 600, 594, 120, 204, 564, 558, 294, 300, 366, 942, 906 };
+    612, 618, 624, 630, 636, 606, 600, 594, 120, 204, 564, 558, 294, 300, 366, 942, 906, 504 };
 static void (*const dos_fn[])(void) = { zs_Rename, zs_Read, zs_Write, zs_Input, zs_Output, zs_IoErr, zx_Exit, zs_Delay,
     zs_FPutC, zs_FPuts, zs_VFPrintf, zs_Flush, zs_SetIoErr, zs_PutStr, zs_VPrintf, zs_Open, zs_Close, zs_Seek,
     zs_LoadSeg, zs_UnLoadSeg, zs_Execute, zs_DeleteFile, zs_IsInteractive, zs_FRead, zs_FWrite, zs_GetProgramName,
@@ -4256,7 +4323,7 @@ static void (*const dos_fn[])(void) = { zs_Rename, zs_Read, zs_Write, zs_Input, 
     zs_DeviceProc, zs_DoPkt, zs_SetAttr, zs_SetAttr, zs_SetAttr, zs_FGetC, zs_UnGetC, zs_FGets,
     zs_AssignLock, zs_AssignPath, zs_AssignPath, zs_AssignAdd, zs_RemAssignList, zs_SystemTagList,
     zs_GetProgramDir, zs_SetProgramDir, zs_CreateDir, zs_WaitForChar, zs_GetCurrentDirName, zs_SetCurrentDirName,
-    zs_SelectInput, zs_SelectOutput, zs_SetVBuf, zs_WriteChars, zs_GetVar };
+    zs_SelectInput, zs_SelectOutput, zs_SetVBuf, zs_WriteChars, zs_GetVar, zs_RunCommand };
 static const u16 int_lvo[] = { 30, 792, 78, 210, 612, 198, 66, 252, 246, 606, 204, 72, 150, 270, 60, 300,
     510, 516, 426, 768, 774, 780,
     474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294, 282, 348, 330, 264, 702, 54, 126, 132,

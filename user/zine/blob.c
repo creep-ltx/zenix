@@ -1116,7 +1116,7 @@ void zb_irq(u32 vec)
             kbd();                      /* the keyboard while no program's handler takes it */
     }
     if (lv == 3 && (pend & 0x0020)) {
-        zb_screen_frame();
+        zb_screen_tick();
         zb_lof_frame();
         extern u32 zb_tracing, zb_irq_pc;
         static u32 frames;
