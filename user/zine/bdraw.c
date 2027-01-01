@@ -181,7 +181,7 @@ static void put8(u8 *bm, s32 x, s32 y, u32 bits, u32 nbits, u8 fg, u8 bg, u8 mod
     u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), rows = *(u16 *)(bm + ZO_BitMap_Rows), depth = bm[ZO_BitMap_Depth];
     if (y < 0 || (u32)y >= rows || OUTY(y))
         return;
-    s32 lo = 0, hi = (s32)bpr * 8;      /* the columns that may be drawn */
+    s32 lo = 0, hi = (s32)zbm_width(bm);    /* the columns that may be drawn */
 #ifndef ZINE_BLOB
     if (zd_clip.x0 > lo) lo = zd_clip.x0;
     if (zd_clip.x1 + 1 < hi) hi = zd_clip.x1 + 1;
@@ -222,7 +222,7 @@ static void strip8(u8 *bm, s32 x, s32 y, s32 h, const u8 *src, u32 mod, u32 bit,
     CX(bm, bits(bm, x, y, (int)nb, h, src, (int)mod, (int)bit, rp[RP_FgPen], rp[RP_BgPen], rp[RP_DrawMode], rp[RP_Mask],
                 (const struct cx_clip *)&zd_clip));
     u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), depth = bm[ZO_BitMap_Depth];
-    s32 lo = 0, hi = (s32)bpr * 8, t = 0, b = *(u16 *)(bm + ZO_BitMap_Rows) - 1;
+    s32 lo = 0, hi = (s32)zbm_width(bm), t = 0, b = *(u16 *)(bm + ZO_BitMap_Rows) - 1;
 #ifndef ZINE_BLOB
     if (zd_clip.x0 > lo) lo = zd_clip.x0;
     if (zd_clip.x1 + 1 < hi) hi = zd_clip.x1 + 1;
@@ -477,11 +477,16 @@ void c_SetRast(u8 *rp, u8 pen)
     }
 #endif
     CX(bm, fill(bm, 0, 0, (int)zbm_width(bm) - 1, *(u16 *)(bm + ZO_BitMap_Rows) - 1, pen, 0, 0xFF));
-    u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), rows = *(u16 *)(bm + ZO_BitMap_Rows);
+    u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), rows = *(u16 *)(bm + ZO_BitMap_Rows), row = zbm_row(bm);
     for (u32 pl = 0; pl < bm[ZO_BitMap_Depth] && pl < 8; pl++) {
         u8 *p = *(u8 **)(bm + ZO_BitMap_Planes + 4 * pl);
-        if (p && p != (u8 *)-1)
+        if (!p || p == (u8 *)-1)
+            continue;
+        if (row == bpr)
             zmemset(p, pen & (1u << pl) ? 0xFF : 0, bpr * rows);
+        else                            /* interleaved: the other planes' rows are between */
+            for (u32 y = 0; y < rows; y++, p += bpr)
+                zmemset(p, pen & (1u << pl) ? 0xFF : 0, row);
     }
 }
 

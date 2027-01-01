@@ -133,11 +133,23 @@ void zd_enter(zu8 *rp);
 static inline int zbm_cx(const zu8 *bm) { return gx_cx ? cx_fmt(bm) : 0; }
 #define CX(bm, ...) do { if (zbm_cx(bm)) { gx_cx->__VA_ARGS__; return; } } while (0)
 #endif
+/* an interleaved BitMap (BMF_INTERLEAVED, SA_Interleaved): a row of each plane in turn, BytesPerRow counting them all.
+ * zbm_row: the bytes of one plane's row */
+static inline int zbm_il(const zu8 *bm)
+{
+    zu32 bpr = *(const zu16 *)(bm + ZO_BitMap_BytesPerRow), d = bm[ZO_BitMap_Depth];
+    zu32 apart = d > 1 ? *(const zu32 *)(bm + ZO_BitMap_Planes + 4) - *(const zu32 *)(bm + ZO_BitMap_Planes) : 0;
+    return apart && apart < bpr && apart * d == bpr;
+}
+static inline zu32 zbm_row(const zu8 *bm)
+{
+    zu32 bpr = *(const zu16 *)(bm + ZO_BitMap_BytesPerRow);
+    return zbm_il(bm) ? bpr / bm[ZO_BitMap_Depth] : bpr;
+}
 static inline zu32 zbm_width(const zu8 *bm)
 {
     int f = zbm_cx(bm);
-    zu32 bpr = *(const zu16 *)(bm + ZO_BitMap_BytesPerRow);
-    return f ? bpr >> (f - 1) : bpr * 8;
+    return f ? (zu32)*(const zu16 *)(bm + ZO_BitMap_BytesPerRow) >> (f - 1) : zbm_row(bm) * 8;
 }
 
 /* butil.c: utility.library's C half; the Latin-1 letters as AmigaDOS compares them */

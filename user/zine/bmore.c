@@ -262,18 +262,16 @@ u32 c_GetBitMapAttr(const u8 *bm, u32 attr)
 {
     if (!bm)
         return 0;
-    u32 bpr = *(const u16 *)(bm + ZO_BitMap_BytesPerRow), d = bm[ZO_BitMap_Depth];
-    u32 p0 = *(const u32 *)(bm + ZO_BitMap_Planes), p1 = d > 1 ? *(const u32 *)(bm + ZO_BitMap_Planes + 4) : 0;
-    int il = d > 1 && !(bpr % d) && p1 - p0 == bpr / d;
+    u32 row = zbm_row(bm), p0 = *(const u32 *)(bm + ZO_BitMap_Planes);
     switch (attr) {
     case 0:
         return *(const u16 *)(bm + ZO_BitMap_Rows);
     case 4:
-        return d;
+        return bm[ZO_BitMap_Depth];
     case 8:
-        return (il ? bpr / d : bpr) * 8;
+        return row * 8;
     case 12:
-        return 8 | (c_TypeOfMem(p0) & MEMF_CHIP ? 2u : 0) | (il ? 4u : 0);
+        return 8 | ((c_TypeOfMem(p0) & MEMF_CHIP) && !(Z.aga && ((row | p0) & 7)) ? 2u : 0) | (zbm_il(bm) ? 4u : 0);
     }
     return 0;
 }

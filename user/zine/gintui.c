@@ -1913,7 +1913,10 @@ u32 g_AllocBitMap(u32 w, u32 h, u32 depth, u32 fl, u8 *fr)
     }
     if (depth > 8 || !w || !h || w > 0xFFFF || h > 0xFFFF)     /* (what the BitMap's own numbers hold: 23.43) */
         return 0;
-    u32 bpr = (w + 15) / 16 * 2, ps = bpr * h, n = 48 + ps * depth;
+    u32 bpr = (w + 15) / 16 * 2;
+    if (fl & 2)                         /* BMF_DISPLAYABLE: rows of AGA's fetch, as 3.1 has them (d29 16.49) */
+        bpr = (bpr + 7) & ~7u;
+    u32 ps = bpr * h, n = 48 + ps * depth;
     if (ps > 0x0FFFFFFF)
         return 0;
     u8 *m = (u8 *)gx_alloc(n, (fl & 1) ? MEMF_PUBLIC | MEMF_CLEAR : MEMF_PUBLIC);
@@ -1922,7 +1925,7 @@ u32 g_AllocBitMap(u32 w, u32 h, u32 depth, u32 fl, u8 *fr)
     P32(m, 0) = n;
     u8 *bm = m + 8;
     memset(bm, 0, 40);
-    int il = (fl & 4) && depth > 1 && bpr * depth <= 0xFFFF;
+    int il = ((fl & 4) || (fr && zbm_il(fr))) && depth > 1 && bpr * depth <= 0xFFFF;
     P16(bm, 0) = (u16)(il ? bpr * depth : bpr), P16(bm, 2) = (u16)h, P8(bm, 5) = (u8)depth;
     for (u32 i = 0; i < depth; i++)
         P32(bm, 8 + 4 * i) = (u32)(m + 48 + i * (il ? bpr : ps));
@@ -1945,7 +1948,7 @@ u32 g_GetBitMapAttr(const u8 *bm, u32 a)
         return a == 0 ? P16(bm, ZO_BitMap_Rows) : a == 4 ? P8(bm, ZO_BitMap_Depth) :
                a == 8 ? (u32)P16(bm, ZO_BitMap_BytesPerRow) >> (cx_mark(bm) - 1) : a == 12 ? 0x82u : 0;
     u32 bpr = P16(bm, ZO_BitMap_BytesPerRow), d = P8(bm, ZO_BitMap_Depth), p = P32(bm, ZO_BitMap_Planes);
-    int il = d > 1 && !(bpr % d) && P32(bm, ZO_BitMap_Planes + 4) - p == bpr / d;
+    int il = zbm_il(bm);
     return a == 0 ? P16(bm, ZO_BitMap_Rows) : a == 4 ? d : a == 8 ? (il ? bpr / d : bpr) * 8 :
            a == 12 ? 8u | (c_TypeOfMem(p) & MEMF_CHIP ? 2u : 0) | (il ? 4u : 0) : 0;    /* (standard, displayable, interleaved) */
 }

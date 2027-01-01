@@ -2411,26 +2411,59 @@ void c_InitRastPort(u8 *rp)
     zb_rp_font(rp);                     /* the default font, topaz 8 (16.12) */
 }
 
-/* AllocBitMap (V39): the struct and its planes (one chip block each, cleared with BMF_CLEAR or not: always cleared
- * here); the friend bitmap and the other flags are not used */
+/* a BitMap's planes, in chip RAM and cleared, its rows a fetch of the chips' own (8 bytes on AGA) when it is to be
+ * shown; interleaved (16.49): a row of each plane in turn, in one block, BytesPerRow counting them all (3.1's
+ * answers); without the room for that, or with rows too long for it, plane after plane. 0: no memory */
+static int planes_new(u8 *bm, u32 w, u32 h, u32 depth, int show, int il)
+{
+    u32 row = ((w + 15) >> 4) * 2, *pl = (u32 *)(bm + ZO_BitMap_Planes);
+    if (show && Z.aga)
+        row = (row + 7) & ~7u;
+    c_InitBitMap(bm, depth, row * 8, h);
+    if (il && depth > 1 && row * depth <= 0xFFFF) {
+        u32 p = zx_AllocMem(row * depth * h, 2 | 1 << 16);
+        if (p) {
+            *(u16 *)(bm + ZO_BitMap_BytesPerRow) = (u16)(row * depth);
+            for (u32 i = 0; i < depth; i++)
+                pl[i] = p + i * row;
+            return 1;
+        }
+    }
+    for (u32 i = 0; i < depth; i++) {
+        pl[i] = zx_AllocMem(row * h, 2 | 1 << 16);
+        if (!pl[i]) {
+            while (i--)
+                zx_FreeMem(pl[i], row * h);
+            return 0;
+        }
+    }
+    return 1;
+}
+static void planes_free(u8 *bm)
+{
+    u32 n = *(u16 *)(bm + ZO_BitMap_BytesPerRow) * (u32)*(u16 *)(bm + ZO_BitMap_Rows), *pl = (u32 *)(bm + ZO_BitMap_Planes);
+    if (zbm_il(bm)) {                   /* (n: every plane) */
+        zx_FreeMem(pl[0], n);
+        return;
+    }
+    for (u32 i = 0; i < bm[ZO_BitMap_Depth]; i++)
+        if (pl[i])
+            zx_FreeMem(pl[i], n);
+}
+
+/* AllocBitMap (V39): the struct and its planes (cleared with BMF_CLEAR or not); BMF_DISPLAYABLE (2) and
+ * BMF_INTERLEAVED (4), which a friend that is interleaved asks for too */
 u32 c_AllocBitMap(u32 w, u32 h, u32 depth, u32 flags, u32 friend)
 {
-    (void)flags; (void)friend;
     if (depth > 8)
         return 0;
     u8 *bm = (u8 *)zx_AllocMem(ZO_BitMap_SIZEOF, 1 << 16);     /* MEMF_CLEAR */
     if (!bm)
         return 0;
-    c_InitBitMap(bm, depth, w, h);
-    for (u32 i = 0; i < depth; i++) {
-        u32 p = zx_AllocMem(RASSIZE(w, h), 2 | 1 << 16);
-        if (!p) {
-            while (i--)
-                zx_FreeMem(*(u32 *)(bm + ZO_BitMap_Planes + 4 * i), RASSIZE(w, h));
-            zx_FreeMem((u32)bm, ZO_BitMap_SIZEOF);
-            return 0;
-        }
-        *(u32 *)(bm + ZO_BitMap_Planes + 4 * i) = p;
+    if (!planes_new(bm, w, h, depth, (flags & 2) != 0,
+                    (flags & 4) || (friend && c_TypeOfMem(friend) && zbm_il((const u8 *)friend)))) {
+        zx_FreeMem((u32)bm, ZO_BitMap_SIZEOF);
+        return 0;
     }
     return (u32)bm;
 }
@@ -2439,10 +2472,7 @@ void c_FreeBitMap(u8 *bm)
 {
     if (!bm)
         return;
-    u32 w = *(u16 *)(bm + ZO_BitMap_BytesPerRow) * 8u, h = *(u16 *)(bm + ZO_BitMap_Rows);
-    for (u32 i = 0; i < bm[ZO_BitMap_Depth]; i++)
-        if (*(u32 *)(bm + ZO_BitMap_Planes + 4 * i))
-            zx_FreeMem(*(u32 *)(bm + ZO_BitMap_Planes + 4 * i), RASSIZE(w, h));
+    planes_free(bm);
     zx_FreeMem((u32)bm, ZO_BitMap_SIZEOF);
 }
 
@@ -2771,6 +2801,7 @@ static void show_screen(u8 *sc)
 u32 c_OpenScreenTagList(const u8 *ns, const u32 *tags)
 {
     u32 w = 0, h = 0, depth = 1, custom = 0, modes = 0, behind = 0, id = ~0u, top = 0;
+    int il = 0;
     if (ns) {
         top = (u32)*(const s16 *)(ns + 2);
         if (*(const s16 *)(ns + 4) > 0) w = (u32)*(const s16 *)(ns + 4);
@@ -2801,6 +2832,7 @@ u32 c_OpenScreenTagList(const u8 *ns, const u32 *tags)
         if (tag == 0x8000002E) custom = d;
         if (tag == 0x80000032) modes = id = d;      /* SA_DisplayID: the mode bits ViewPort.Modes has too */
         if (tag == 0x80000037) behind = d;          /* SA_Behind */
+        if (tag == 0x80000042) il = d != 0;         /* SA_Interleaved */
     }
     if (!w) w = modes & 0x8000 ? 640 : 320;         /* none, or STDSCREENWIDTH and -HEIGHT: the mode's own (16.47) */
     if (!h) h = (Z.pal ? 256u : 200u) << (modes & 0x0004 ? 1 : 0);
@@ -2831,16 +2863,9 @@ u32 c_OpenScreenTagList(const u8 *ns, const u32 *tags)
         *(u32 *)(sc + SC_SIZEOF + 76) = custom;    /* shown from the program's own struct: its planes may come later */
     }
     else {
-        c_InitBitMap(bm, depth, w, h);
-        for (u32 i = 0; i < depth; i++) {
-            u32 p = zx_AllocMem(RASSIZE(w, h), 2 | 1 << 16);
-            if (!p) {
-                while (i--)
-                    zx_FreeMem(*(u32 *)(bm + ZO_BitMap_Planes + 4 * i), RASSIZE(w, h));
-                zx_FreeMem((u32)sc, SC_SIZEOF + ZSCR_EXTRA);
-                return 0;
-            }
-            *(u32 *)(bm + ZO_BitMap_Planes + 4 * i) = p;
+        if (!planes_new(bm, w, h, depth, 1, il)) {
+            zx_FreeMem((u32)sc, SC_SIZEOF + ZSCR_EXTRA);
+            return 0;
         }
     }
     u32 count = depth > 5 ? 1u << depth : 32;
@@ -2888,12 +2913,8 @@ u32 c_CloseScreen(u8 *sc)
     if (!sc)
         return 0;
     u8 *bm = sc + SC_BitMap;
-    if (!sc[SC_SIZEOF]) {
-        u32 w = *(u16 *)(bm + ZO_BitMap_BytesPerRow) * 8u, h = *(u16 *)(bm + ZO_BitMap_Rows);
-        for (u32 i = 0; i < bm[ZO_BitMap_Depth]; i++)
-            if (*(u32 *)(bm + ZO_BitMap_Planes + 4 * i))
-                zx_FreeMem(*(u32 *)(bm + ZO_BitMap_Planes + 4 * i), RASSIZE(w, h));
-    }
+    if (!sc[SC_SIZEOF])
+        planes_free(bm);
     extern u32 zb_tracing;
     if (zb_tracing && Z.shown == (u32)sc)
         zb_screen_report();
@@ -3788,17 +3809,19 @@ u32 c_AllocScreenBuffer(u8 *sc, u32 bm, u32 flags)
     else if (bm)
         sb[0] = bm;
     else {
-        u32 w = *(u16 *)(sbm + ZO_BitMap_BytesPerRow) * 8u, h = *(u16 *)(sbm + ZO_BitMap_Rows), d = sbm[ZO_BitMap_Depth];
-        u8 *nb = (u8 *)c_AllocBitMap(w, h, d, 0, 0);
+        u32 bpr = *(u16 *)(sbm + ZO_BitMap_BytesPerRow), h = *(u16 *)(sbm + ZO_BitMap_Rows), d = sbm[ZO_BitMap_Depth], row = zbm_row(sbm);
+        u8 *nb = (u8 *)c_AllocBitMap(row * 8, h, d, 2, (u32)sbm);
         if (!nb) {
             zx_FreeMem((u32)sb, SB_SIZE);
             zx_FreeMem(dbi, DBI_SIZE);
             return 0;
         }
         if (flags & 2)
-            for (u32 i = 0; i < d && i < 8; i++)
-                zmemcpy(*(void **)(nb + ZO_BitMap_Planes + 4 * i), *(void **)(sbm + ZO_BitMap_Planes + 4 * i),
-                        RASSIZE(w, h));
+            for (u32 i = 0; i < d && i < 8; i++) {
+                u8 *to = *(u8 **)(nb + ZO_BitMap_Planes + 4 * i), *from = *(u8 **)(sbm + ZO_BitMap_Planes + 4 * i);
+                for (u32 y = 0; y < h; y++, to += *(u16 *)(nb + ZO_BitMap_BytesPerRow), from += bpr)
+                    zmemcpy(to, from, row);
+            }
         sb[0] = (u32)nb;
         sb[2] = 1;
     }

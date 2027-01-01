@@ -2868,6 +2868,16 @@ a program writes in a node of its own changes nothing on the screen.
 
 **Checks:** `znext` step 9.
 
+### 16.49 interleaved BitMaps and screens (2027-01-01)
+Venus Art's Born Again asks `AllocBitMap` for an interleaved BitMap, looks with `GetBitMapAttr` whether it got one, and when not waits for a message that never comes: a black screen. ZINE had
+given plane after plane whatever was asked. Now `BMF_INTERLEAVED`, `SA_Interleaved`, a friend that is interleaved and the buffers of such a screen give a row of each plane in turn, `BytesPerRow`
+counting them all; `BMF_DISPLAYABLE` and a screen's own BitMap have rows of whole 8 bytes on AGA (336 pixels: 48 bytes), and `GetBitMapAttr` says displayable of such rows only. All *measured* on
+AmigaOS 3.1, three widths by three depths, with and without each flag, and 18 screens: the same answers. Without one block of chip RAM for it, the planes come one after another (the flag is a wish;
+`GetBitMapAttr` tells). Window mode had interleaved BitMaps already; its friends and rows follow the same rules now. **Found on the way, both modes:** `SetRast` cleared every plane of an interleaved
+BitMap as if it were alone, so that the last plane's bit won in all of them and the memory after the last row was written on; and drawing was clipped at all the planes' bytes, not one's.
+
+**Checks:** `gcalls` "interleaved drawing" (both modes).
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

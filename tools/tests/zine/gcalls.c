@@ -808,6 +808,31 @@ static void check_itext(void)
     }
     ok("printitext", set > 20 && !bad, set, bad);
 }
+/* an interleaved BitMap, its rows, a friend's (3.1's answers, d29 16.49), and drawing in it: SetRast gives each plane its
+ * own bit, and nothing past the last row */
+static void check_interleaved(void)
+{
+    static u8 rp[100];
+    u32 r = (u32)rp, a = C(Gfx, -918, _r[D0] = 37, _r[D1] = 6, _r[D2] = 4, _r[D3] = 6), bad = 0;
+    u32 f = C(Gfx, -918, _r[D0] = 37, _r[D1] = 6, _r[D2] = 4, _r[D3] = 0, _r[A0] = a);
+    u32 how = a && f ? *(u16 *)a << 16 | *(u16 *)f : 0, p = a ? *(u32 *)(a + 8) : 0;
+    u32 apart = a ? *(u32 *)(a + 12) - p : 0, fl = a ? C(Gfx, -960, _r[A0] = a, _r[D1] = 12) & 12 : 0;
+    if (a && f && apart == 8) {
+        C(Gfx, -198, _r[A1] = r), *(u32 *)(rp + 4) = a;
+        *(u16 *)(a + 2) = 5;            /* a row fewer: the sixth shows what runs over */
+        for (int i = 0; i < 32; i++)
+            ((u8 *)p)[5 * 32 + i] = 0x5A;
+        C(Gfx, -234, _r[A1] = r, _r[D0] = 5);
+        for (int i = 0; i < 6 * 32; i++)
+            bad += ((u8 *)p)[i] != (i >= 5 * 32 ? 0x5A : i / 8 % 4 == 0 || i / 8 % 4 == 2 ? 0xFF : 0);
+        C(Gfx, -342, _r[A1] = r, _r[D0] = 10), C(Gfx, -306, _r[A1] = r, _r[D0] = 3, _r[D1] = 2, _r[D2] = 400, _r[D3] = 2);
+        for (int x = 0; x < 64; x++)
+            bad += rpx(r, x, 2) != (x < 3 ? 5u : 10u) || rpx(r, x, 3) != 5;
+        *(u16 *)(a + 2) = 6;
+    }
+    ok("interleaved drawing", how == (32u << 16 | 24) && apart == 8 && fl == 12 && !bad, how, bad << 8 | fl);
+    C(Gfx, -924, _r[A0] = a), C(Gfx, -924, _r[A0] = f);
+}
 /* DrawImage: PlanePick, PlaneOnOff, a width that is no whole word, and the RastPort left as it was (22.19) */
 static void check_image(void)
 {
@@ -2036,6 +2061,7 @@ int gmain(void)
         check_layer();
         check_lines();
         check_image();
+        check_interleaved();
         check_itext();
         check_hook();
         check_d1();
@@ -2150,6 +2176,7 @@ int gmain(void)
     check_lines();
     check_borders();
     check_image();
+    check_interleaved();
     check_itext();
     check_hook();
     check_d1();

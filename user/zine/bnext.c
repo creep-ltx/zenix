@@ -454,7 +454,7 @@ u32 c_ChangeExtSpriteA(const u8 *vp, u8 *old, u8 *es, u32 *tags)
 static u32 bm_pix(const u8 *bm, u32 p, s32 x, s32 y)
 {
     if (p >= bm[ZO_BitMap_Depth] || p >= 8 || x < 0 || y < 0 || (u32)y >= *(const u16 *)(bm + ZO_BitMap_Rows) ||
-        (u32)x >= 8u * *(const u16 *)(bm + ZO_BitMap_BytesPerRow))
+        (u32)x >= 8 * zbm_row(bm))
         return 0;
     const u8 *pl = *(const u8 *const *)(bm + ZO_BitMap_Planes + 4 * p);
     u32 a = (u32)pl + (u32)y * *(const u16 *)(bm + ZO_BitMap_BytesPerRow) + ((u32)x >> 3);
