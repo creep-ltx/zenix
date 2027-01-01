@@ -77,6 +77,25 @@ program and its page from `zenix-tests` (D22 8.4.4). `zenix-tests` depends on it
 
 ## 7. Limits, and what could come
 
-- The FPU of a real 68040 or 68060 waits for D105's support code: `bench` says so and measures the software only.
 - No MOVE16, no graphics, no disk in the groups.
 - A window for it in Zenith would show the same table; `bench -r` is what it would read.
+
+## 8. Figures from the A1200 with the PiStorm (Emu68 z46, memory protection on, 2027-01-01)
+
+The same machine as Emu68's full-speed 68040 and posing as a 68060 at 50 MHz. The first column of each pair is release
+2027010109, the second 2027010118. They are a PiStorm's figures, not a real accelerator's.
+
+| | 68040, full speed | | 68060, 50 MHz | |
+|---|---|---|---|---|
+| a system call | 462 ns | 448 ns | 13.7 us | 4.15 us |
+| a message to a server and back | 9.61 us | 7.84 us | 197 us | 88 us |
+| a byte to `cat` and back | 11.2 us | 10.2 us | 227 us | 98 us |
+| `stat`, cached | 67.3 us | 36.6 us | 1.10 ms | (below) |
+| reading a file, cached | 92.1 MB/s | 111 MB/s | 4.03 MB/s | 4.61 MB/s |
+| starting a program | 1.84 ms | 1.68 ms | 12.0 ms | 10.8 ms |
+
+- **The filesystem** (`stat`, reading) reads the numbers in its tables whole (D42 6b).
+- **The 68060's** kernel memory was marked uncached under Emu68, which its clock charges for (D41 section 4).
+- **After a program had used the FPU** the 68060's message took 484 us, and everything measured after `bench`'s FPU group
+  with it (`stat` 1.12 ms): each switch wrote the DFP bit, which makes Emu68 throw its translated code away. Found by
+  these runs; since the release after, the registers are saved instead (D105 5.7). Not measured again yet.

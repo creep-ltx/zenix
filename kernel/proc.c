@@ -1314,7 +1314,7 @@ void schedule(void)
                 fpu_take(n);
         } else if (__builtin_expect(fpu_eager, 0) && fpu_owner)
             fpu_flush();
-        if (__builtin_expect(fpu_kind == FK_060, 0) && dfp_now != (n->fpu == 0))
+        if (__builtin_expect(fpu_dfps, 0) && dfp_now != (n->fpu == 0))
             fpu_dfp(n->fpu == 0);
         if (__builtin_expect(n->g4 != 0, 0)) {
             guest_put4(n->g0 ? 0 : n->g4);      /* D57 K1: its ExecBase at address 4 */
@@ -1685,6 +1685,7 @@ long cpu_pcr(void);                     /* start.S: the 68060's PCR, -1 without 
 struct proc *fpu_owner;                 /* whose registers the FPU holds (0: no one's: reset, or saved) */
 u8 fpu_kind;                            /* FK_*, set by fpu_init */
 u8 fpu_eager;                           /* decision 1: protection on, no 68060's DFP */
+u8 fpu_dfps;                            /* a real 68060: its DFP keeps the others out (Emu68's does not: d105 5.7) */
 u8 fpu_sp;                              /* step 2: the FPSP part of a real 68040/060 loaded */
 static const struct fspinfo *fspi;      /* ... its count and entries */
 static u16 fpu_bytes;                   /* an area's size: GFPU_BYTES' registers (112) and this FPU's largest frame */
@@ -1699,7 +1700,7 @@ static void dfp_off(void)
 
 static void dfp_back(void)              /* the 68060's DFP as the running process needs it */
 {
-    if (fpu_kind == FK_060 && dfp_now != (current->fpu == 0))
+    if (fpu_dfps && dfp_now != (current->fpu == 0))
         fpu_dfp(current->fpu == 0);
 }
 
@@ -1734,10 +1735,11 @@ KINIT void fpu_init(const struct bootinfo *bi)
         fpu_idle_len = 4, fpu_kind = FK_68882;  /* (a frame no 6888x makes: kept as the larger part, its size ours) */
     fpu_bytes = (u16)(112 + (fpu_kind <= FK_68882 ? 216 : fpu_kind == FK_040 ? 100 : fpu_kind == FK_060 ? 12 : 4));
     gfpu_null();                        /* the FPU reset: nothing AmigaOS left in it is taken later */
-    if (fpu_kind == FK_060)
+    fpu_dfps = fpu_kind == FK_060 && !emu;
+    if (fpu_dfps)
         fpu_dfp(1);                     /* (the idle process: no FPU user) */
     irq_restore(s);
-    fpu_eager = mmu_on && fpu_kind != FK_060;       /* (the 68060's DFP keeps the others out) */
+    fpu_eager = mmu_on && !fpu_dfps;
     kprintf("fpu: %s FPU%s\n", name[fpu_kind], fpu_eager ? ", saved at every switch away (protection on)" : "");
 }
 

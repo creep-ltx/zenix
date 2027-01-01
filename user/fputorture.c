@@ -376,13 +376,18 @@ static void check_spsig(void)
     result("spsig", !sa && !sb, "without signals %d, with %d (0; 1-6 an answer wrong, 20 no share, 21 too few signals)", sa, sb);
 }
 
+static int on_emu68(void)
+{
+    u32 zi[8] = { 0 };
+    return sys_machine(zi, 8) >= 0 && uzi_emu68(zi);
+}
 static void check_stray(int protected)
 {
     int k = child("_keep", "31"), s = child("_stray", 0);
     int sk = k < 0 ? -1 : sys_wait(k), ss = s < 0 ? -1 : sys_wait(s);
     int info = fpu(FPU_INFO);
     int kind = info & 0xFF;
-    if (kind == 4)                      /* a 68060: DFP makes the stray's FPU instruction a fault */
+    if (kind == 4 && !on_emu68())       /* a 68060: DFP makes the stray's FPU instruction a fault (Emu68's: D105 5.7) */
         result("stray", ss == 139 && sk == 0, "the 68060 kills the stray (%d, 139); the owner %d", ss, sk);
     else if (protected)
         result("stray", sk == 0, "protection on: the owner keeps its registers (%d), the stray %d", sk, ss);

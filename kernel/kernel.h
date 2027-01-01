@@ -1485,7 +1485,7 @@ extern u8 gfpu_060;                             /* gfpu.S: the FPU is a 68060's 
 #define RTC_READ        0    /* a2 a struct urtc (rtcdigits.h) filled: the digits now, the hour form, the chip; any process */
 #define RTC_WRITE       1    /* root: a2's digits written (each masked to 4 bits) -> 0; both -ENODEV without a clock */
 extern struct proc *fpu_owner;                  /* proc.c: whose registers the FPU holds (interrupts masked) */
-extern u8 fpu_kind, fpu_eager, fpu_sp, dfp_now;
+extern u8 fpu_kind, fpu_eager, fpu_dfps, fpu_sp, dfp_now;
 void fpu_init(const struct bootinfo *bi);       /* proc.c, at boot */
 void fpu_take(struct proc *n);                  /* proc.c: the switch: n's registers in, the owner's saved */
 void fpu_flush(void);                           /* proc.c: the owner's saved, the FPU reset */

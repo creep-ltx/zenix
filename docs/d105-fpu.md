@@ -305,6 +305,12 @@ kernel's, written for this (not ZINE's):
   kernel then goes by the PCR and the idle frame there too: as a 68060 its FPU is a 68060's (DFP, the package needed),
   as a 68020/030 with a 68882 its idle frame is 60 bytes and gets a 6888x's area (as "Emu68's" the area was 60 - 4
   bytes too short). Only a 68040's frame there is "Emu68's FPU". `zine -t` loads the 68060's package on such a 68060.
+- **Emu68 as a 68060: saved at the switch, no DFP** (2027-01-01). Two faults of Emu68 (z46, z47; found by this kernel's
+  benchmarks and confirmed in its source): each change of DFP throws away the code it has translated, 200 us, so a
+  message from a program that had used the FPU took 484 us and not 88 (the PiStorm A1200 as a 68060 at 50 MHz); and FPU
+  code translated before goes on running with DFP set, so the enforcement had a hole. `fpu_dfps` is set for a real
+  68060 alone; the emulated one is `fpu_eager` with protection on, and lazy without enforcement otherwise, as Emu68's
+  68040.
 
 ### 5.8 The kernel never uses the FPU
 
