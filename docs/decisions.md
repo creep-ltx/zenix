@@ -747,3 +747,14 @@ programs. A rule for Zenix from now on: an ordinary program may use the chips th
 "In the boot menu, it would be nice to have the ability to set cpu type and options, instead of having to go into wb all the time. Maybe I want to set a cpu
 and go into zenix.", and to the question whether to build the page as described (the key C, one restart straight to the chosen entry, nothing saved, only
 on the private Emu68): "Yes, build the CPU page for the boot menu". docs/man/bootmenu.txt, ANOTHER CPU.
+
+## 2027-01-02: four answers at once (partner)
+
+Asked together, with a recommendation for each and the order; the answer to "Do you want me to go ahead with all four, in that order?" was "Yes yes yes yes."
+
+1. **Two clean Workbench partitions** (3.1 and 3.2) on the A1200's card, beside BOOT and Share: one card visit.
+2. **The boot menu that can start them** (bootmenu 0.1b13: `partition NAME clean`, `partition NAME kickstart FILE`), on the card in the same visit;
+   on GitHub only after the partner has seen it work on the real machine.
+3. **Simple windows, buttons and yes/no questions for Amiga programs that have the whole machine** (`zine -t`), design first in docs/d29-zine.md.
+4. **AHI sound for Amiga programs in ZINE, then a native ScummVM**, with only the Beneath a Steel Sky engine to begin with (docs/d140-scummvm.md);
+   after number 3. AHI gets a design first.
