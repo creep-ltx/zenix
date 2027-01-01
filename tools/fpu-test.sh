@@ -9,10 +9,12 @@
 # the packages need the FPU's 80 bits, and FS-UAE 3.2.35 has 53 of them, or wrong answers (fpu_softfloat). Motorola's
 # packages as kernel parts loaded by the first FPU program (step 2): their answers, an operand outside the program's
 # memory, signals and the CPU's share inside them; an AmigaOS program in window mode with 38 of them (zfpux).
-#   tools/fpu-test.sh [881|030|040|sp40|sp60|none]... (default: all)
+# sp40z, sp60z: the same checks with the kernel for a ZenixFS root (kernel-zfs, the PiStorm card's), whose symbols lie
+# elsewhere: the same files must fit it (tools/mkkmod.py --also).
+#   tools/fpu-test.sh [881|030|040|sp40|sp60|sp40z|sp60z|none]... (default: all)
 cd "$(dirname "$0")/.." || exit 1
 BD=${ZENIX_BUILD:-build}
-make -s BUILD=$BD all >/dev/null 2>&1 || { echo "build failed"; exit 1; }
+make -s BUILD=$BD all $BD/zenix-zfs.adf >/dev/null 2>&1 || { echo "build failed"; exit 1; }
 rm -f $BD/zenix.hdf; make -s BUILD=$BD $BD/zenix.hdf >/dev/null 2>&1
 OUT=${ZENIX_OUT:-/tmp/zenix-fpu}; mkdir -p "$OUT"
 pass=1; EMU=fs-uae
@@ -27,7 +29,7 @@ chk() {     # NAME LOG CHECK
                  *) echo "FAIL $1: fputorture $3: ${l:-no result}"; pass=0 ;; esac
 }
 rx() { if grep -aqE -- "$3" "$2"; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi; }
-for m in ${@:-881 030 040 sp40 sp60 none}; do
+for m in ${@:-881 030 040 sp40 sp60 sp40z sp60z none}; do
     EMU=fs-uae
     case $m in
     881) run 881 fsuae/fpu/a1200-020-881.fs-uae keep exit exc sig stray; L=$OUT/881.log
@@ -41,8 +43,11 @@ for m in ${@:-881 030 040 sp40 sp60 none}; do
          rx "68040 of Emu68's kind with protection: saved at every switch away" "$L" \
             "^fpu: Emu68's FPU, saved at every switch away \(protection on\)$"
          for t in info keep exit exc sig stray; do chk "Emu68's kind, protected" "$L" $t; done ;;
-    sp40|sp60) command -v "${ZENIX_AMIBERRY:-amiberry}" >/dev/null || { echo "SKIP $m: Amiberry is not installed"; continue; }
-         EMU=amiberry; K=0$((${m#sp} % 100)); run $m fsuae/fpu/a1200-${K}-real.fs-uae keep exit exc sig stray-protected sp spnull spmem spsig '; zine -g /tests/zine/zfpux'; L=$OUT/$m.log
+    sp40|sp60|sp40z|sp60z) command -v "${ZENIX_AMIBERRY:-amiberry}" >/dev/null || { echo "SKIP $m: Amiberry is not installed"; continue; }
+         EMU=amiberry; K=${m#sp}; K=0${K%z}; C=fsuae/fpu/a1200-${K}-real.fs-uae
+         case $m in *z) C=$OUT/$m.fs-uae; sed "s#\.\./\.\./build/zenix\.adf#$(realpath $BD)/zenix-zfs.adf#;s#\.\./\.\./build/#$(realpath $BD)/#" fsuae/fpu/a1200-${K}-real.fs-uae > $C
+             grep -q 'zenix-zfs\.adf' $C || { echo "FAIL $m: no floppy line to change"; pass=0; continue; } ;; esac
+         run $m $C keep exit exc sig stray-protected sp spnull spmem spsig '; zine -g /tests/zine/zfpux'; L=$OUT/$m.log
          rx "68$K: the kernel finds it" "$L" "^fpu: 68$K FPU"
          rx "68$K: its package loaded, once" "$L" "^fpu: Motorola's FPU package loaded \([0-9]+ bytes\)$"
          [ "$(grep -ac "^fpu: Motorola's" "$L")" = 1 ] || { echo "FAIL 68$K: the package loaded again"; pass=0; }
@@ -50,7 +55,7 @@ for m in ${@:-881 030 040 sp40 sp60 none}; do
          rx "68$K: an operand outside is named" "$L" "\(fputorture\): an FPU operand outside its memory"
          # (Amiberry 8.5.0's 68040 leaves FSAVE's FPTEMP empty when a store underflows, where the manual's table 9-16
          # has the number: the package then stores 0. Right from its commit 090416855, 2026-12-25)
-         if [ $m = sp40 ] && grep -aq "^zfpux: wrong: DENORMAL" "$L" && [ "$(grep -ac "^zfpux: wrong" "$L")" = 1 ] &&
+         if [ $K = 040 ] && grep -aq "^zfpux: wrong: DENORMAL" "$L" && [ "$(grep -ac "^zfpux: wrong" "$L")" = 1 ] &&
             "${ZENIX_AMIBERRY:-amiberry}" --help 2>&1 | grep -q "Amiberry v8\.5\.0 (2026-10"; then
              echo "INFO 68$K: an AmigaOS program in window mode: 37 of 38 right; the denormal store is this Amiberry's fault"
          else

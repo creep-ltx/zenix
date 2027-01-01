@@ -4,6 +4,11 @@
 the file's hash written into the kernel: the debugger's (kernel/dbgmod.c, number 0), a 68040's and a 68060's FPSP
 (DESIGN D105 step 2, docs/d105-fpu.md 6: kernel/fpsp040.S 1, kernel/fpsp060.S 2, with kernel/fpspmod.c).
 
+Two kernels take the same file: kernel.elf and, with --also KERNEL-ZFS.elf, the one for a ZenixFS root (DESIGN D34),
+whose symbols lie elsewhere. The part is linked against the first; after the relocation table come, for the second,
+the values of the words that name kernel symbols (bit 0 set), in the table's order, and the header's word at 28 says how
+many. The second kernel (kernel/dbg.c, KERNEL_ZFSD) puts those in place of what is there. Both get the hash.
+
 The part is linked at 0 against the kernel's own symbols (ld --just-symbols KERNEL.elf, -q). This
 tool turns that ELF into a ZEXE image whose relocation table holds two kinds of offsets: bit 0 clear, a word to which
 the part's load address is added (its own code and data); bit 0 set, a word (at the offset without bit 0) to which
@@ -14,7 +19,7 @@ symbol; any relocation type but R_68K_32 and, inside the part, R_68K_PC32/16/8; 
 Then the file's BLAKE2s-256 and its length are written into KERNEL.elf at the symbol kmod_pin (36 bytes a part, linked
 as zeros): the kernel accepts only this file (kernel/dbg.c kmod_load). The bytes of the hash move no address, so the part's links stay right.
 
-usage: tools/mkkmod.py KERNEL.elf PART.o PART.elf OUT.kmod [N ENTRY]   (TOOLPREFIX for objcopy; the part's
+usage: tools/mkkmod.py [--also KERNEL-ZFS.elf] KERNEL.elf PART.o PART.elf OUT.kmod [N ENTRY]   (TOOLPREFIX for objcopy; the part's
                                  number and the name of its entry: 0 dbgmod_entry)
        tools/mkkmod.py --check KERNEL.elf PART.o PART.elf [N ENTRY]   (the refusals only; tools/kmod-host-test.sh)"""
 import hashlib
@@ -47,13 +52,20 @@ def kernel_syms(K):
     return out
 
 
-def build(kelf, pobj, pelf, check_only=False):
-    K, P, O = Elf(kelf), Elf(pelf), Elf(pobj)
-    ks = kernel_syms(K)
+def spans(ks, kelf):
     for need in ("__zinit_start", "__bss_start", "_end", SUM):
         if need not in ks:
             die(f"{kelf}: no symbol {need}")
-    span_lo, span_hi, kend = ks["__zinit_start"][0], ks["__bss_start"][0], ks["_end"][0]
+    return ks["__zinit_start"][0], ks["__bss_start"][0], ks["_end"][0]
+
+
+def build(kelf, pobj, pelf, check_only=False, also=None):
+    K, P, O = Elf(kelf), Elf(pelf), Elf(pobj)
+    ks = kernel_syms(K)
+    span_lo, span_hi, kend = spans(ks, kelf)
+    K2 = Elf(also) if also else None
+    ks2 = kernel_syms(K2) if also else {}
+    lo2, hi2, end2 = spans(ks2, also) if also else (0, 0, 0)
     psyms = {s["name"]: s["value"] for s in P.syms if s["name"]}
     errs = []
     # the part's own globals: only its entry. With --just-symbols a global the part defines too silently wins inside
@@ -76,6 +88,7 @@ def build(kelf, pobj, pelf, check_only=False):
     if img[4:8] != b"ZEXE":
         die(f"{pelf}: no ZEXE header at offset 4 (its .text.start)")
     rel = []
+    alt = {}                                            # the second kernel's values, by place
     for sec, off, typ, sym, add in P.relas():
         name = sym["name"] or sec["name"]
         if typ == 0:
@@ -88,9 +101,18 @@ def build(kelf, pobj, pelf, check_only=False):
             if name not in ks:
                 errs.append(f"{name} at {off:#x}: an absolute symbol the kernel does not define")
                 continue
+            if also and (name not in ks2 or ks2[name][1] != ks[name][1] or (ks[name][1] and ks2[name][0] != ks[name][0])):
+                errs.append(f"{name} at {off:#x}: not in {also}, or another number there")
+                continue
             if ks[name][1]:
                 continue                                # a number in the kernel too: nothing to add
             v = sym["value"] + add
+            if also:
+                w = ks2[name][0] + add
+                if not (0 <= w < lo2 or hi2 <= w < end2):
+                    errs.append(f"{name}+{add} at {off:#x}: inside a span {also} gives back at boot, or outside it")
+                    continue
+                alt[off] = w
             if not (0 <= v < span_lo or span_hi <= v < kend):
                 errs.append(f"{name}+{add} at {off:#x}: inside a span the kernel gives back at boot, or outside it")
                 continue
@@ -120,10 +142,13 @@ def build(kelf, pobj, pelf, check_only=False):
     img[12:16] = struct.pack(">I", mem_size)
     img[16:20] = struct.pack(">I", len(rel))
     img[20:24] = struct.pack(">I", image_size)
-    img[24:32] = bytes(8)
+    img[24:28] = bytes(4)
+    img[28:32] = struct.pack(">I", len(alt))
     img[4:8] = b"ZKMD"                  # never mistaken for a program (the kernel checks the hash, not this)
     data = bytes(img) + b"".join(struct.pack(">I", r) for r in rel)
-    return data, (K, ks)
+    if also:
+        data += b"".join(struct.pack(">I", alt[r & ~1]) for r in rel if r & 1)
+    return data, [(kelf, K, ks)] + ([(also, K2, ks2)] if also else [])
 
 
 def patch(kelf, K, ks, digest, n, part):
@@ -144,7 +169,10 @@ def patch(kelf, K, ks, digest, n, part):
 def main():
     global ENTRY
     a = sys.argv[1:]
-    part = 0
+    part, also = 0, None
+    if a[:1] == ["--also"] and len(a) > 1:
+        also = a[1]
+        a = a[2:]
     if len(a) == 6:
         part, ENTRY = int(a[4]), a[5]
         a = a[:4]
@@ -157,13 +185,14 @@ def main():
     if len(a) != 4:
         sys.exit(__doc__.split("\n\n")[-1])
     kelf, pobj, pelf, out = a
-    data, (K, ks) = build(kelf, pobj, pelf)
+    data, kernels = build(kelf, pobj, pelf, also=also)
     digest = hashlib.blake2s(data, digest_size=32).digest()
-    patch(kelf, K, ks, digest, len(data), part)  # (first: the file is newer than the ELF, as make wants)
+    for f, K, ks in kernels:
+        patch(f, K, ks, digest, len(data), part)  # (first: the file is newer than the ELF, as make wants)
     with open(out, "wb") as f:
         f.write(data)
     print(f"{out}: {len(data)} bytes, mem {struct.unpack('>I', data[12:16])[0]}, "
-          f"{struct.unpack('>I', data[16:20])[0]} relocations; BLAKE2s-256 {digest.hex()[:16]}... into {kelf}")
+          f"{struct.unpack('>I', data[16:20])[0]} relocations; BLAKE2s-256 {digest.hex()[:16]}... into {' and '.join(k[0] for k in kernels)}")
 
 
 if __name__ == "__main__":

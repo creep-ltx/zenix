@@ -310,17 +310,23 @@ KPARTS := $(BUILD)/dbgmod.o $(BUILD)/fpsp040.o $(BUILD)/fpsp060.o
 KMODS := $(BUILD)/dbg.kmod $(BUILD)/fpsp040.kmod $(BUILD)/fpsp060.kmod
 $(BUILD)/dbgmod-keep.ld: $(KPARTS)
 	$(TOOLPREFIX)nm -u $^ | awk 'NF == 2 { print "EXTERN(" $$2 ")" }' | sort -u > $@
-$(BUILD)/kernel.elf $(KMODS) &: $(KOBJS) $(KPARTS) $(BUILD)/dbgmod-keep.ld link/kernel.ld link/kmod.ld tools/mkkmod.py tools/mkzexe.py
+# kernel-zfs.elf: the kernel for a ZenixFS root (DESIGN D34), the same but for these objects; the parts carry what it needs
+# to take them too (mkkmod --also)
+KZDIFF := embed svc syscall dbg
+KZOBJS := $(foreach o,$(KOBJS),$(if $(filter $(KZDIFF:%=$(BUILD)/%.o),$(o)),$(BUILD)/zfs-$(notdir $(o)),$(o)))
+$(BUILD)/kernel.elf $(BUILD)/kernel-zfs.elf $(KMODS) &: $(KOBJS) $(KZOBJS) $(KPARTS) $(BUILD)/dbgmod-keep.ld link/kernel.ld link/kmod.ld tools/mkkmod.py tools/mkzexe.py
 	$(CC) $(CFLAGS) -nostartfiles -T link/kernel.ld -Wl,--build-id=none -Wl,-q -Wl,--gc-sections \
 	    $(KOBJS) $(BUILD)/dbgmod-keep.ld $(LIBGCC) -o $(BUILD)/kernel.elf
+	$(CC) $(CFLAGS) -nostartfiles -T link/kernel.ld -Wl,--build-id=none -Wl,-q -Wl,--gc-sections \
+	    $(KZOBJS) $(BUILD)/dbgmod-keep.ld $(LIBGCC) -o $(BUILD)/kernel-zfs.elf
 	$(CC) $(CFLAGS) -nostartfiles -T link/kmod.ld -Wl,--build-id=none -Wl,-q \
 	    -Wl,--just-symbols=$(BUILD)/kernel.elf $(BUILD)/dbgmod.o -o $(BUILD)/dbgmod.elf
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/dbgmod.elf
-	TOOLPREFIX=$(TOOLPREFIX) tools/mkkmod.py $(BUILD)/kernel.elf $(BUILD)/dbgmod.o $(BUILD)/dbgmod.elf $(BUILD)/dbg.kmod
+	TOOLPREFIX=$(TOOLPREFIX) tools/mkkmod.py --also $(BUILD)/kernel-zfs.elf $(BUILD)/kernel.elf $(BUILD)/dbgmod.o $(BUILD)/dbgmod.elf $(BUILD)/dbg.kmod
 	n=1; for p in fpsp040 fpsp060; do \
 	    $(CC) $(CFLAGS) -nostartfiles -T link/kmod.ld -Wl,--build-id=none -Wl,-q \
 	        -Wl,-e,fpspmod_entry -Wl,--just-symbols=$(BUILD)/kernel.elf $(BUILD)/$$p.o -o $(BUILD)/$$p.elf && \
-	    TOOLPREFIX=$(TOOLPREFIX) tools/mkkmod.py $(BUILD)/kernel.elf $(BUILD)/$$p.o $(BUILD)/$$p.elf $(BUILD)/$$p.kmod \
+	    TOOLPREFIX=$(TOOLPREFIX) tools/mkkmod.py --also $(BUILD)/kernel-zfs.elf $(BUILD)/kernel.elf $(BUILD)/$$p.o $(BUILD)/$$p.elf $(BUILD)/$$p.kmod \
 	        $$n fpspmod_entry || exit 1; n=$$((n + 1)); done
 # The RAM floppy (zenix-ram.adf) holds the bootblock (1 KB), the kernel and the RAM disk (RAMDISK_K KB) in 880 KB: the
 # kernel may grow to KERNEL_MAX bytes. Every build says how much is left; tools/mkadf.py refuses an image that is over.
@@ -402,7 +408,6 @@ $(BUILD)/kernel.bin: $(BUILD)/kernel.elf tools/mkzexe.py tools/check-68020-60.sh
 # that boot a ZenixFS root (zroot-test, svc-test z and zo). A ZenixFS root needs its server before any file can be read,
 # and the shipped kernel no longer carries one. Too big for a RAM floppy: on a kernel-only floppy, zenix-zfs.adf.
 # Updates never install it over a ZenixFS root's kernel by mistake: zenixboot reads the kernel's root list (ZSRV).
-KZOBJS := $(subst $(BUILD)/embed.o,$(BUILD)/zfs-embed.o,$(subst $(BUILD)/svc.o,$(BUILD)/zfs-svc.o,$(subst $(BUILD)/syscall.o,$(BUILD)/zfs-syscall.o,$(KOBJS))))
 # boot, built again for it with the choices for a damaged ZenixFS root (DESIGN D34): no bytes for every other machine
 $(BUILD)/bootz.uo: user/boot.c user/rootpick.h user/volid.h user/rdb.h user/randseed.h kernel/diskproto.h kernel/fsproto.h user/libz.h | $(BUILD)
 	$(CC) $(UCFLAGS) -DKERNEL_ZFSD -c $< -o $@
@@ -415,9 +420,6 @@ $(BUILD)/zfs-%.o: kernel/%.c $(wildcard kernel/*.h) | $(BUILD)
 	$(CC) $(CFLAGS) $(KOPT_$*) -DKERNEL_ZFSD -c $< -o $@
 $(BUILD)/zfs-embed.o: kernel/embed.S $(BUILD)/fsd.zx $(BUILD)/bootz.zx $(BUILD)/diskd.zx $(BUILD)/zfsd.zx | $(BUILD)
 	$(CC) $(ASFLAGS) -DKERNEL_ZFSD -Wa,-I$(BUILD) $< -o $@
-$(BUILD)/kernel-zfs.elf: $(KZOBJS) link/kernel.ld
-	$(CC) $(CFLAGS) -nostartfiles -T link/kernel.ld -Wl,--build-id=none -Wl,-q -Wl,--gc-sections \
-	    $(KZOBJS) $(LIBGCC) -o $@
 $(BUILD)/kernel-zfs.bin: $(BUILD)/kernel-zfs.elf tools/mkzexe.py tools/check-68020-60.sh tools/check-init.py
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-init.py $<

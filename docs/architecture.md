@@ -1112,7 +1112,8 @@ pattern (section 6).
   rest is `kernel/dbgmod.c`, linked against the kernel's own symbols into `/lib/zdb/dbg.kmod` (base). Until it is
   loaded every operation answers -ENOSYS; `DBG_LOAD` (15: d2 the length, d3 the caller's copy) takes the file only if
   its length and BLAKE2s-256 are the ones `tools/mkkmod.py` wrote into `kernel.bin` (`kmod_pin`), relocates it
-  into a kernel block (relocation offsets with bit 0 set add the kernel's address, the others the block's), flushes
+  into a kernel block (relocation offsets with bit 0 set add the kernel's address, the others the block's; kernel-zfs takes
+  its own values for the first kind from the file's end), flushes
   the instruction cache and stores its table of operations in `dbgm`, through which the hooks call it (each behind a
   bit only the part sets). Anyone may load it, once a start; it is never unloaded; ZINE's check after a session sums
   it too. zdb loads it when its first operation answers -ENOSYS (libz `zdbgload`).
@@ -2677,9 +2678,10 @@ outputs (`tools/cmds-test.sh`).
   switches recorded; the kernel stays soft-float; libgcc stays the soft multilib's for its integer helpers, the C
   library's `libc/zenix/fltdi.c` has the floating-point conversions of long long whose convention differs; crt0-zl
   calls `fpu(FPU_ON)` and sets FPCR to double precision before the program runs.
-- **The test-only kernel** `kernel-zfs.bin` (`make build/kernel-zfs.bin`, `build/zenix-zfs.adf`, a kernel-only floppy):
-  the same sources with `-DKERNEL_ZFSD` for `embed.S`, `svc.c` and `syscall.c` (objects `zfs-*.o`), so zfsd is built
-  in again (176420 bytes, too big for a RAM floppy). Only for the emulator tests that boot a ZenixFS root.
+- **The kernel for a ZenixFS root** `kernel-zfs.bin` (`make build/kernel-zfs.bin`, `build/zenix-zfs.adf`, a kernel-only
+  floppy): the same sources with `-DKERNEL_ZFSD` for `embed.S`, `svc.c`, `syscall.c` and `dbg.c` (objects `zfs-*.o`), so
+  zfsd is built in (too big for a RAM floppy). It is linked in the same make step as `kernel.elf` and takes the same
+  kernel parts (`/lib/zdb`, `/lib/fpu`). Used by machines with a ZenixFS root and by the tests that boot one.
 - **The version record** (`kernel/syscall.c`, DESIGN D15, frozen, grown at its end by D19): `ZVER`, the version
   number, the 16-byte string, then `ZSRV` and a word of the roots the kernel has a server built in for (1 ext2, 2
   ZenixFS: the shipped kernel 1, kernel-zfs 3). zenixboot refuses a bundle whose kernel says it has no ZenixFS server
