@@ -1885,6 +1885,28 @@ static void check_mkdir(void)
             C(Sys, -660, _r[A0] = (u32)io[i]);
         C(Sys, -672, _r[A0] = (u32)mp);
     }
+    {                                   /* the channels asked for again: given to who holds their key, else not (d29 16.57) */
+        static u8 all = 15;
+        u8 *mp = (u8 *)C(Sys, -666, 0), *io[2];
+        s32 r[4] = { 0, 0, 0, 0 };
+        for (int i = 0; i < 2; i++) {
+            io[i] = (u8 *)C(Sys, -654, _r[A0] = (u32)mp, _r[D0] = 68);
+            *(u32 *)(io[i] + 34) = (u32)&all, *(u32 *)(io[i] + 38) = 1;
+        }
+        for (int i = 0; i < 4; i++) {   /* the first, the first again, the second, the second when the first is closed */
+            u8 *o = io[i > 1];
+            if (i == 3 && *(u32 *)(io[0] + 20))
+                C(Sys, -450, _r[A1] = (u32)io[0]);
+            r[i] = (s32)C(Sys, -444, _r[A0] = (u32)"audio.device", _r[D0] = 0, _r[A1] = (u32)o, _r[D1] = 0);
+        }
+        u32 k0 = *(u16 *)(io[0] + 32), k1 = *(u16 *)(io[1] + 32);
+        if (!r[3])
+            C(Sys, -450, _r[A1] = (u32)io[1]);
+        ok("channels again", !r[0] && !r[1] && r[2] == -11 && !r[3] && k0 && k1 && k0 != k1, (r[0] & 255) << 8 | (r[1] & 255), (r[2] & 255) << 8 | (r[3] & 255));
+        for (int i = 0; i < 2; i++)
+            C(Sys, -660, _r[A0] = (u32)io[i]);
+        C(Sys, -672, _r[A0] = (u32)mp);
+    }
     check_ended();
     if (al && drawing) {                /* a screen mode is chosen: the one suggested, in the limits (d29 16.51) */
         static u32 tg[] = { 0x80080064, 0x29000, 0x80080065, 640, 0x80080067, 4, 0, 0 }, t2[] = { 0x80080078, 5, 0x80080075, 600, 0, 0 };

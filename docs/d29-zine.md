@@ -2944,6 +2944,14 @@ where it was loaded; here it is the custom chips' mirror, and its display and in
 
 **Checks:** `gcalls` "a view's lists" and "a window on no screen" (whole machine); the Christmas demo by its pictures.
 
+### 16.57 sound channels asked for again (2027-01-01)
+A demo made of parts set its music player up in each of them, with the same request and without closing it between (Brutal by Iris): the second `OpenDevice` of audio.device was refused, and the player's
+way out of that returned into nowhere. Measured with a small program on AmigaOS 3.1: channels that are held are given again to a request that has their key (`ioa_AllocKey`), whether it is the same
+request or another; one without a key or with another key gets `ADIOERR_ALLOCFAILED`. A close with the key frees them, however often they were opened. Every owner has a new key. Both modes do this now;
+free channels are still looked for first, and channels given again are reset.
+
+**Checks:** `gcalls` "channels again" (both modes).
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

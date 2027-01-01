@@ -326,18 +326,21 @@ static void flush(u32 m)
         quiet();
 }
 
-/* ADCMD_ALLOCATE, and at OpenDevice: the first of the wanted masks whose channels are free */
+/* ADCMD_ALLOCATE, and at OpenDevice: the first of the wanted masks whose channels are free, else the first whose others
+ * are held with the request's own key already (measured on AmigaOS 3.1, d29 16.57) */
 static s32 allocate(u8 *io)
 {
     const u8 *map = (const u8 *)P32(io, 34);
-    u32 n = P32(io, 38), used = 0;
+    u32 n = P32(io, 38), used = 0, own = 0;
     P32(io, 24) = 0;
     for (int i = 0; i < 4; i++)
-        used |= key[i] ? 1u << i : 0;
-    for (u32 k = 0; map && k < n && k < 16; k++) {
-        u32 m = map[k] & 15;
-        if ((m & used) || (!m && map[k]))
+        used |= key[i] ? 1u << i : 0, own |= key[i] && key[i] == P16(io, 32) ? 1u << i : 0;
+    for (u32 j = 0; map && j < 2 * (n < 16 ? n : 16); j++) {
+        u32 k = j % (n < 16 ? n : 16);
+        u32 m = map[k] & 15, again = j != k ? own : 0;
+        if ((m & used & ~again) || (!m && map[k]))
             continue;
+        flush(m & again);               /* (given again: as CMD_RESET) */
         if (m && gx_chip != (blits ? 2 : 1) && !gx_audio_on) {        /* it may be a player: the chip too, when it can be had */
             s32 e = chip_on(blits ? 2 : 1);
             int all = m == 15 && n == 1;
@@ -353,7 +356,7 @@ static s32 allocate(u8 *io)
             P16(io, 32) = ++lastkey ? lastkey : ++lastkey;      /* ioa_AllocKey: a new one, or the program's */
         for (int i = 0; i < 4; i++)
             if (m & 1u << i)
-                key[i] = P16(io, 32);
+                key[i] = P16(io, 32), ch[i].stopped = 0;
         P32(io, 24) = m;                /* io_Unit: the channels */
         return 0;
     }

@@ -260,7 +260,7 @@ void c_ReleaseSemaphore(u8 *ss)
 u32 zb_audio_base;
 u32 zb_aud_done, zb_aud_irqs;           /* writes played to their end, audio interrupts taken (the trace's line) */
 static u8 aud_used;                     /* the channels given */
-static u16 aud_key;
+static u16 aud_key[4], aud_last;        /* each given channel's key (a new one for each owner, 16.57), the last made */
 static struct zlist aud_locks;          /* the ADCMD_LOCKs in progress (one for each request, d29 16.53): done when their
                                          * channels are freed */
 static struct ach {
@@ -455,33 +455,50 @@ static void flush(u32 m)
     zt_en(s);
 }
 
-/* ADCMD_ALLOCATE: the first mask in ioa_Data whose channels are all free (one program: none is stolen). 0 or the
- * error */
+/* the channels of m that the key in this request holds */
+static u32 holds(const u8 *io, u32 m)
+{
+    u16 k = *(const u16 *)(io + 32);
+    for (int c = 0; c < 4; c++)
+        if (!(aud_used & 1u << c) || aud_key[c] != k)
+            m &= ~(1u << c);
+    return m & 15;
+}
+static void new_key(u8 *io)
+{
+    if (!*(u16 *)(io + 32))
+        *(u16 *)(io + 32) = ++aud_last ? aud_last : ++aud_last;
+}
+/* ADCMD_ALLOCATE: the first mask in ioa_Data whose channels are all free, else the first whose others are held with the
+ * request's own key already (measured on AmigaOS 3.1, 16.57; one program: none is stolen). 0 or the error */
 static s32 allocate(u8 *io)
 {
     const u8 *masks = *(const u8 **)(io + 34);
-    u32 n = *(u32 *)(io + 38);
-    if (!aud_key)
-        aud_key = 1;
-    for (u32 i = 0; masks && i < n && i < 16; i++) {
-        u8 m = masks[i] & 15;
-        if (m && !(m & aud_used)) {
+    u32 n = *(u32 *)(io + 38), own = holds(io, 15);
+    for (int pass = 0; pass < 2; pass++)
+        for (u32 i = 0; masks && i < n && i < 16; i++) {
+            u8 m = masks[i] & 15;
+            if (!m || (m & aud_used & ~(pass ? own : 0)))
+                continue;
+            if (pass)
+                flush(m);               /* (given again: as CMD_RESET) */
+            new_key(io);
             aud_used |= m;
+            for (int c = 0; c < 4; c++)
+                if (m & 1u << c)
+                    aud_key[c] = *(u16 *)(io + 32), ach[c].stopped = 0;
             *(u32 *)(io + 24) = m;
-            *(u16 *)(io + 32) = aud_key;
             return 0;
         }
-    }
     *(u32 *)(io + 24) = 0;
     return ADIOERR_ALLOCFAILED;
 }
 
 static void release(u8 *io)
 {
-    u32 m = *(u32 *)(io + 24) & 15;
+    u32 m = holds(io, *(u32 *)(io + 24));
     flush(m);                           /* the channels' writes end with them (their DMA off) */
-    if (*(u16 *)(io + 32) == aud_key)
-        aud_used &= (u8)~m;
+    aud_used &= (u8)~m;
     for (int c = 0; c < 4; c++)
         if (m & 1u << c)
             ach[c].stopped = 0;
@@ -509,6 +526,7 @@ u32 zb_audio_open(u8 *io, u32 unit, u32 flags)
         }
     } else
         *(u32 *)(io + 24) = 0;
+    new_key(io);                        /* the autodoc: a unique key whenever the open succeeds */
     return 0;
 }
 
@@ -528,7 +546,7 @@ void zb_audio_beginio(u8 *io)
     switch (cmd) {
     case CMD_WRITE: {
         int c = lowest(m);
-        if (c < 0 || !(aud_used & 1u << c) || *(u16 *)(io + 32) != aud_key) {
+        if (c < 0 || !holds(io, 1u << c)) {
             io[31] = (u8)ADIOERR_NOALLOCATION;    /* not this request's channel (the autodoc's key check) */
             break;
         }
@@ -551,7 +569,7 @@ void zb_audio_beginio(u8 *io)
         release(io);
         break;
     case ADCMD_LOCK:                    /* in progress until the channels are freed */
-        if (!(m & aud_used) || *(u16 *)(io + 32) != aud_key) {
+        if (!holds(io, m)) {
             io[31] = (u8)ADIOERR_NOALLOCATION;
             break;
         }
