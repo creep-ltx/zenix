@@ -2979,6 +2979,11 @@ low page puts ZINE's first vectors back there (`zw_heal`). SuperState itself lea
 supervisor mode can then still be stopped; after such a copy the stop does not work (the VBR is the program's). *Checked* by
 `zsuper`.
 
+### 16.61 Zenix's chip memory handed over empty (2027-01-01)
+
+Underground's second part shows a picture it has not cleared: the console's text was seen in it (on AmigaOS 3.1 after a start that
+memory is black). The chip memory Zenix used itself is now cleared once it is saved (the pieces only, not the free memory).
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

@@ -518,6 +518,7 @@ void zb_run(void)
     u8 *s = Z.save;
     for (u32 i = 0; i < Z.npiece; i++) {
         zmemcpy(s, (void *)Z.piece[i].addr, Z.piece[i].len);
+        zmemset((void *)Z.piece[i].addr, 0, Z.piece[i].len);    /* (16.61: no text of Zenix's in a program's picture) */
         s += Z.piece[i].len;
     }
     *(volatile u32 *)4 = 0;             /* a reset from here on is a plain cold start */
