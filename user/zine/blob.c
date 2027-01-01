@@ -1229,7 +1229,11 @@ void zx_FreeMem(u32 p, u32 size)
      * must lie inside one of the plan's chunks, or of the regions its own hunks were loaded into before the hand-over
      * (16.12: a program may free a hunk it is done with, as Ephidrena's Concrete does). */
     u32 fp = p & ~7u, fn = (size + (p & 7) + 7) & ~7u;
-    if (!in_plan(fp, fn) || zm_free(p, size) < 0) {    /* say which block before the alert: the address tells whose it was */
+    if (!in_plan(fp, fn) || zm_free(p, size) < 0) {    /* said, and nothing freed: AmigaOS 3.1 goes on as well (measured, 16.59) */
+        static u8 said;
+        if (said == 8)                  /* (a program that does it in a loop: enough to know) */
+            return;
+        said++;
         static const char hx[] = "0123456789abcdef";
         char t[] = "ZINE: FreeMem of 00000000 bytes at 00000000, in no memory list\n";
         p &= ~7u;
@@ -1238,7 +1242,6 @@ void zx_FreeMem(u32 p, u32 size)
             t[35 + i] = hx[(p >> (28 - 4 * i)) & 15];
         }
         zb_out(t, sizeof t - 1);
-        c_Alert(AT_DeadEnd | AN_BadFreeAddr);
     }
 }
 

@@ -2410,7 +2410,7 @@ before one is the padding of the block before it, as in exec's puddles); a large
 puddle whose blocks are all freed goes back; `CreatePool` refuses a `threshSize` above `puddleSize`, as the autodoc
 says; `MEMF_CLEAR` clears each block. Signals now ends by itself after its whole show on the 68060 machine.
 
-**A bad FreeMem says which block.** Before `AN_BadFreeAddr`, ZINE writes "FreeMem of N bytes at A, in no memory list"
+**A bad FreeMem says which block.** ZINE writes (and since 16.59 goes on; before, `AN_BadFreeAddr` ended the program) "FreeMem of N bytes at A, in no memory list"
 into the program's output: that line pointed at the pool above.
 Since 2026-12-24 the block must lie inside memory that is the program's (the plan's chunks), not only inside a memory header; since
 2026-12-28 the regions its hunks were loaded into before the hand-over (16.12) count too: Ephidrena's Concrete frees a hunk of
@@ -2960,6 +2960,14 @@ starts a program from the Shell with `a6` in the Kickstart's own code (*measured
 there, the word at 124 is $6118), so the demo's fault is not seen there. ZINE gave ExecBase, with a 0 in that place. Now
 `a6` points into ZINE's own code with the same word at 124, for the program and for a command Execute runs. A program that
 takes `a6` for ExecBase without reading address 4 does not run on AmigaOS either.
+
+### 16.59 a FreeMem of what is no memory of the program's (2027-01-01)
+
+Passion's WitPorter played to its end and then "crashed (alert 8100000f)": as it cleans up it takes a number, 90, for an
+address and frees 14 bytes there. On AmigaOS 3.1 it ends by itself (return code 0), and a test program that frees the same
+14 bytes at $5A writes its next line there (*measured*). ZINE ended the program with `AN_BadFreeAddr` as a dead end. Now it
+says "FreeMem of N bytes at A, in no memory list" (at most eight times), frees nothing and goes on, in a window too ("which
+it was never given"). Zenix's own memory is refused as before (ZINE-08).
 
 ## 17. Questions for the owner (what ZINE should be)
 

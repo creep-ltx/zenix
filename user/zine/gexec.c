@@ -213,8 +213,12 @@ void zx_FreeMem(zu32 p, zu32 size)
     struct zmh *h = zm_header_of(p & ~7u, 1);
     int own = h && h->node.pri == -10, all = own && p == h->lower && size >= h->upper - p && !h->first;
     if (!all && zm_free_in(h, p, size) < 0) {
-        gx_say("FreeMem of %u bytes at %x, which it was never given", size, p);
-        c_Alert(AT_DeadEnd | AN_BadFreeAddr);
+        static zu8 said;                /* said, and nothing freed: AmigaOS 3.1 goes on as well (measured, D29 16.59) */
+        if (said < 8) {
+            said++;
+            gx_say("FreeMem of %u bytes at %x, which it was never given", size, p);
+        }
+        return;
     }
     if (own && (all || h->free == h->upper - h->lower)) {      /* a block's own region, all of it free: back to Zenix */
         c_Remove(&h->node);

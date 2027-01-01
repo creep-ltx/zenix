@@ -1907,6 +1907,12 @@ static void check_mkdir(void)
             C(Sys, -660, _r[A0] = (u32)io[i]);
         C(Sys, -672, _r[A0] = (u32)mp);
     }
+    {   /* d29 16.59: a number freed as if it were memory: said, and the program goes on; no memory comes of it */
+        u32 a = C(Sys, -216, _r[D1] = 0);
+        C(Sys, -210, _r[A1] = 0x5A, _r[D0] = 14);
+        u32 b = C(Sys, -216, _r[D1] = 0);
+        ok("a wrong freemem", a == b, a, b);
+    }
     check_ended();
     if (al && drawing) {                /* a screen mode is chosen: the one suggested, in the limits (d29 16.51) */
         static u32 tg[] = { 0x80080064, 0x29000, 0x80080065, 640, 0x80080067, 4, 0, 0 }, t2[] = { 0x80080078, 5, 0x80080075, 600, 0, 0 };
