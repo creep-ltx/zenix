@@ -114,4 +114,10 @@ The same machine as Emu68's full-speed 68040 and posing as a 68060 at 50 MHz. Th
 **As a 68030 with FPU at 50 MHz** (Emu68 z49, 2027010122, memory protection on, 2027-01-02, one start): a system call
 25 us, a message to a server and back 0.42-0.51 ms, a byte to `cat` and back 0.53-0.58 ms, `stat` cached 2.6 ms, reading
 a file cached 1.87 MB/s, starting a program 24.7 ms. Its data cache is off in Zenix (D37 section 7), so every read goes
-to memory. Why the message costs about five times the 68060's has not been looked into.
+to memory. The kernel's figures are all
+five to six times the 68060's above (a system call 6, a message and `cat` 5 to 6, `stat` 5), so no one path stands out:
+it is read as the CPU's own difference (one instruction at a time, a 256-byte instruction cache), not proven by a
+profile. Not done: the 68030's data cache. It is told apart by function code (MC68030UM 6.1), so what the kernel writes
+into a program's memory would leave the program's own cached copy old, and it would have to be cleared at each return to
+a program; the gain is small (section 7 of D37). Instruction bursts are not modelled by Emu68, so they cannot be measured
+there.
