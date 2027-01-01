@@ -2969,6 +2969,16 @@ address and frees 14 bytes there. On AmigaOS 3.1 it ends by itself (return code 
 says "FreeMem of N bytes at A, in no memory list" (at most eight times), frees nothing and goes on, in a window too ("which
 it was never given"). Zenix's own memory is refused as before (ZINE-08).
 
+### 16.60 the CPU's table copied into the low page (2027-01-01)
+
+DentAWolf stayed black since the stop watch (16.38). It uses `backstab.library` (Sami Vaarala, its source beside it), which
+goes to supervisor mode with SuperState, reads the VBR, copies the 1 KB there over addresses 0-$3FF and sets the VBR to 0: on
+AmigaOS that is the same table. Here it was ZINE's (`zb_vt`), so address 4 held no ExecBase, and each vector went on
+through the low page to itself. Now `zb_vt` has ExecBase in the place of address 4, and an entry that finds itself in the
+low page puts ZINE's first vectors back there (`zw_heal`). SuperState itself leaves the table, as games that stay in
+supervisor mode can then still be stopped; after such a copy the stop does not work (the VBR is the program's). *Checked* by
+`zsuper`.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

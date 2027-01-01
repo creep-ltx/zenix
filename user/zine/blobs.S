@@ -135,8 +135,12 @@ zw_irq\n:
 1:  st      zw_up
 2:  tst.b   zw_busy
     bne.w   zw_slow
-    move.l  (%sp),%d0
-    move.l  (4*(24+\n)).w,(%sp)
+    move.l  (4*(24+\n)).w,%d0
+    cmp.l   #zw_irq\n,%d0           /* this very entry, copied into the low page (zw_heal) */
+    beq.w   zw_irqh
+    move.l  (%sp),-(%sp)
+    move.l  %d0,4(%sp)
+    move.l  (%sp)+,%d0
     rts
 .endm
     ZWATCH  1
@@ -159,7 +163,12 @@ zw_slow:
     movem.l (%sp)+,%d1/%a0-%a1
     move.l  (%sp)+,%d0
 zw_fwd:                             /* any exception: on through the low page's vector, every register kept */
-    subq.l  #4,%sp
+    cmp.l   #zw_fwd,0x10.w          /* (the table copied into the low page: its vectors first) */
+    beq.s   1f
+    cmp.l   #zw_fwd,0x20.w
+    bne.s   2f
+1:  bsr.s   zw_healr
+2:  subq.l  #4,%sp
     movem.l %d0/%a0,-(%sp)
     moveq   #0,%d0
     move.w  18(%sp),%d0
@@ -167,6 +176,16 @@ zw_fwd:                             /* any exception: on through the low page's 
     move.l  %d0,%a0
     move.l  (%a0),8(%sp)
     movem.l (%sp)+,%d0/%a0
+    rts
+
+zw_irqh:                            /* an interrupt's entry found itself in the low page */
+    move.l  (%sp)+,%d0
+    bsr.s   zw_healr
+    bra.s   zw_fwd
+zw_healr:
+    movem.l %d0-%d1/%a0-%a1,-(%sp)
+    jsr     zw_heal
+    movem.l (%sp)+,%d0-%d1/%a0-%a1
     rts
 
 /* the privilege violation (vector 8): ZINE's own privileged steps taken from user mode (Supervisor, SetSR, the cache

@@ -87,6 +87,40 @@
     moveq   #10,%d7
     btst    #2,%d3
     bne.w   9f
+    /* 16.60: the CPU's table copied into the low page and the VBR set to it, in supervisor mode, as backstab.library does:
+     * ExecBase still at 4, a privilege violation and an interrupt still ZINE's; then the VBR put back */
+    jsr     LVO_SuperState(%a6)
+    move.l  %d0,%d6
+    movec   %vbr,%a2
+    move.l  %a2,%a0
+    sub.l   %a1,%a1
+    move.w  #255,%d0
+1:  move.l  (%a0)+,(%a1)+
+    dbra    %d0,1b
+    moveq   #0,%d0
+    movec   %d0,%vbr
+    moveq   #11,%d7
+    cmp.l   4.w,%a6
+    bne.w   9f
+    move.l  %d6,%d0
+    jsr     LVO_UserState(%a6)
+    move.w  #0x0004,0xdff09c
+    move.w  #0x8004,0xdff09a
+    move.w  #0x8004,0xdff09c        /* SOFTINT, taken in user mode (soon: 1,000 looks at most) */
+    move.w  #999,%d0
+1:  move.w  0xdff01e,%d3
+    btst    #2,%d3
+    dbeq    %d0,1b
+    move.w  #0x0004,0xdff09a
+    jsr     LVO_SuperState(%a6)     /* vector 8 from the low page */
+    move.l  %d0,%d6
+    movec   %a2,%vbr
+    jsr     LVO_UserState(%a6)
+    moveq   #12,%d7
+    tst.l   %d6
+    beq.w   9f
+    btst    #2,%d3
+    bne.w   9f
     lea     dosname(%pc),%a1
     moveq   #0,%d0
     jsr     LVO_OpenLibrary(%a6)

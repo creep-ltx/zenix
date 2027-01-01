@@ -403,13 +403,27 @@ static void sp_install(u32 *v)
 
 /* ---- stopping the program (d29 16.38): Ctrl+Esc, or both mouse buttons held for three seconds ---- */
 u32 zb_vt[256];                         /* the CPU's vector table while the program runs (blobs.S goes on from it) */
+static u32 zw_low[64];                  /* ZINE's own vectors in the low page, as the program first found them */
 u8 zw_sdr, zw_up, zw_busy;              /* the keyboard's last byte; the right button was seen up; look every time */
+extern void zw_fwd(void), zw_irq1(void), zw_irq2(void), zw_irq3(void), zw_irq4(void), zw_irq5(void), zw_irq6(void);
+/* 16.60: a program read the VBR in supervisor mode, copied the table there into the low page (as it may: on AmigaOS it is the
+ * same table) and runs from that one: an entry of ours would go on to itself for ever. ZINE's vectors back in those places */
+void zw_heal(void)
+{
+    volatile u32 *v = (volatile u32 *)0;
+    for (u32 i = 2; i < 256; i++)
+        if (v[i] == zb_vt[i])
+            v[i] = i < 64 ? zw_low[i] : ZUSERVEC;
+}
 static void zw_start(void)
 {
-    extern void zw_fwd(void), zw_irq1(void), zw_irq2(void), zw_irq3(void), zw_irq4(void), zw_irq5(void), zw_irq6(void);
     static void (*const w[6])(void) = { zw_irq1, zw_irq2, zw_irq3, zw_irq4, zw_irq5, zw_irq6 };
+    for (u32 i = 2; i < 64; i++)
+        zw_low[i] = ((volatile u32 *)0)[i];
     for (int i = 0; i < 256; i++)
         zb_vt[i] = (u32)zw_fwd;
+    zb_vt[0] = 0;
+    zb_vt[1] = ZEXEC;                   /* (no exception's: a copy of the table keeps ExecBase at 4) */
     for (int i = 0; i < 6; i++)
         zb_vt[25 + i] = (u32)w[i];
     zw_sdr = CIAA(CIA_SDR);
