@@ -1140,6 +1140,40 @@ s32 c_Seek(u32 fh, s32 pos, s32 mode)
     return old;
 }
 
+/* GetVar(name d1, buffer d2, size d3, flags d4) (-906) (the autodoc; the guest's is g_GetVar, gdos.c): with the whole machine
+ * there are no local variables, a global one is ENV:'s file of that name, written by the program itself. Up to the first
+ * newline unless GVF_BINARY_VAR (0x400), 0-ended unless GVF_DONT_NULL_TERM (0x800) goes with it; the characters stored, IoErr the
+ * variable's size; -1 with 205 when there is none, 115 for a size of 0 (16.65) */
+s32 c_GetVar(const char *name, char *buf, s32 size, u32 fl)
+{
+    char p[ZPATH];
+    u32 n = name ? slen(name) : 0, fh = 0;
+    if (name && buf && size < 1) {
+        Z.ioerr = 115;                  /* ERROR_BAD_NUMBER */
+        return -1;
+    }
+    if (n && buf && n + 5 <= sizeof p && !(fl & 0x200)) {   /* GVF_LOCAL_ONLY */
+        zmemcpy(p, "ENV:", 4);
+        zmemcpy(p + 4, name, n + 1);
+        fh = c_Open(p, MODE_OLDFILE);
+    }
+    if (!fh) {
+        Z.ioerr = 205;                  /* ERROR_OBJECT_NOT_FOUND */
+        return -1;
+    }
+    c_Seek(fh, 0, 1);
+    u32 len = (u32)c_Seek(fh, 0, -1);   /* the place at the end: its size */
+    int bin = (fl & 0x400) != 0, nul = !(bin && (fl & 0x800));
+    s32 got = (s32)c_Read(fh, buf, size - nul), k = 0;
+    c_Close(fh);
+    while (k < got && (bin || buf[k] != '\n'))
+        k++;
+    if (nul)
+        buf[k] = 0;
+    Z.ioerr = len;
+    return k;
+}
+
 /* dos DeleteFile (-72), in memory only (16.9): a memory file goes (not while it is open: ERROR_OBJECT_IN_USE, as
  * RAM: answers); one of the volume (the program's own files), or a memory file in front of one, is marked gone, so
  * the path finds nothing for the rest of the session while the disk keeps the file. A directory of the volume is
@@ -4081,7 +4115,7 @@ F(DeleteFile); F(Rename); F(AudioBeginIO); F(AudioAbortIO); F(ConBeginIO); F(Con
 X(Supervisor); X(Disable); X(Enable); X(Forbid); X(Permit); X(SetSR); X(GetCC); X(CacheClearU); X(ColdReboot); X(Exit);
 X(SuperState); X(UserState);
 F(RawIOInit); F(RawMayGetChar); F(RawPutChar); F(CreateIORequest); F(DeleteIORequest); F(AddPort); F(RemPort);
-F(FindPort); F(IsInteractive); F(WaitForChar); F(FRead); F(FWrite); F(GetProgramName); F(GetArgStr); F(ReadArgs); F(FreeArgs);
+F(FindPort); F(IsInteractive); F(WaitForChar); F(GetVar); F(FRead); F(FWrite); F(GetProgramName); F(GetArgStr); F(ReadArgs); F(FreeArgs);
 F(AllocDosObject); F(FreeDosObject); F(OpenFont); F(CloseFont); F(SetFont); F(AskFont); F(TextLength); F(Text);
 F(Move); F(SetAPen); F(SetBPen); F(SetDrMd); F(RectFill); F(SetRast); F(SetChipRev); F(GetBitMapAttr);
 F(BestModeIDA); F(LockPubScreen); F(UnlockPubScreen); F(GetScreenData); F(AllocScreenBuffer); F(FreeScreenBuffer);
@@ -4146,7 +4180,7 @@ static const u16 dos_lvo[] = { 78, 42, 48, 54, 60, 132, 144, 198, 312, 342, 354,
     156, 222, 72, 216, 324, 330, 576, 534, 798, 858, 228, 234,
     84, 90, 96, 102, 108, 114, 126, 210, 192, 372, 378, 384, 390, 402, 420, 870, 876, 882, 468, 474, 498, 138,
     738, 654, 660, 666, 690, 684, 642, 648, 174, 240, 186, 180, 396, 306, 318, 336,
-    612, 618, 624, 630, 636, 606, 600, 594, 120, 204, 564, 558, 294, 300, 366, 942 };
+    612, 618, 624, 630, 636, 606, 600, 594, 120, 204, 564, 558, 294, 300, 366, 942, 906 };
 static void (*const dos_fn[])(void) = { zs_Rename, zs_Read, zs_Write, zs_Input, zs_Output, zs_IoErr, zx_Exit, zs_Delay,
     zs_FPutC, zs_FPuts, zs_VFPrintf, zs_Flush, zs_SetIoErr, zs_PutStr, zs_VPrintf, zs_Open, zs_Close, zs_Seek,
     zs_LoadSeg, zs_UnLoadSeg, zs_Execute, zs_DeleteFile, zs_IsInteractive, zs_FRead, zs_FWrite, zs_GetProgramName,
@@ -4158,7 +4192,7 @@ static void (*const dos_fn[])(void) = { zs_Rename, zs_Read, zs_Write, zs_Input, 
     zs_DeviceProc, zs_DoPkt, zs_SetAttr, zs_SetAttr, zs_SetAttr, zs_FGetC, zs_UnGetC, zs_FGets,
     zs_AssignLock, zs_AssignPath, zs_AssignPath, zs_AssignAdd, zs_RemAssignList, zs_SystemTagList,
     zs_GetProgramDir, zs_SetProgramDir, zs_CreateDir, zs_WaitForChar, zs_GetCurrentDirName, zs_SetCurrentDirName,
-    zs_SelectInput, zs_SelectOutput, zs_SetVBuf, zs_WriteChars };
+    zs_SelectInput, zs_SelectOutput, zs_SetVBuf, zs_WriteChars, zs_GetVar };
 static const u16 int_lvo[] = { 30, 792, 78, 210, 612, 198, 66, 252, 246, 606, 204, 72, 150, 270, 60, 300,
     510, 516, 426, 768, 774, 780,
     474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294, 282, 348, 330, 264, 702, 54, 126, 132,

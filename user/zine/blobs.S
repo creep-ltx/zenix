@@ -211,11 +211,9 @@ zv_priv:
     bra.w   zv_crash
 8:  move.l  #zs_switch_ret,2(%sp)   /* a task switch (zt_yield): the task goes on there when it runs again */
     bra.w   zt_swout
-1:  move.l  %a0,-(%sp)              /* Supervisor: the frame's PC becomes the caller's return address (popped from */
-    move.l  %usp,%a0                /* the user stack), and the function runs in supervisor mode; its rte returns */
-    move.l  (%a0)+,6(%sp)           /* to the caller with the caller's SR. Every user register stays as it was. */
-    move.l  %a0,%usp
-    move.l  (%sp)+,%a0
+1:  move.l  #zs_rts,2(%sp)          /* Supervisor: the function runs in supervisor mode, its rte returns through an rts, */
+                                    /* and the caller's return address stays on the user stack meanwhile, as AmigaOS has */
+                                    /* it: Floppy's demos drop to user mode in the function and go on (16.65) */
     cmp.w   #0x4E7A,(%a5)           /* "movec vbr,Rn; rte": 0, where the program's vectors are (the stop watch has the */
     beq.s   2f                      /* CPU's own table in ZINE's memory, 16.38) */
     cmp.w   #0x4E7B,(%a5)           /* "movec Rn,vbr; rte" with 0: that table again */
@@ -293,10 +291,7 @@ zw_vbrgo:
     move.l  (%sp)+,%d0
     move.l  #zs_rts,2(%sp)
     rte
-5:  move.l  %d1,-(%sp)              /* CacheControl(d0 bits, d1 mask) -> d0 the old bits */
-    move.l  %d0,-(%sp)
-    jsr     zb_cachectl
-    addq.l  #8,%sp
+5:  bsr.w   zs_cck                  /* CacheControl(d0 bits, d1 mask) -> d0 the old bits */
     move.l  #zs_rts,2(%sp)
     rte
 6:  movem.l %d1/%a0,-(%sp)          /* SuperState from user mode: supervisor mode with the caller's SR otherwise, on */
@@ -483,10 +478,15 @@ zs_flush:
 zs_CacheControl:
 zs_cc:
     ori.w   #0,%sr
+zs_cck:                                 /* a0 and a1 kept, d1 the mask's complement, as AmigaOS has it (measured on 3.1,
+                                         * 16.65: CSL's Quicktro calls it from its interrupt and goes on with a0) */
+    movem.l %d1/%a0-%a1,-(%sp)
     move.l  %d1,-(%sp)
     move.l  %d0,-(%sp)
     jsr     zb_cachectl
     addq.l  #8,%sp
+    movem.l (%sp)+,%d1/%a0-%a1
+    not.l   %d1
     rts
 
 /* ---- the ways out (9.1) ----
@@ -781,6 +781,24 @@ zb_putch:
     bne.w   zt_late
     rts
 .endm
+/* MSW name: the call whose stub is name_m, then the interrupts' master switch on unless the program is inside a Disable: AmigaOS
+ * ends these with exec's own Enable (measured with zintsrv, 16.65), and a program that cleared it in INTENA itself lives on it.
+ * With a second argument a task switch the call made due is taken next (as CFS). The flags are d0's */
+.macro MSW name, late
+    .globl  \name
+\name:
+    bsr.w   \name\()_m
+    tst.b   IDNEST
+    bpl.s   1f
+    move.w  #0xC000,0xDFF09A
+1:
+    .ifnb \late
+    tst.b   zt_need
+    bne.w   zt_late
+    .endif
+    tst.l   %d0
+    rts
+.endm
     /* exec */
     CF  zs_Alert, c_Alert, 1, %d7
     CF  zs_SetIntVector, c_SetIntVector, 2, %d0, %a1
@@ -802,10 +820,13 @@ zb_putch:
     CFK zs_FindName, %a1, c_FindName, 2, %a0, %a1
     CFK zs_FindTask, %a0, c_FindTask, 1, %a1
     CFS zs_SetTaskPri, c_SetTaskPri, 2, %a1, %d0
-    CFK zs_SetSignal, %d1, c_SetSignal, 2, %d0, %d1
+    CFK zs_SetSignal_m, %d1, c_SetSignal, 2, %d0, %d1
+    MSW zs_SetSignal
     CF  zs_SetExcept, c_SetExcept, 2, %d0, %d1
-    CFK zs_Wait, %d1/%a0, c_Wait, 1, %d0
-    CFS zs_Signal, c_Signal, 2, %a1, %d0
+    CFK zs_Wait_m, %d1/%a0, c_Wait, 1, %d0
+    MSW zs_Wait
+    CF  zs_Signal_m, c_Signal, 2, %a1, %d0
+    MSW zs_Signal, late
     CFS zs_AddTask, c_AddTask, 3, %a1, %a2, %a3
     CF  zs_RemTask, c_RemTask, 1, %a1
     CFK zs_AllocSignal, %a0, c_AllocSignal, 1, %d0
@@ -864,17 +885,23 @@ zb_putch:
     CF  zs_ScreenToBack, c_ScreenToBack, 1, %a0
     CF  zs_ShowTitle, c_ShowTitle, 2, %a0, %d0
     CF  zs_FreeCprList, c_FreeCprList, 1, %a0
-    CF  zs_GetMsg, c_GetMsg, 1, %a0
-    CFDD zs_Open, c_Open, 2, %d1, %d2
-    CFZ zs_Close, c_Close, 1, %d1
-    CFDD zs_Seek, c_Seek, 3, %d1, %d2, %d3
-    CF  zs_Execute, c_Execute, 3, %d1, %d2, %d3
-    CF  zs_SystemTagList, c_SystemTagList, 2, %d1, %d2
+    CF  zs_GetMsg_m, c_GetMsg, 1, %a0
+    MSW zs_GetMsg
+    CFDD zs_Open_m, c_Open, 2, %d1, %d2
+    MSW zs_Open
+    CFZ zs_Close_m, c_Close, 1, %d1
+    MSW zs_Close
+    CFDD zs_Seek_m, c_Seek, 3, %d1, %d2, %d3
+    MSW zs_Seek
+    CF  zs_Execute_m, c_Execute, 3, %d1, %d2, %d3
+    MSW zs_Execute
+    CF  zs_SystemTagList_m, c_SystemTagList, 2, %d1, %d2
+    MSW zs_SystemTagList
     CF  zs_UnLoadSeg, c_UnLoadSeg, 1, %d1
 /* dos LoadSeg (-150): d1 the name; for an overlay node d1 0, d2 the hunk table, d3 the file (the Guru Book
  * 22.2.10.6). The answer in d0 and in d1, which the original overlay supervisor reads (17.1.76) */
-    .globl  zs_LoadSeg
-zs_LoadSeg:
+    MSW zs_LoadSeg
+zs_LoadSeg_m:
     move.l  %d3,-(%sp)
     move.l  %d2,-(%sp)
     move.l  %d1,-(%sp)
@@ -905,8 +932,10 @@ zs_LoadSeg:
     CF  zs_CmpTime, c_CmpTime, 2, %a0, %a1
     CF  zs_ReadEClock, c_ReadEClock, 1, %a0
     CF  zs_GetSysTime, c_GetSysTime, 1, %a0
-    CFS zs_PutMsg, c_PutMsg, 2, %a0, %a1
-    CFS zs_ReplyMsg, c_ReplyMsg, 1, %a1
+    CF  zs_PutMsg_m, c_PutMsg, 2, %a0, %a1
+    MSW zs_PutMsg, late
+    CF  zs_ReplyMsg_m, c_ReplyMsg, 1, %a1
+    MSW zs_ReplyMsg, late
     .globl  zs_WaitPort            /* a0 and d1 kept, the message in a1 too: "WaitPort, GetMsg" with a0 set once is common (d57 29.5) */
 zs_WaitPort:
     movem.l %d1/%a0,-(%sp)
@@ -947,8 +976,10 @@ zs_AllocBitMap:
     /* dos */
     CFDD zs_Output, c_Output, 0
     CFDD zs_Input, c_Input, 0
-    CFDD zs_Write, c_Write, 3, %d1, %d2, %d3
-    CFDD zs_Read, c_Read, 3, %d1, %d2, %d3
+    CFDD zs_Write_m, c_Write, 3, %d1, %d2, %d3
+    MSW zs_Write
+    CFDD zs_Read_m, c_Read, 3, %d1, %d2, %d3
+    MSW zs_Read
     CF  zs_PutStr, c_PutStr, 1, %d1
     CF  zs_VPrintf, c_VPrintf, 2, %d1, %d2
     CF  zs_VFPrintf, c_VFPrintf, 3, %d1, %d2, %d3
@@ -959,13 +990,15 @@ zs_AllocBitMap:
     CFDD zs_SelectOutput, c_SelectOutput, 1, %d1
     CF  zs_SetVBuf, c_SetVBuf, 0
     CF  zs_WriteChars, c_WriteChars, 2, %d1, %d2
+    CF  zs_GetVar, c_GetVar, 4, %d1, %d2, %d3, %d4
     CFK zs_QBlit, %d0-%d1/%a0-%a1, c_QBlit, 1, %a1
     CFK zs_QBSBlit, %d0-%d1/%a0-%a1, c_QBSBlit, 1, %a1
     CF  zs_CurrentTime, c_CurrentTime, 2, %a0, %a1
     CF  zs_DoubleClick, c_DoubleClick, 4, %d0, %d1, %d2, %d3
     CFDD zs_IoErr, c_IoErr, 0
     CFDD zs_SetIoErr, c_SetIoErr, 1, %d1
-    CF  zs_Delay, c_Delay, 1, %d1
+    CF  zs_Delay_m, c_Delay, 1, %d1
+    MSW zs_Delay
     CFDD zs_WaitForChar, c_WaitForChar, 2, %d1, %d2
     /* libraries from files and what builds them (blibload.c, d29 16.8) */
     CF  zs_InitStruct, c_InitStruct, 3, %a1, %a2, %d0
@@ -979,8 +1012,10 @@ zs_AllocBitMap:
     CF  zs_AddResource, c_AddResource, 1, %a1
     CF  zs_InitSemaphore, c_InitSemaphore, 1, %a0
     CF  zs_AttemptSemaphore, c_AttemptSemaphore, 1, %a0
-    CFDD zs_DeleteFile, c_DeleteFile, 1, %d1
-    CFDD zs_Rename, c_Rename, 2, %d1, %d2
+    CFDD zs_DeleteFile_m, c_DeleteFile, 1, %d1
+    MSW zs_DeleteFile
+    CFDD zs_Rename_m, c_Rename, 2, %d1, %d2
+    MSW zs_Rename
     CF  zs_FGetC, c_FGetC, 1, %d1
     CF  zs_UnGetC, c_UnGetC, 2, %d1, %d2
     CF  zs_FGets, c_FGets, 3, %d1, %d2, %d3
@@ -1093,7 +1128,8 @@ zs_ReleaseSemaphore:
     CF  zs_SetCurrentDirName, c_SetCurrentDirName, 0
     CFDD zs_GetProgramDir, c_GetProgramDir, 0
     CFDD zs_SetProgramDir, c_SetProgramDir, 1, %d1
-    CFDD zs_CreateDir, c_CreateDir, 1, %d1
+    CFDD zs_CreateDir_m, c_CreateDir, 1, %d1
+    MSW zs_CreateDir
     CF  zs_GetArgStr, c_GetArgStr, 0
     CF  zs_ReadArgs, c_ReadArgs, 3, %d1, %d2, %d3
     CF  zs_FreeArgs, c_FreeArgs, 1, %d1
@@ -1188,14 +1224,21 @@ zs_DoPkt:
     CF  zs_RethinkDisplay, c_RethinkDisplay, 0
     CF  zs_MakeScreen, c_MakeScreen, 1, %a0
     CF  zs_MoveScreen, c_MoveScreen, 3, %a0, %d0, %d1
-    CFDD zs_Lock, c_Lock, 2, %d1, %d2
-    CFZ zs_UnLock, c_UnLock, 1, %d1
-    CF  zs_DupLock, c_DupLock, 1, %d1
-    CF  zs_Examine, c_Examine, 2, %d1, %d2
-    CF  zs_ExNext, c_ExNext, 2, %d1, %d2
-    CF  zs_Info, c_Info, 2, %d1, %d2
+    CFDD zs_Lock_m, c_Lock, 2, %d1, %d2
+    MSW zs_Lock
+    CFZ zs_UnLock_m, c_UnLock, 1, %d1
+    MSW zs_UnLock
+    CF  zs_DupLock_m, c_DupLock, 1, %d1
+    MSW zs_DupLock
+    CF  zs_Examine_m, c_Examine, 2, %d1, %d2
+    MSW zs_Examine
+    CF  zs_ExNext_m, c_ExNext, 2, %d1, %d2
+    MSW zs_ExNext
+    CF  zs_Info_m, c_Info, 2, %d1, %d2
+    MSW zs_Info
     CFDD zs_CurrentDir, c_CurrentDir, 1, %d1
-    CF  zs_ParentDir, c_ParentDir, 1, %d1
+    CF  zs_ParentDir_m, c_ParentDir, 1, %d1
+    MSW zs_ParentDir
     CFDD zs_DateStamp, c_DateStamp, 1, %d1
     CF  zs_CompareDates, c_CompareDates, 2, %d1, %d2
     CF  zs_LockDosList, c_LockDosList, 1, %d1

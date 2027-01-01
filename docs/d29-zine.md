@@ -3036,6 +3036,26 @@ Two demos that ended or stood still at their start, each through a rule of exec'
 *Checked* by zrow and zintsrv, and by both demos: Kilkenny plays to its end scroller with the emulator at normal speed. In the
 emulator's fast forward its second part crashes, here and on AmigaOS 3.1.
 
+### 16.65 what calls leave behind: the master switch, the user stack, registers (2027-01-01)
+
+Six demos that stopped in the middle, each living on a side effect of an exec or dos call. *All measured on AmigaOS 3.1*
+with zintsrv, which prints one digit per call, so the same program judges both systems:
+- **The master switch after other calls.** Signal, SetSignal, Wait, GetMsg, PutMsg and ReplyMsg end with exec's Enable, and
+  with them every dos call that asks a handler: Lock, UnLock, Open, Close, Read, Write, Seek, Delay (and so Execute, LoadSeg,
+  Examine and their kin). FindTask, AllocSignal, FreeSignal, CreateMsgPort, DeleteMsgPort, AllocMem, FreeMem, Output, IoErr,
+  CacheControl and CacheClearU leave it as it is. The stub macro `MSW` (blobs.S) does it at the program's entry only, so
+  ZINE's own nested use keeps what it found. *BackInTown (Embassy)* clears the switch, loads its next part and waits for
+  its music interrupt.
+- **Supervisor leaves the return address on the user stack** while the function runs; ZINE had moved it into the exception
+  frame. *Deport* and *Embraced (Floppy)* drop to user mode inside the function and go on from there, without an RTE.
+- **CacheControl keeps a0 and a1**, and d1 is the mask's complement after it. *Quicktro (CSL)* calls it in its Copper
+  interrupt and goes on with a0: its converter wrote over the chips' registers.
+- **dos GetVar** (-906) for a process without local variables: the file in ENV:, its first line unless the caller asks for a
+  binary variable, IoErr the whole size. *AAM-Demo* asks for its JPEG memory with it.
+
+*Checked* by zintsrv (31 digits, as AmigaOS prints them) and zcalls, and by the demos: BackInTown's first scenes, AAM-Demo's
+first picture, Deport and Embraced to their ends, Quicktro's rings and greetings.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

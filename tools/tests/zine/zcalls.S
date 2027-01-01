@@ -204,6 +204,63 @@ main:
     jsr     LVO_FWrite(%a6)
     cmp.l   #2,%d0
     bne     fail
+    move.l  %a6,%d7             /* exec CacheControl keeps a0 and a1, d1 is the mask's complement (16.65) */
+    move.l  4.w,%a6
+    lea     envn(%pc),%a0
+    lea     envv(%pc),%a1
+    move.l  %a0,%d5
+    move.l  %a1,%d6
+    moveq   #0,%d0
+    move.l  #0x1000,%d1
+    jsr     -648(%a6)
+    move.l  %d7,%a6
+    not.l   %d1
+    cmp.l   #0x1000,%d1
+    bne     fail
+    cmp.l   %a0,%d5
+    bne     fail
+    cmp.l   %a1,%d6
+    bne     fail
+    lea     envn(%pc),%a0       /* GetVar: none, then ENV:'s file written here, up to its newline (16.65) */
+    addq.l  #4,%a0
+    move.l  %a0,%d1
+    lea     V_buf(%a4),%a0
+    move.l  %a0,%d2
+    moveq   #64,%d3
+    moveq   #0,%d4
+    jsr     -906(%a6)
+    addq.l  #1,%d0
+    bne     fail
+    lea     envn(%pc),%a0
+    move.l  %a0,%d1
+    move.l  #1006,%d2
+    jsr     -30(%a6)            /* Open, MODE_NEWFILE */
+    move.l  %d0,%d4
+    beq     fail
+    move.l  %d4,%d1
+    lea     envv(%pc),%a0
+    move.l  %a0,%d2
+    moveq   #10,%d3
+    jsr     -48(%a6)            /* Write */
+    move.l  %d4,%d1
+    jsr     -36(%a6)            /* Close */
+    lea     envn+4(%pc),%a0
+    move.l  %a0,%d1
+    lea     V_buf(%a4),%a0
+    move.l  %a0,%d2
+    moveq   #64,%d3
+    moveq   #0,%d4
+    jsr     -906(%a6)
+    subq.l  #6,%d0
+    bne     fail
+    lea     V_buf(%a4),%a0
+    lea     envr(%pc),%a1
+    bsr     streq
+    bne     fail
+    jsr     -132(%a6)           /* IoErr: the whole of it */
+    moveq   #10,%d1
+    cmp.l   %d1,%d0
+    bne     fail
     STEP    7                   /* GetProgramName: "zcalls" */
     lea     V_buf(%a4),%a0
     move.l  %a0,%d1
@@ -734,6 +791,9 @@ s_zine1:  .asciz "Zine"
 s_zine2:  .asciz "zINE"
 glyphA:   .byte 0x38, 0x6c, 0xc6, 0xfe, 0xc6, 0xc6, 0xc6
 m_exec:   .asciz "zcalls: exec's IO requests, public ports and debug serial port answered\n"
+envn:     .asciz "ENV:zcalls-var"
+envv:     .ascii "orange\nred"
+envr:     .asciz "orange"
 m_dos:    .asciz "zcalls: IsInteractive, FWrite, GetProgramName, ReadArgs answered\n"
 m_gfx:    .asciz "zcalls: topaz 8 drew an A; GetBitMapAttr, SetChipRev, BestModeIDA answered\n"
 itxt:     .asciz "ok"
