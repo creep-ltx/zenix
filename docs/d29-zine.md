@@ -3171,6 +3171,76 @@ Nineteen more Aminet demos were run (2027-01-01, FS-UAE). Black or garbled on Am
 Tjo. PartyMassacre shows its text in ZINE and nothing on AmigaOS.
 Stonehenge 2017's parts P1-P5 and First Contact's main part run to their end (return code 0), P6 to its credits.
 
+### 16.73 windows, buttons and questions (design, 2027-01-02; approved the same day, docs/decisions.md; not built)
+
+**Why.** A dozen of the tried programs stop at, or go on without, something Intuition draws: Tear Down The Wall, Mindwarp,
+Liga3, Manos, Cosmic Pirates, The Tale of Sir Henry, Nat-Kicker, E11-Smart, xiii-Oxy, vnt-fa, HeliOS's preferences. They open a screen of
+their own, a window with a few gadgets on it, and wait for a click; or they ask a question (EasyRequest, AutoRequest,
+DisplayAlert), which this mode answers by itself today, so the player never sees it.
+
+**What is built**
+1. A window's frame: border, title bar with its title, close, depth and size gadgets where the program asked for them.
+2. Gadgets: boolean, string, proportional; `AddGList`, `AddGadget`, `RemoveGList`, `RemoveGadget`, `RefreshGList`, `RefreshGadgets`, `OnGadget`,
+   `OffGadget`, `ActivateGadget`, `ModifyProp`, `NewModifyProp`; IDCMP_GADGETDOWN, GADGETUP, CLOSEWINDOW.
+3. Questions on the screen and answered by the player: `EasyRequestArgs`, `BuildEasyRequestArgs`, `SysReqHandler`, `FreeSysRequest`,
+   `AutoRequest`, `DisplayAlert`, `InitRequester`, `Request`, `EndRequest`.
+4. `GetScreenDrawInfo`, `FreeScreenDrawInfo`, `SizeWindow`, and a mouse pointer (none is drawn today).
+
+**What is not:** menus (said once, as today), GadTools beyond the buttons the questions use, BOOPSI classes
+(`NewObjectA` still stops, named), a Workbench to open windows on (16.56 stays), file requesters. Each needs its own yes.
+
+**Shape.** One more library on demand, `/lib/zine/libs/tintui.library` (`user/zine/libs/tintui.c`, `tintui.S`), made as
+tlayers.library is (16.25): the window mode's own `ggad.c`, `greq.c` and `gimage.c` built once more, with a small `struct gw` for
+each window and what they ask of the runtime given by `tintui.c`. No second copy of the gadget code. It needs tlayers.library
+and opens it. It puts its calls into Intuition's slots as it loads. Where window-mode code has to move to another file to be
+shared, it moves unchanged.
+
+**When it is loaded.** At the first call it has and the blob lacks (`zb_late`), and in `OpenWindow` when the window asks for something
+to see: gadgets, a title, WFLG_DRAGBAR, DEPTHGADGET, CLOSEGADGET or SIZEGADGET. A borderless window without any of
+these, which is what demos and games open to get keys and the mouse, goes today's way and pays nothing. So do the
+questions: the first one loads it. Without the file, or without memory for it, all is as today: the question is said in the
+output and answered with its leftmost gadget.
+
+**Who draws.** On an Amiga the gadgets are worked by input.device's task, not by an interrupt. So here: the library makes
+a task "input.device" at priority 20. The vertical blank (`zi_frame`) keeps collecting the events; when a window of the
+library's is open it puts the mouse and key events that windows would get into a ring and signals the task, which works
+the gadgets and sends the messages. A program that holds `Forbid` holds the gadgets too, as on an Amiga. Never the CPU's
+drawing in the interrupt: the program may be in the middle of a blit. The task draws with a RastPort of its own (a copy), so
+the program's pens and position stay. Cost: a program with such a window has two tasks (`zt_on`); the others none.
+
+**Where a window lies.** In the screen's BitMap at its LeftEdge and TopEdge, through a layer, with its own RastPort. What is
+under it is kept when it opens and put back when it closes. Windows are not moved or put behind each other by the
+mouse in this first step: the drag bar and the depth gadget are drawn and do nothing, which is said once. A program's
+`MoveWindow` and `SizeWindow` do work, for a window that no other lies on; else the call changes nothing (on an Amiga too it is
+done later, or not when it does not fit). WFLG_GIMMEZEROZERO: the inside as a second layer.
+
+**A screen not ours to draw on.** A program that shows its own Copper list, or has the blitter for itself (`OwnBlitter` held), can
+still ask a question. The question then opens on a screen of the library's own (hires, 2 planes, the system's font),
+shown in front and taken away after the answer. If there is no chip memory for it: as today, said in the output and answered.
+DisplayAlert always opens that screen, red on black, the left button TRUE and the right one FALSE, as its autodoc says.
+
+**The pointer** is hardware sprite 0 with Intuition's default colours, shown only while the library has a window
+on the shown screen; `SetPointer` and `ClearPointer` change it then. A program that took sprite 0 (`FreeSprite(0)`, or
+pointers of its own in its Copper list) keeps it, and no pointer is shown.
+
+**What can go wrong.** (a) A program that opened a bare window with a title and worked by luck now gets a frame drawn
+over its picture, as on an Amiga: the whole set of the programs tried before is run again (16.72's list: no new stops, no
+changed pictures without a reason). (b) A question at a moment when the program has switched the interrupts off: no
+vertical blank, no input: the question is then said and answered as today, never waited for. (c) The task's stack:
+4 KB, checked as the others are. (d) The machine's stop (Ctrl+Esc, both mouse buttons) must work with a question up.
+
+**Size:** the gadget code is about 15 KB, the whole library is expected at 25 to 35 KB, in a session's volume only when it fits its
+budget, as tlayers.library. zine.blob: as little as the hooks need; measured and told here when built.
+
+**Tests.** `gcalls` in `tools/zine-emu-test.sh`, a new part: a window with each kind of gadget, clicks given by input.device's
+IND_WRITEEVENT, the messages and the pixels checked; a question answered by a click and by Left Amiga+V; one with the
+interrupts off; the picture under a closed window whole again; the pointer's sprite. The same gadget checks exist for the
+window mode and must give the same. Then the dozen programs above, side by side with AmigaOS 3.2.1, and the earlier programs again.
+
+**Order:** (1) the library, the task, frames and boolean gadgets; (2) questions and alerts with their own screen; (3) the
+pointer; (4) string and proportional gadgets; (5) requesters of the program's own, DrawInfo, MoveWindow and SizeWindow;
+(6) the programs. Each is committed with its test.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts
