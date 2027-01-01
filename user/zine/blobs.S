@@ -640,7 +640,13 @@ zb_flush:
     rts
 1:  .word   0xF4F8                  /* cpusha bc */
     rts
-/* zb_go(pc, usp, d0, a0, a6, a3): into the program in user mode, interrupts on (6); a3 the address of its first
+/* what a program finds 124 bytes from its first a6: AmigaOS 3.1 starts programs with a6 in the Kickstart's own code, where
+ * this word is (measured). Paradisio reads the chips' version there, before it sets a6 to the chips, and takes an 8 in
+ * the last digit as AGA (docs/d29-zine.md 16.58) */
+    .balign 2
+zb_a6:
+    .word   0x6118
+/* zb_go(pc, usp, d0, a0, -, a3): into the program in user mode, interrupts on (6); a3 the address of its first
  * segment's link longword (seglist << 2), as programs started from a Shell find it: some decrunchers' first
  * instructions walk the segment list from there */
 zb_go:
@@ -649,7 +655,7 @@ zb_go:
     move.l  %a2,%usp
     move.l  12(%sp),%d0
     move.l  16(%sp),%a0
-    move.l  20(%sp),%a6
+    lea     zb_a6-124(%pc),%a6
     move.l  24(%sp),%a3
     move.l  zb_stack_top,%sp
     clr.w   -(%sp)                  /* format 0 */
@@ -669,7 +675,7 @@ zb_go:
     rte
 /* zb_runseg(pc, usp, d0, a0, a3): a command dos Execute runs (blibs.c run_file; d29 16.11), on the same task as a
  * Shell runs one: its own stack (usp, the return address zb_segret on it and the stack's size at 4(sp)), d0 and a0
- * its argument line, a3 its segment list's first link as zb_go gives, a6 ExecBase; every other register clear. The
+ * its argument line, a3 its segment list's first link and a6 as zb_go gives; every other register clear. The
  * caller's stack in zb_segsp (blibs.c keeps the one before, for a command inside a command). Back with d0 the
  * command's return code, from its rts or dos Exit (zx_Exit); d2-d7/a2-a6 kept */
     .globl  zb_runseg, zb_segret
@@ -682,7 +688,7 @@ zb_runseg:
     move.l  60(%sp),%a0
     move.l  64(%sp),%a3
     move.l  %a1,%sp
-    move.l  #ZEXEC,%a6
+    lea     zb_a6-124(%pc),%a6
     moveq   #0,%d1
     moveq   #0,%d2
     moveq   #0,%d3

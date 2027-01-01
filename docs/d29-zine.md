@@ -437,7 +437,7 @@ one C source, compiled into both, so a file the loader would refuse is refused w
   slot; some start-up code `exit`s through it: read so at step 1, tested at step 3 with a start-up that does, 16.1).
 - **The start:** a stack of 64 KB by default (`zine` passes another size if the owner gives one later; the boot shell's
   4 KB breaks demos), from the program's own memory; `d0` the length and `a0` the arguments ending in "\n"; `(sp)` the
-  return address into ZINE and `4(sp)` the stack size; `a6` ExecBase (not promised by AmigaOS, harmless); user mode,
+  return address into ZINE and `4(sp)` the stack size; `a6` in ZINE's own code (16.58); user mode,
   interrupts on as ZINE set them (8.1). Its `rts` ends the session (9.1).
 
 ## 7. The way in
@@ -1513,7 +1513,7 @@ its redirection rule, the NDK 3.2's `dos/dosextens.h` for the CLI's fields):
   `$STACK:n` cookie in the file asks for (the form later Shells read), else the CLI's `cli_DefaultStack` (64 KB, the
   main program's), at least 8 KB and at most 1 MB (ZINE's own calls run on it too); the return address on it and its
   size at 4(sp); `a0` the argument line ending in `\n` (blanks at both ends off), `d0` its length; `a3` the segment
-  list's first link and `a6` ExecBase as `zb_go` gives the main program; the task's `tc_SPLower`/`tc_SPUpper`,
+  list's first link and `a6` as `zb_go` gives the main program; the task's `tc_SPLower`/`tc_SPUpper`,
   `pr_StackSize`, `pr_StackBase`, `pr_ReturnAddr`, `pr_Arguments`, `pr_CIS`/`pr_COS`, and `pr_CLI`'s `cli_Module`,
   `cli_CommandName` (the name as given, a BSTR) and `cli_CurrentInput`/`cli_CurrentOutput` its own, put back after.
   The current folder stays the main program's (a Shell's current folder does not change either); `PROGDIR:` is the
@@ -2951,6 +2951,15 @@ request or another; one without a key or with another key gets `ADIOERR_ALLOCFAI
 free channels are still looked for first, and channels given again are reset.
 
 **Checks:** `gcalls` "channels again" (both modes).
+
+### 16.58 a6 when a program starts (2027-01-01)
+
+Paradisio said "You need the AGA chipset to run this demo, sorry." on an AGA machine. Its first instruction reads the
+chips' version with `move.w 124(a6)`, before it sets `a6` to the chips, and looks for an 8 in the last digit. AmigaOS 3.1
+starts a program from the Shell with `a6` in the Kickstart's own code (*measured* with a test program: `a5` and `a6` both
+there, the word at 124 is $6118), so the demo's fault is not seen there. ZINE gave ExecBase, with a 0 in that place. Now
+`a6` points into ZINE's own code with the same word at 124, for the program and for a command Execute runs. A program that
+takes `a6` for ExecBase without reading address 4 does not run on AmigaOS either.
 
 ## 17. Questions for the owner (what ZINE should be)
 
