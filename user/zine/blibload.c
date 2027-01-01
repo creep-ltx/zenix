@@ -261,7 +261,8 @@ u32 zb_audio_base;
 u32 zb_aud_done, zb_aud_irqs;           /* writes played to their end, audio interrupts taken (the trace's line) */
 static u8 aud_used;                     /* the channels given */
 static u16 aud_key;
-static u8 *aud_lock;                    /* an ADCMD_LOCK in progress: done when its channels are freed */
+static struct zlist aud_locks;          /* the ADCMD_LOCKs in progress (one for each request, d29 16.53): done when their
+                                         * channels are freed */
 static struct ach {
     struct zlist q;                     /* the writes, in order: the first is playing or about to */
     u8 *play;                           /* the write whose cycle is playing (started by an interrupt) */
@@ -274,19 +275,27 @@ static struct ach {
 void zb_audio_init(u32 base)
 {
     zb_audio_base = base;
-    for (int c = 0; c < 4; c++) {
-        struct zlist *l = &ach[c].q;
+    for (int c = 0; c < 5; c++) {
+        struct zlist *l = c < 4 ? &ach[c].q : &aud_locks;
         l->head = (struct znode *)&l->tail;
         l->tail = 0;
         l->tailpred = (struct znode *)&l->head;
     }
 }
 
+static int aud_locked(const u8 *io)
+{
+    for (struct znode *n = aud_locks.head; n && n->succ; n = n->succ)
+        if ((u8 *)n == io)
+            return 1;
+    return 0;
+}
+
 int zb_audio_pending(u8 *io)
 {
     if (!io)
         return 0;
-    if (io == aud_lock)
+    if (aud_locked(io))
         return 1;
     for (int c = 0; c < 4; c++) {
         if (ach[c].waitcycle == io)
@@ -477,11 +486,11 @@ static void release(u8 *io)
         if (m & 1u << c)
             ach[c].stopped = 0;
     *(u32 *)(io + 24) = 0;
-    if (aud_lock && !(*(u32 *)(aud_lock + 24) & aud_used)) {
-        u8 *l = aud_lock;
-        aud_lock = 0;
-        zb_io_done(l);
-    }
+    for (struct znode *n = aud_locks.head, *nx; (nx = n->succ); n = nx)
+        if (!(*(u32 *)((u8 *)n + 24) & aud_used)) {
+            c_Remove(n);
+            zb_io_done((u8 *)n);
+        }
 }
 
 u32 zb_audio_open(u8 *io, u32 unit, u32 flags)
@@ -542,8 +551,12 @@ void zb_audio_beginio(u8 *io)
         release(io);
         break;
     case ADCMD_LOCK:                    /* in progress until the channels are freed */
-        aud_lock = io;
+        if (!(m & aud_used) || *(u16 *)(io + 32) != aud_key) {
+            io[31] = (u8)ADIOERR_NOALLOCATION;
+            break;
+        }
         io[30] &= (u8)~1;
+        c_AddTail(&aud_locks, (struct znode *)io);
         return;
     case ADCMD_PERVOL:
         for (int c = 0; c < 4; c++)
@@ -615,8 +628,8 @@ void zb_audio_abort(u8 *io)
 {
     if (!io)
         return;
-    if (io == aud_lock) {
-        aud_lock = 0;
+    if (aud_locked(io)) {
+        c_Remove((struct znode *)io);
         io[31] = (u8)IOERR_ABORTED;
         zb_io_done(io);
         return;

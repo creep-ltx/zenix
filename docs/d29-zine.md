@@ -2902,6 +2902,19 @@ the first wait and waited for ever in the second. Each port now has a signal fro
 
 **Checks:** `gcalls` "port signals" (both modes).
 
+### 16.53 a lock for each channel (2027-01-01)
+Of several `ADCMD_LOCK` requests only the last was remembered (in a window the second was answered at once). ReApp locks its four channels one by one and ends by aborting each: the first
+three did nothing, and `WaitIO` then unlinked a request that was in no list, which wrote 0 over address 4. The locks are now a list in both modes, each replied when its channel is freed or it
+is aborted; one for channels the program does not hold gets `ADIOERR_NOALLOCATION`, as the autodoc says; and `WaitIO` unlinks only what is linked.
+
+**Checks:** `gcalls` "audio locks" (both modes).
+
+### 16.54 a task that waits for nothing (2027-01-01)
+A task that is done often signals its maker and calls `Wait(0)`, to sleep until the maker removes it. With more than one task that was taken for a wait nothing can end and stopped the session
+(ReApp's end). It is such a stop only when the caller is the one task there is.
+
+**Checks:** `gcalls` "a task that is done" (both modes).
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

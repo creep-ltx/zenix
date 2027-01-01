@@ -4280,7 +4280,7 @@ s32 c_WaitIO(u8 *io)
             zb_stop(ZH_STOP, ZS_WAIT);
     }
     u8 *rp = *(u8 **)(io + 14);
-    if (rp && !(io[30] & IOF_QUICK)) {
+    if (rp && !(io[30] & IOF_QUICK) && *(u32 *)io && *(u32 *)(io + 4)) {    /* (a request in no list: nothing to unlink) */
         u16 s = zt_dis();
         c_Remove((struct znode *)io);   /* off the reply port */
         zt_en(s);

@@ -479,7 +479,7 @@ u32 c_Wait(u32 sigs)
         zt_en(s);
         if (got)
             return got;
-        if (zt_on && sigs) {
+        if (zt_on && (sigs || zt_first.next)) {     /* (Wait(0): a task that is done waits to be removed, 16.54) */
             T32(t, tc_SigWait) = sigs | ex;
             if (zt_yield(ZT_WAIT))
                 continue;

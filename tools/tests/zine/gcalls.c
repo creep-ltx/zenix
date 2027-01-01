@@ -415,6 +415,24 @@ __asm__(".text\n.even\nspinner:\n"
         "\tcmp.l %a0,%d1\n\tbne.s 2f\n\tcmp.l %a1,%d1\n\tbne.s 2f\n\tsubq.l #5,%d0\n\tbne.s 2f\n"
         "\ttst.l spinstop\n\tbeq.s 1b\n\trts\n2:\taddq.l #1,spinbad\n\tbra.s 1b\n");
 static u32 stick(void) { static u32 ds[3]; C(Dos, -192, _r[D1] = (u32)ds); return ds[1] * 3000 + ds[2]; }
+static u32 endmain, endsig;
+static void ending(void) { C(Sys, -324, _r[A1] = endmain, _r[D0] = endsig); C(Sys, -318, _r[D0] = 0); }
+static void check_ended(void)           /* a task that signals its maker and waits for nothing until it is removed (d29 16.54) */
+{
+    static u32 st[500];
+    static u8 t[92];
+    u32 b = C(Sys, -330, _r[D0] = (u32)-1);
+    endmain = C(Sys, -294, _r[A1] = 0), endsig = 1u << b;
+    t[8] = 1, t[9] = 5, *(u32 *)(t + 10) = (u32)"ending";
+    *(u32 *)(t + 58) = (u32)st, *(u32 *)(t + 62) = *(u32 *)(t + 54) = (u32)(st + 500);
+    C(Sys, -282, _r[A1] = (u32)t, _r[A2] = (u32)ending, _r[A3] = 0);
+    u32 got = C(Sys, -318, _r[D0] = endsig);
+    C(Dos, -198, _r[D1] = 5);
+    u32 state = t[15];
+    C(Sys, -288, _r[A1] = (u32)t);      /* RemTask */
+    C(Dos, -198, _r[D1] = 5), C(Sys, -336, _r[D0] = b);
+    ok("a task that is done", got == endsig && state == 4, got, state);
+}
 static void check_spin(void)
 {
     static u32 st[2][500];
@@ -1835,6 +1853,39 @@ static void check_mkdir(void)
         C(Sys, -672, _r[A0] = (u32)p1), C(Sys, -672, _r[A0] = (u32)p2);
         ok("port signals", apart && *(u32 *)(t + 18) == was, two, *(u32 *)(t + 18) ^ was);
     }
+    {                                   /* a lock for each channel, all remembered (d29 16.53) */
+        static u8 one[2] = { 1, 2 };
+        u8 *mp = (u8 *)C(Sys, -666, 0), *io[4];
+        for (int i = 0; i < 4; i++)
+            io[i] = (u8 *)C(Sys, -654, _r[A0] = (u32)mp, _r[D0] = 68);
+        u32 bad = C(Sys, -444, _r[A0] = (u32)"audio.device", _r[D0] = 0, _r[A1] = (u32)io[0], _r[D1] = 0);
+        s32 r[4] = { 0, 0, 0, 0 };
+        for (int i = 0; i < 2 && !bad; i++) {
+            *(u32 *)(io[i] + 20) = *(u32 *)(io[0] + 20);
+            *(u16 *)(io[i] + 28) = 32, io[i][30] = 0;           /* ADCMD_ALLOCATE */
+            *(u32 *)(io[i] + 34) = (u32)(one + i), *(u32 *)(io[i] + 38) = 1;
+            C(Sys, -456, _r[A1] = (u32)io[i]), r[i] = (signed char)io[i][31];
+            u8 *l = io[i + 2];
+            *(u32 *)(l + 20) = *(u32 *)(io[i] + 20), *(u32 *)(l + 24) = *(u32 *)(io[i] + 24), *(u16 *)(l + 32) = *(u16 *)(io[i] + 32);
+            *(u16 *)(l + 28) = 13;                              /* ADCMD_LOCK */
+            C(Sys, -462, _r[A1] = (u32)l);
+        }
+        if (!bad) {
+            int held = !C(Sys, -468, _r[A1] = (u32)io[2]) && !C(Sys, -468, _r[A1] = (u32)io[3]);
+            C(Sys, -480, _r[A1] = (u32)io[2]), r[2] = (signed char)C(Sys, -474, _r[A1] = (u32)io[2]);
+            held = held && !C(Sys, -468, _r[A1] = (u32)io[3]);
+            for (int i = 1; i >= 0; i--)                        /* ADCMD_FREE: the second lock is done */
+                *(u16 *)(io[i] + 28) = 9, C(Sys, -456, _r[A1] = (u32)io[i]);
+            r[3] = (signed char)C(Sys, -474, _r[A1] = (u32)io[3]);
+            ok("audio locks", held && !r[0] && !r[1] && r[2] == -2 && !r[3], held << 16 | (r[0] & 255) << 8 | (r[1] & 255), (r[2] & 255) << 8 | (r[3] & 255));
+            C(Sys, -450, _r[A1] = (u32)io[0]);
+        } else
+            ok("audio locks", 0, bad, 0);
+        for (int i = 0; i < 4; i++)
+            C(Sys, -660, _r[A0] = (u32)io[i]);
+        C(Sys, -672, _r[A0] = (u32)mp);
+    }
+    check_ended();
     if (al && drawing) {                /* a screen mode is chosen: the one suggested, in the limits (d29 16.51) */
         static u32 tg[] = { 0x80080064, 0x29000, 0x80080065, 640, 0x80080067, 4, 0, 0 }, t2[] = { 0x80080078, 5, 0x80080075, 600, 0, 0 };
         u32 sm = C(al, -48, _r[D0] = 2, _r[A0] = (u32)tg), yes = sm ? C(al, -60, _r[A0] = sm, _r[A1] = (u32)t2) : 0;

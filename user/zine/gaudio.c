@@ -33,7 +33,7 @@ u8 gx_audio_on;                         /* CMD_WRITEs are playing: gx_ints calls
 static int snd = -1;                    /* the frames stream of a program that has the chip itself */
 u8 gx_chip;
 static u16 key[4], lastkey;             /* a channel's allocation, 0: free */
-static u8 *lock;                        /* an ADCMD_LOCK: done when one of its channels is freed */
+static struct zlist locks;              /* the ADCMD_LOCKs, each done when one of its channels is freed (d29 16.53) */
 static struct ch {
     struct zlist q;                     /* the writes, in order: those that have been mixed but not heard yet are first */
     u8 *play;                           /* the one being mixed, 0: none */
@@ -378,11 +378,11 @@ static void release(u8 *io)
     }
     if (!used)
         chip_off();
-    if (lock && (P32(lock, 24) & m)) {
-        u8 *l = lock;
-        lock = 0;
-        reply(l, 0);
-    }
+    for (struct znode *n = locks.head, *nx; n && (nx = n->succ); n = nx)
+        if (P32((u8 *)n, 24) & m) {
+            c_Remove(n);
+            reply((u8 *)n, 0);
+        }
 }
 
 s32 gx_audio_open(u8 *io)
@@ -394,6 +394,7 @@ s32 gx_audio_open(u8 *io)
         gx_audio = gx_base_new("audio.device", NT_DEVICE, 6, 64, lvo, fn, 2);
         for (int i = 0; i < 4; i++)
             zl_new(&ch[i].q, NT_MESSAGE), ch[i].per = 428, ch[i].vol = 64;
+        zl_new(&locks, NT_MESSAGE);
     }
     P32(io, 24) = 0;
     if (P32(io, 38)) {                  /* ioa_Length: channels wanted at once */
@@ -453,9 +454,7 @@ static int command(u8 *io)
         c->cyc = io;
         return 1;
     case ADCMD_LOCK:
-        if (lock)
-            break;
-        lock = io;
+        c_AddTail(&locks, (struct znode *)io);
         return 1;
     case ADCMD_FREE:
         release(io);
@@ -497,8 +496,12 @@ void g_AudioBeginIO(u8 *io)
 void g_AudioAbortIO(u8 *io)
 {
     int was = gx_ints_hold(1);
-    if (io && io == lock)
-        lock = 0, reply(io, IOERR_ABORTED);
+    for (struct znode *n = locks.head; io && n && n->succ; n = n->succ)
+        if ((u8 *)n == io) {
+            c_Remove(n);
+            reply(io, IOERR_ABORTED);
+            break;
+        }
     for (int i = 0; io && i < 4; i++) {
         struct ch *c = &ch[i];
         if (c->cyc == io)
