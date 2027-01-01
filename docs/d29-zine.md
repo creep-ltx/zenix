@@ -3190,56 +3190,80 @@ DisplayAlert), which this mode answers by itself today, so the player never sees
 (`NewObjectA` still stops, named), a Workbench to open windows on (16.56 stays), file requesters. Each needs its own yes.
 
 **Shape.** One more library on demand, `/lib/zine/libs/tintui.library` (`user/zine/libs/tintui.c`, `tintui.S`), made as
-tlayers.library is (16.25): the window mode's own `ggad.c`, `greq.c` and `gimage.c` built once more, with a small `struct gw` for
-each window and what they ask of the runtime given by `tintui.c`. No second copy of the gadget code. It needs tlayers.library
-and opens it. It puts its calls into Intuition's slots as it loads. Where window-mode code has to move to another file to be
-shared, it moves unchanged.
+tlayers.library is (16.25) and opening it: the window mode's own `ggad.c` and `gimage.c` built once more, with a small `struct gw` for
+each window. From `gintui.c` the frame (`frame`, `bar_gad`, `border_room`) moves unchanged to a file both build. The rest of
+gintui.c and `greq.c` is tied to the desktop's canvases: the questions and the press logic are written small in `tintui.c`, the questions
+with plain boolean gadgets. `gt_is` answers 0 there, so ggt.c stays out.
 
-**When it is loaded.** At the first call it has and the blob lacks (`zb_late`), and in `OpenWindow` when the window asks for something
-to see: gadgets, a title, WFLG_DRAGBAR, DEPTHGADGET, CLOSEGADGET or SIZEGADGET. A borderless window without any of
-these, which is what demos and games open to get keys and the mouse, goes today's way and pays nothing. So do the
-questions: the first one loads it. Without the file, or without memory for it, all is as today: the question is said in the
-output and answered with its leftmost gadget.
+**When it is loaded.** `zb_late` tries once for each library, not once in all: a call that is still missing after tlayers loads
+tintui. Five calls the blob has (`OpenWindow`, `EasyRequestArgs`, `AutoRequest`, `DisplayAlert`, `SetPointer`) load it by a hook of
+their own: OpenWindow when the window asks for something to see (gadgets, a title, WFLG_DRAGBAR, DEPTHGADGET, CLOSEGADGET, SIZEGADGET, by
+NewWindow or by tags), the questions always, SetPointer never by itself. The blob goes on making and freeing the Window; the library
+finishes it. A bare window, which is what demos and games open to get keys and the mouse, goes today's way and pays nothing; the
+first `AddGList` on one takes it in then, with the screen's RastPort it has. Without the file, or memory for it, all is as today.
 
-**Who draws.** On an Amiga the gadgets are worked by input.device's task, not by an interrupt. So here: the library makes
-a task "input.device" at priority 20. The vertical blank (`zi_frame`) keeps collecting the events; when a window of the
-library's is open it puts the mouse and key events that windows would get into a ring and signals the task, which works
-the gadgets and sends the messages. A program that holds `Forbid` holds the gadgets too, as on an Amiga. Never the CPU's
-drawing in the interrupt: the program may be in the middle of a blit. The task draws with a RastPort of its own (a copy), so
-the program's pens and position stay. Cost: a program with such a window has two tasks (`zt_on`); the others none.
+**Who works the gadgets: the program's own call.** No second task and nothing drawn in the interrupt. The vertical blank puts the
+mouse and key events into a ring (32 events, each with its place and qualifiers; moves joined; the oldest move dropped
+first when full, never a button). They are worked when the program asks for its messages: in `Wait`, `WaitPort` and
+`GetMsg`, by the task that opened the window, on a stack of the library's own (4 KB). That is how window mode does it. So a
+gadget is never drawn in the middle of the program's own drawing, and its lists are not walked while they change. What it costs: a
+gadget pressed while the program computes is drawn when the program next asks. It is drawn with a copy of the RastPort.
+`idcmp()` in binput.c gets an IAddress argument, and its message pool is taken with the interrupts masked. `CloseWindow` throws the
+window's events away.
 
-**Where a window lies.** In the screen's BitMap at its LeftEdge and TopEdge, through a layer, with its own RastPort. What is
-under it is kept when it opens and put back when it closes. Windows are not moved or put behind each other by the
-mouse in this first step: the drag bar and the depth gadget are drawn and do nothing, which is said once. A program's
-`MoveWindow` and `SizeWindow` do work, for a window that no other lies on; else the call changes nothing (on an Amiga too it is
-done later, or not when it does not fit). WFLG_GIMMEZEROZERO: the inside as a second layer.
+**Which window.** A press goes to the window under the pointer on the shown screen, the one opened last first, and makes it the active one; keys go
+to the active one. Before, everything went to the window opened last: that stays so while the library is not loaded.
 
-**A screen not ours to draw on.** A program that shows its own Copper list, or has the blitter for itself (`OwnBlitter` held), can
-still ask a question. The question then opens on a screen of the library's own (hires, 2 planes, the system's font),
-shown in front and taken away after the answer. If there is no chip memory for it: as today, said in the output and answered.
-DisplayAlert always opens that screen, red on black, the left button TRUE and the right one FALSE, as its autodoc says.
+**Where a window lies.** In the screen's BitMap at its LeftEdge and TopEdge, through a layer, with its own RastPort. The `gw` keeps its
+inside relative to the window (`gx_gad_box` adds it; the layer's own bounds are the screen's here). What is under it is kept when it opens
+and put back when it closes, into the BitMap it came from; when that screen closes first, or shows another buffer since, it is thrown
+away. Layers of two windows do not clip each other: a program that draws in a covered window draws over the upper one. Windows are not moved
+or put behind each other by the mouse: the drag bar and the depth gadget are drawn and do nothing, which is said once. `MoveWindow` and
+`SizeWindow` work for a window that no other lies on; else they change nothing.
 
-**The pointer** is hardware sprite 0 with Intuition's default colours, shown only while the library has a window
-on the shown screen; `SetPointer` and `ClearPointer` change it then. A program that took sprite 0 (`FreeSprite(0)`, or
-pointers of its own in its Copper list) keeps it, and no pointer is shown.
+**GadTools.** The blob's `CreateGadgetA` makes gadgets whose text is a C string, and ggad.c would read it as an IntuiText. Gadgets
+marked GTYP_GADTOOLS are left out of drawing and of input, and that is said once.
 
-**What can go wrong.** (a) A program that opened a bare window with a title and worked by luck now gets a frame drawn
-over its picture, as on an Amiga: the whole set of the programs tried before is run again (16.72's list: no new stops, no
-changed pictures without a reason). (b) A question at a moment when the program has switched the interrupts off: no
-vertical blank, no input: the question is then said and answered as today, never waited for. (c) The task's stack:
-4 KB, checked as the others are. (d) The machine's stop (Ctrl+Esc, both mouse buttons) must work with a question up.
+**Questions.** They open on the program's shown screen when a window of the library's can lie there, else on a screen of the library's own
+(hires, 2 planes, the system's font), also when no screen is open. Shown and taken away again: `Z.shown` and the view that was loaded,
+the Copper's second list, the colours and DMACON are kept and put back. Three cases cannot be asked, and are then
+said and answered as today, never waited for:
+- no vertical blank reaches `zi_frame` within 3 frames by the beam (the interrupts off, a program's own vector at $6C, supervisor mode),
+  looked at before the question and while it waits;
+- the program's own first Copper list runs, so nothing of ours is seen. COP1LC cannot be read back: our list for the question
+  sets the Copper's interrupt request bit at its top, and the bit is looked for (only while that interrupt is not enabled; else
+  the question counts as not seen);
+- no memory for it.
 
-**Size:** the gadget code is about 15 KB, the whole library is expected at 25 to 35 KB, in a session's volume only when it fits its
-budget, as tlayers.library. zine.blob: as little as the hooks need; measured and told here when built.
+**DisplayAlert** is written new, as its autodoc says: each string at its own x and y, a recovery alert amber (V36 on), the left button
+TRUE and the right one FALSE; a dead-end alert red, and FALSE at once. Always on the library's own screen.
 
-**Tests.** `gcalls` in `tools/zine-emu-test.sh`, a new part: a window with each kind of gadget, clicks given by input.device's
-IND_WRITEEVENT, the messages and the pixels checked; a question answered by a click and by Left Amiga+V; one with the
-interrupts off; the picture under a closed window whole again; the pointer's sprite. The same gadget checks exist for the
-window mode and must give the same. Then the dozen programs above, side by side with AmigaOS 3.2.1, and the earlier programs again.
+**The pointer** is hardware sprite 0, shown only while the library has a window on the shown screen or asks. It takes the sprite
+by the blob's own table (`zg_spr`), so the width of a list with 32- or 64-pixel sprites is reckoned with, and `FreeSprite(0)` clears it
+too (today it returns before that). Its colours 17-19 are set on a screen of up to 16 colours only; a 32-colour program
+keeps its own. `SetPointer`'s stub passes all its arguments. A program that took sprite 0 keeps it, and no pointer is shown.
 
-**Order:** (1) the library, the task, frames and boolean gadgets; (2) questions and alerts with their own screen; (3) the
-pointer; (4) string and proportional gadgets; (5) requesters of the program's own, DrawInfo, MoveWindow and SizeWindow;
-(6) the programs. Each is committed with its test.
+**What can go wrong.** (a) A program that opened a window with a title and worked by luck now gets a frame drawn
+over its picture, as on an Amiga: the programs tried before are run again, and no picture may change without a reason.
+(b) The machine's stop (Ctrl+Esc, both mouse buttons) must work with a question up. (c) The program ends with a window open: the session
+ends, nothing is left. (d) A program that never asks for messages has dead gadgets: so it has on an Amiga, but for the highlight.
+
+**Size:** expected 20 to 30 KB, in a session's volume only when it fits its budget, as tlayers.library. zine.blob: as little as the
+hooks need; measured and told here when built.
+
+**Tests.** `gcalls` in `tools/zine-emu-test.sh`, a new part: a window with each kind of gadget, events given by input.device's
+IND_WRITEEVENT, the messages and the pixels checked; a GimmeZeroZero window; a gadget added to a bare window; a GadTools one left
+out; the screen closed before its window; a question answered by a click and by Left Amiga+V; one with the interrupts
+off, one with the program's own first Copper list; the picture under a closed window whole again; the pointer beside wide
+sprites. Then the dozen programs, side by side with AmigaOS 3.2.1, and the earlier programs again.
+
+**Order:** (1) the library, its loading, questions and alerts; (2) the pointer; (3) window frames and boolean gadgets; (4) string and
+proportional gadgets; (5) requesters of the program's own, DrawInfo, MoveWindow and SizeWindow; (6) the programs. Each is committed
+with its test.
+
+**Review** (2027-01-02, one, by reading): ten findings, all taken in above. The first design had a second task "input.device" that
+worked the gadgets: it could have drawn in the middle of the program's own `Text`, whose clip state is global, and a
+question could have waited for ever with the interrupts off. The program's own call replaced it.
 
 ## 17. Questions for the owner (what ZINE should be)
 
