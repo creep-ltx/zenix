@@ -369,11 +369,10 @@ static void spr_pos(const u8 *vp, u8 *ss, s32 x, s32 y, int ext, u32 ww, int att
         return;
     if (vp && c_TypeOfMem((u32)vp)) {
         u16 modes = zb_vp_modes(vp);
+        x += *(const s16 *)(vp + 28), y += *(const s16 *)(vp + 30);    /* its place: in its own pixels too (16.66) */
         x = modes & 0x0020 ? x >> 2 : modes & 0x8000 ? x >> 1 : x;     /* superhires, hires */
         if (modes & 0x0004)
             y >>= 1;                    /* interlaced */
-        x += *(const s16 *)(vp + 28);
-        y += *(const s16 *)(vp + 30);
     }
     s32 v0 = 0x2C + y, h = 0x80 + ext + x, v1 = v0 + *(const u16 *)(ss + 4);
     if (v0 < 0) v0 = 0;

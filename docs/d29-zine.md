@@ -3056,6 +3056,31 @@ with zintsrv, which prints one digit per call, so the same program judges both s
 *Checked* by zintsrv (31 digits, as AmigaOS prints them) and zcalls, and by the demos: BackInTown's first scenes, AAM-Demo's
 first picture, Deport and Embraced to their ends, Quicktro's rings and greetings.
 
+### 16.66 where a View lies and how wide it is (2027-01-01)
+
+ZINE showed every View of a program's own 320 or 640 pixels wide from the display's top left corner, whatever its
+ViewPort said. Letterboxed demos stood too high, and Cybercinematastic's rolling credits, a hires ViewPort 448 pixels
+wide with rows of 56 bytes, were garbage: each line fetched 80 bytes.
+
+Measured on 3.1 with 57 ViewPorts (MakeVPort and MrgCop, then the Copper lists read):
+
+- The corner is the View's DxOffset and DyOffset plus the ViewPort's, and only the ViewPort's are halved (hires, laced).
+- The window is as wide and high as DWidth and DHeight, cut to what the beam shows: lines 29 to 313 on PAL. The rows
+  above line 29 are skipped in the planes.
+- The BitMap's row may be shorter than the fetch (the modulo is negative), and negative RxOffset and RyOffset show what
+  is in memory before it.
+- A superhires mode is shown as superhires (ZINE showed the left half in hires).
+
+`win_set` makes the window of it. `zb_screen_frame` works out the fetch: the grid the chips can start on, BPLCON1's
+delay for the rest, the modulo. ZINE keeps its own choice of fetch width (16.46), so its DDFSTRT and modulos differ from
+AmigaOS's. The test compared both lists by a model of the chips: the same pixel on the window's left edge, the same row
+length and window in 53 of the 57. The other four: a ViewPort without a width (shown at the standard width here, not
+at all there), one without a height (the standard one here, as AmigaOS's endless window in effect) and Views that begin
+far left of the display, where up to 35 pixels at the left edge stay empty.
+
+A screen (intuition's) is as before at most the standard size from the standard corner; its ViewPort's own offsets
+count now. Sprites follow the ViewPort's place in its own pixels. `zview` has three of the cases.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

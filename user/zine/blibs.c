@@ -2623,6 +2623,7 @@ void c_FreeBitMap(u8 *bm)
 static u16 vc_con2 = 0x0024, vc_con3 = 0x0C00, vc_con4 = 0x0011;   /* BPLCON2-4 as VideoControl leaves them */
 static u8 vc_full;                      /* VTAG_FULLPALETTE */
 static u8 *vscr;                        /* the screen made for a View */
+static struct { s32 px, py, x0, x1, y0, y1; } win;     /* where the shown ViewPort lies: win_set */
 static u32 shown_depth;                 /* plane pointers in the shown screen's Copper list */
 /* the screens in depth order (16.17), as intuition keeps them: IntuitionBase FirstScreen, each Screen's NextScreen
  * (0). Intuition's View's ViewPort stays 0 (with it set, Elude's demos ask GetDisplayInfoData). Ephidrena's J waits for its screen to be the FirstScreen; The
@@ -2769,7 +2770,6 @@ static u32 ucop_count(const u8 *vp)
 static u16 *ucop_emit(const u8 *vp, u16 *l, const u16 *end)
 {
     const u8 *ucl = *(const u8 *const *)(vp + 20);
-    s32 dy = *(const s16 *)(vp + 30);
     int wrapped = 0;
     for (u32 k = 0; ucl && c_TypeOfMem((u32)ucl) && k < 64; ucl = *(const u8 *const *)ucl, k++)
         for (const u8 *cl = *(const u8 *const *)(ucl + 4); cl_mine(cl); cl = *(const u8 *const *)cl) {
@@ -2781,7 +2781,7 @@ static u16 *ucop_emit(const u8 *vp, u16 *l, const u16 *end)
                 if (op == 0 && a >= 0x40 && a < 0x200) {    /* MOVE: the copper's own registers and below left out */
                     *l++ = a & 0x1FE, *l++ = b;
                 } else if (op == 1) {
-                    s32 y = 0x2C + dy + (s16)a;
+                    s32 y = win.py + (s16)a;
                     if (y < 0)
                         y = 0;
                     if (y > 255 && !wrapped) {
@@ -2839,13 +2839,40 @@ static u32 plane_at(const u8 *bm, u32 i, u32 con0)
 {
     return *(const u32 *)(bm + ZO_BitMap_Planes + 4 * ((con0 & 0x0810) == 0x0810 ? (i + 6) & 7 : i));
 }
+/* where the shown ViewPort lies (16.66, as measured on 3.1): the View's offsets (a screen's: the standard $81, $2C) and the
+ * ViewPort's own, halved where it is hires or interlaced (a quarter: superhires), as wide and high as it says, and then
+ * only what the beam shows: lines $1D to $139 on PAL. px, py: its corner, also when that is outside; x0-x1, y0-y1:
+ * the window, in lores pixels and lines. A screen wider or higher than the standard one shows that much of itself. */
+static s16 view_dx = 0x81, view_dy = 0x2C;
+static void win_set(const u8 *sc, u16 modes, u32 bmrows)
+{
+    const u8 *vp = sc + SC_ViewPort;
+    int sh = modes & 0x0020 ? 2 : modes & 0x8000 ? 1 : 0, lace = modes >> 2 & 1, own = sc == vscr;
+    s32 w = *(const u16 *)(vp + VP_DWidth), h = *(const u16 *)(sc + SC_Height), most = Z.pal ? 256 : 200;
+    if (!w || (!own && w > 320 << sh))
+        w = 320 << sh;
+    if (!own && (!h || h > (s32)bmrows))
+        h = (s32)bmrows;
+    h >>= lace;                         /* an interlaced screen: two fields of half the rows each */
+    if (!h || (!own && h > most))
+        h = most;
+    win.px = (own ? view_dx : 0x81) + (*(const s16 *)(vp + 28) >> sh);
+    win.py = (own ? view_dy : 0x2C) + (*(const s16 *)(vp + 30) >> lace);
+    win.x0 = win.px < 0x5D ? 0x5D : win.px;
+    win.x1 = win.px + (w >> sh);
+    win.y0 = win.py < (Z.pal ? 0x1D : 0x15) ? (Z.pal ? 0x1D : 0x15) : win.py;
+    win.y1 = win.py + h;
+    if (win.x1 > 0x1C7) win.x1 = 0x1C7;
+    if (win.y1 > (Z.pal ? 0x139 : 0x107)) win.y1 = Z.pal ? 0x139 : 0x107;
+    if (win.x1 <= win.x0) win.x1 = win.x0 + 1;      /* (nothing of it is on the display: one pixel, one line) */
+    if (win.y1 <= win.y0) win.y1 = win.y0 + 1;
+}
 static void show_screen(u8 *sc)
 {
     u8 *bm = *(u8 **)(sc + SC_SIZEOF + 76) ? *(u8 **)(sc + SC_SIZEOF + 76) : sc + SC_BitMap;
     u16 modes = zb_vp_modes(sc + SC_ViewPort);
     u32 depth = bm[ZO_BitMap_Depth], bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow);
-    int hires = (modes & 0x8000) != 0;
-    u32 shown = hires ? 80 : 40;
+    int shres = (modes & 0x0020) != 0, hires = !shres && (modes & 0x8000);
     u32 need = 400 + 8 * ucop_count(sc + SC_ViewPort);   /* the system part, then the user Copper list (16.18) */
     u16 *c = *(u16 **)(sc + SC_SIZEOF + 68);
     if (c && *(u32 *)(sc + SC_SIZEOF + 84) < need) {
@@ -2865,39 +2892,35 @@ static void show_screen(u8 *sc)
     u16 *l = c;
     zg_spr_ptrs(l);                     /* the sprites the program shows (16.19), else the null sprite */
     l += 32;
-    u32 rows = *(u16 *)(bm + ZO_BitMap_Rows), most = Z.pal ? 256 : 200;
-    if (*(u16 *)(sc + SC_Height) && *(u16 *)(sc + SC_Height) < rows)
-        rows = *(u16 *)(sc + SC_Height);
-    if (modes & 0x0004)
-        rows /= 2;                      /* an interlaced screen: two fields of half the rows each */
-    if (!rows || rows > most)
-        rows = most;
-    *l++ = 0x8E, *l++ = 0x2C81;
-    *l++ = 0x90, *l++ = (u16)(((0x2C + rows) << 8 & 0xFF00) | 0xC1);    /* the window's end: the screen's rows only */
+    win_set(sc, modes, *(u16 *)(bm + ZO_BitMap_Rows));
+    *l++ = 0x8E, *l++ = (u16)(win.y0 << 8 | (win.x0 & 0xFF));
+    *l++ = 0x90, *l++ = (u16)(win.y1 << 8 | (win.x1 & 0xFF));           /* the window's end: the screen's rows only */
     /* AGA, rows and planes on 8-byte boundaries: 64-bit fetches (FMODE 3; DDFSTOP $B0 for 320 pixels, proven on a
-     * real A1200, $C0 for 640, as Zenix's own console), which 7 and 8 planes need, hires from 5 on (16.46); else
-     * 16-bit as OCS */
+     * real A1200, $C0 for 640, as Zenix's own console), which 7 and 8 planes need, hires from 5 on (16.46) and one that
+     * reaches the display's right end; else 16-bit as OCS. DDFSTRT, DDFSTOP, BPLCON1, the modulos: zb_screen_frame's */
     int f3 = 0;
-    if (Z.aga && (!hires || depth > 4) && !(bpr & 7)) {
+    if (Z.aga && (!hires || depth > 4 || win.x1 > 0x1C1) && !(bpr & 7)) {
         f3 = 1;
         for (u32 i = 0; i < depth && i < 8; i++)
             if (*(u32 *)(bm + ZO_BitMap_Planes + 4 * i) & 7)
                 f3 = 0;
     }
-    *l++ = 0x92, *l++ = hires && !f3 ? 0x3C : 0x38;
-    *l++ = 0x94, *l++ = f3 ? (hires ? 0xC0 : 0xB0) : hires ? 0xD4 : 0xD0;
-    u16 con0 = (u16)(0x0200 | (depth & 7) << 12 | (depth == 8 ? 0x0010 : 0) | (hires ? 0x8000 : 0) |
+    *l++ = 0x92, *l++ = 0x38;
+    *l++ = 0x94, *l++ = 0xD0;
+    u16 con0 = (u16)(0x0200 | (depth & 7) << 12 | (depth == 8 ? 0x0010 : 0) | (hires ? 0x8000 : shres ? 0x0040 : 0) |
                      (modes & 0x0800) | (modes & 0x0004));             /* HAM, LACE as the mode asks */
     *l++ = 0x100, *l++ = con0;
     *l++ = 0x102, *l++ = 0;
     *l++ = 0x104, *l++ = vc_con2;
-    u16 mod = (u16)(bpr > shown ? bpr - shown : 0);
-    *l++ = 0x108, *l++ = mod;
-    *l++ = 0x10A, *l++ = mod;
+    *l++ = 0x108, *l++ = 0;
+    *l++ = 0x10A, *l++ = 0;
     if (Z.aga) {
         *l++ = 0x1FC, *l++ = (u16)((f3 ? 3 : 0) | zg_sprfm);
         *l++ = 0x106, *l++ = vc_con3;
         *l++ = 0x10C, *l++ = vc_con4;
+        /* DIWHIGH only for a window the two registers alone cannot say (a program may change those two in the list) */
+        if (win.x0 > 0xFF || win.x1 < 0x100 || (win.y1 >> 8 & 1) == (win.y1 >> 7 & 1))
+            *l++ = 0x1E4, *l++ = (u16)((win.x1 >> 8 & 1) << 13 | (win.y1 >> 8 & 1) << 8 | (win.x0 >> 8 & 1) << 5 | (win.y0 >> 8 & 1));
     }
     *(u16 **)(sc + SC_SIZEOF + 72) = l;  /* where the plane pointers are: zb_screen_frame renews them */
     shown_depth = depth < 8 ? depth : 8;
@@ -3241,6 +3264,7 @@ static int view_show(const u8 *view)
     *(u16 *)(vscr + SC_Height) = *(const u16 *)(vp + VP_DHeight);
     vscr[SC_SIZEOF] = 1;                /* its BitMap is the program's */
     vsrc = vp;
+    view_dy = *(const s16 *)(view + 12), view_dx = *(const s16 *)(view + 14);
     col_show(*(const u8 *const *)(vp + VP_ColorMap));
     show_screen(vscr);
     return 1;
@@ -3531,39 +3555,52 @@ void zb_screen_frame(void)
     u16 *l = *(u16 **)(sc + SC_SIZEOF + 72);
     u8 *bm = *(u8 **)(sc + SC_SIZEOF + 76) ? *(u8 **)(sc + SC_SIZEOF + 76) : sc + SC_BitMap;
     /* the ViewPort's RasInfo (16.13: ScrollVPort, double buffers): its BitMap, if the program set another, and its
-     * offsets: RyOffset rows and RxOffset's fetch units (16 pixels, 64 at FMODE 3) down the planes; the rest of
-     * RxOffset is BPLCON1's delay, with one unit more fetched on the left to fill it (hires at the
-     * 16-bit fetch: two words, the least the chips take) (16.46). A Copper list's BitMap LoadView chose comes first
-     * (16.17) */
+     * offsets. A Copper list's BitMap LoadView chose comes first (16.17) */
     const u8 *ri = *(const u8 *const *)(sc + SC_ViewPort + VP_RasInfo);
     u16 *c = *(u16 **)(sc + SC_SIZEOF + 68);
-    int f3 = c && c[50] == 0x1FC && (c[51] & 3) == 3, hires = c && (c[41] & 0x8000);
-    u32 off = 0, fine = 0, unit = f3 ? 64 : 16, lead = f3 ? 8 : hires ? 4 : 2;      /* lead: bytes */
+    s32 rx = 0, ry = 0, off = 0;
     if (ri && c_TypeOfMem((u32)ri)) {
         const u8 *rb = *(const u8 *const *)(sc + SC_SIZEOF + 80) ? *(const u8 *const *)(sc + SC_SIZEOF + 80) :
                        *(const u8 *const *)(ri + 4);
         if (rb && c_TypeOfMem((u32)rb))
             bm = (u8 *)rb;
-        s32 rx = *(const s16 *)(ri + 8), ry = *(const s16 *)(ri + 10);
-        if (rx > 0 && ry >= 0) {
-            fine = (u32)-rx & (unit - 1);
-            off = (u32)ry * *(u16 *)(bm + ZO_BitMap_BytesPerRow) + (((u32)rx + fine) >> 3) - (fine ? lead : 0);
-        } else if (ry > 0)
-            off = (u32)ry * *(u16 *)(bm + ZO_BitMap_BytesPerRow);
+        rx = *(const s16 *)(ri + 8), ry = *(const s16 *)(ri + 10);
     }
-    if (c) {                            /* show_screen's moves: DDFSTRT, BPLCON1 and the two modulos */
-        u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), lace = c[41] & 0x0004, shown = hires ? 80 : 40, d = hires ? fine >> 1 : fine;
-        u32 con1 = (d & 15) | (Z.aga ? (d & 0x30) << 6 | (hires ? (fine & 1) << 9 : 0) : 0);
-        c[37] = (u16)((hires && !f3 ? 0x3C : 0x38) - (fine ? lead << (hires ? 1 : 2) : 0));
+    if (c) {                            /* show_screen's moves: DDFSTRT, DDFSTOP, BPLCON1 and the two modulos */
+        /* 16.66: the fetch that puts the BitMap's pixel rx on the ViewPort's left edge and fills the window. In the
+         * ViewPort's own pixels: du one fetch of a plane (16, 64 at FMODE 3), fu the least the chips start on (hires at the
+         * 16-bit fetch: two words), 1 << cs colour clocks of it; at DDFSTRT ddf0 the data comes at $81. p: where the
+         * BitMap's first fetched pixel belongs; what is left to the grid is BPLCON1's delay */
+        int f3 = c[50] == 0x1FC && (c[51] & 3) == 3, sh = c[41] & 0x0040 ? 2 : c[41] & 0x8000 ? 1 : 0, ds = f3 ? 6 : 4,
+            fs = f3 || sh == 2 ? 6 : sh ? 5 : 4, cs = fs - sh - 1;
+        s32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), lace = c[41] & 0x0004, x0 = win.x0 << sh, g = 0x81 << sh;
+        s32 p = (win.px << sh) - rx, m = (x0 - p) >> ds, k, n, ddf0 = sh == 1 && !f3 ? 0x3C : 0x38;
+        p += m << ds;
+        k = (p - g) >> fs;
+        u32 rem = (u32)(p - g) - ((u32)k << fs), fine = rem & ((1u << ds) - 1);
+        m -= (s32)(rem >> ds);          /* (the fetch begins some words before p) */
+        for (; ddf0 + k * (1 << cs) < 0x18; k++)
+            m += 1 << (fs - ds);        /* (left of what the chips can fetch) */
+        s32 ddf = ddf0 + k * (1 << cs);
+        n = ((win.x1 << sh) - (g + k * (1 << fs) + (s32)fine) + (1 << fs) - 1) >> fs;
+        while (n > 1 && ddf + ((n - 1) << cs) > 0xD8)
+            n--;
+        if (n < 1)
+            n = 1;
+        u32 d = fine >> sh;
+        u32 con1 = (d & 15) | (Z.aga ? (d & 0x30) << 6 | (sh == 2 ? (fine & 3) << 8 : sh ? (fine & 1) << 9 : 0) : 0);
+        c[37] = (u16)ddf;
+        c[39] = (u16)(ddf + ((n - 1) << cs) - (cs > 3 && n > 1 ? 8 : 0));
         c[43] = (u16)(con1 | con1 << 4);
+        off = (ry + ((win.y0 - win.py) << (lace ? 1 : 0))) * bpr + m * (1 << (ds - 3));
         /* interlaced (16.47): each field skips the other's rows; the list changed now is the next field's, and after
          * a long one (VPOSR's LOF, now) comes a short one, which shows rows 1, 3, 5... (HRM figure 2-1) */
-        c[47] = c[49] = (u16)((bpr > shown ? bpr - shown : 0) - (fine ? lead : 0) + (lace ? bpr : 0));
+        c[47] = c[49] = (u16)(bpr - (n << (fs - 3)) + (lace ? bpr : 0));
         if (lace && (VPOSR & 0x8000))
             off += bpr;
     }
     for (u32 i = 0; i < bm[ZO_BitMap_Depth] && i < shown_depth; i++, l += 4) {
-        u32 p = plane_at(bm, i, c ? c[41] : 0) + off;
+        u32 p = plane_at(bm, i, c ? c[41] : 0) + (u32)off;
         l[1] = (u16)(p >> 16);
         l[3] = (u16)p;
     }

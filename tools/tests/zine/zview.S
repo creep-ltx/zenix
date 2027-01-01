@@ -3,7 +3,9 @@
  * (the same program measured there): a screen of 8 HAM planes has the BitMap's planes 6 and 7 in the chips' planes 1 and 2;
  * FindDisplayInfo gives one handle a mode; a View whose mode is set by VideoControl's VTAG_NORMAL_DISP_SET only (the
  * RKRM's way) keeps vp_Modes at 0, GetVPModeID says the mode and the display is in it (BPLCON0: HIRES, HAM, 8 planes).
- * Exit 0, else the step. PC-relative code. */
+ * And where a ViewPort lies (16.66): three of other sizes and places, each list's window (DIWSTRT, DIWSTOP) as AmigaOS 3.1
+ * makes it and the fetch ZINE chose for it (checked against AmigaOS's own by the picture each gives). Exit 0, else the
+ * step. PC-relative code. */
 #include "zt.i"
 .macro STEP n
     moveq   #\n,%d7
@@ -140,9 +142,11 @@ start:
     bne     9f
     move.l  ri+4(%pc),%a0
     jsr     -924(%a6)           /* FreeBitMap */
+    bsr     places
     move.l  %a3,%a0
     jsr     -576(%a6)           /* FreeColorMap */
-    STEP    0
+    tst.l   %d7
+    bne     9f
     move.l  %d5,%a6
     lea     m_ok(%pc),%a0
     move.l  %a0,%d1
@@ -150,6 +154,73 @@ start:
 9:  move.l  %d7,%d0
     movem.l (%sp)+,%d2-%d7/%a2-%a6
     rts
+/* places: each row of ptab as a View; d7 8, 9, 10 at the first that is not as the row says, else 0. a3 the ColorMap */
+places:
+    lea     ptab(%pc),%a2
+    STEP    7
+1:  addq.l  #1,%d7
+    tst.w   (%a2)
+    beq     8f
+    moveq   #0,%d0
+    move.w  12(%a2),%d0         /* width, 300 rows, depth; BMF_CLEAR, DISPLAYABLE */
+    move.l  #300,%d1
+    moveq   #0,%d2
+    move.w  10(%a2),%d2
+    moveq   #3,%d3
+    sub.l   %a0,%a0
+    jsr     -918(%a6)           /* AllocBitMap */
+    move.l  %d0,ri+4-V(%a4)
+    beq     9f
+    move.l  14(%a2),ri+8-V(%a4) /* RxOffset, RyOffset */
+    lea     vw(%pc),%a1
+    jsr     -360(%a6)           /* InitView */
+    lea     vp(%pc),%a0
+    jsr     -204(%a6)           /* InitVPort */
+    clr.l   vw+4-V(%a4)
+    lea     vp(%pc),%a0
+    move.l  %a0,vw-V(%a4)
+    lea     ri(%pc),%a1
+    move.l  %a1,36(%a0)
+    move.l  (%a2),24(%a0)       /* DWidth, DHeight, DxOffset, DyOffset, Modes (the ColorMap's would come first: none) */
+    move.l  4(%a2),28(%a0)
+    move.w  8(%a2),32(%a0)
+    move.w  8(%a2),vw+16-V(%a4)
+    lea     vw(%pc),%a0
+    lea     vp(%pc),%a1
+    jsr     -216(%a6)           /* MakeVPort */
+    lea     vw(%pc),%a1
+    jsr     -210(%a6)           /* MrgCop */
+    move.l  gb_ActiView(%a6),-(%sp)
+    lea     vw(%pc),%a1
+    jsr     LVO_LoadView(%a6)
+    jsr     LVO_WaitTOF(%a6)
+    jsr     LVO_WaitTOF(%a6)
+    move.l  50(%a6),%a0         /* gb_LOFlist: the registers the row gives, in the list's order */
+    lea     18(%a2),%a1
+    moveq   #0,%d3
+    move.l  #200,%d1
+2:  move.l  (%a0)+,%d0
+    cmp.l   #0xFFFFFFFE,%d0
+    beq.s   3f
+    move.l  (%a1,%d3.w),%d2
+    beq.s   3f
+    cmp.l   %d0,%d2
+    bne.s   4f
+    addq.w  #4,%d3
+4:  subq.l  #1,%d1
+    bne.s   2b
+3:  move.l  (%sp)+,%a1
+    jsr     LVO_LoadView(%a6)
+    jsr     LVO_WaitTOF(%a6)
+    jsr     LVO_WaitTOF(%a6)
+    move.l  ri+4(%pc),%a0
+    jsr     -924(%a6)           /* FreeBitMap */
+    cmp.w   #24,%d3             /* all six found */
+    bne.s   9f
+    lea     46(%a2),%a2
+    bra     1b
+8:  moveq   #0,%d7
+9:  rts
 /* list: the plane pointers (V) and BPLCON0 (con0) that the system's Copper list sets, a5 graphics */
 list:
     move.l  50(%a5),%a0         /* gb_LOFlist */
@@ -174,7 +245,7 @@ list:
 3:  subq.l  #1,%d1
     bne.s   2b
 4:  rts
-m_ok: .asciz "zview: 8 HAM planes in the chips' order; a View's mode by VTAG_NORMAL_DISP_SET\n"
+m_ok: .asciz "zview: 8 HAM planes in the chips' order; a View's mode by VTAG_NORMAL_DISP_SET; Views of other sizes and places\n"
 dosn: .asciz "dos.library"
 gfxn: .asciz "graphics.library"
 intn: .asciz "intuition.library"
@@ -182,6 +253,15 @@ intn: .asciz "intuition.library"
 stags: .long 0x80000025, 8, 0x80000032, 0x21800, 0x80000023, 320, 0x80000024, 200, 0, 0
 vtags: .long 0x8000000B, 0, 0x80000010, 0, 0, 0
 gtags: .long 0x8000000F, 0, 0, 0
+/* DWidth, DHeight, DxOffset, DyOffset, Modes, depth, the BitMap's width, RxOffset, RyOffset; the registers */
+ptab: .word 448, 200, 96, 28, 0x8000, 2, 448, 0, 0
+    .long 0x008E48B1, 0x00901091, 0x00920054, 0x009400BC, 0x01020000, 0x01080000, 0
+    .word 256, 200, 32, 20, 0, 4, 512, 5, 3
+    .long 0x008E40A1, 0x009008A1, 0x00920038, 0x009400B0, 0x010244BB, 0x01080018, 0
+    .word 320, 200, 0, -20, 0, 4, 320, 0, 0
+    .long 0x008E1D81, 0x0090E0C1, 0x00920038, 0x009400B0, 0x01020000, 0x01080000, 0
+    .word 0
+    .balign 4
 V:   .space 32
 vw:  .space 20
 vp:  .space 40
