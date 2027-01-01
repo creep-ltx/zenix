@@ -154,11 +154,14 @@ program at its next start, no restart). The checks the reviews asked for are in;
   and 72, rows of 32 94 and 83. A comparison, not a real machine's time; not measured on a real 68040/68060.
 - **The push** (`dp_put`, deep.c): at the end of each pass of the main loop the damage rectangles (up to 16, merged
   as today) are converted into the card's format:
-  - A8R8G8B8: a straight long copy (`move.l`; `move16` gains little here: its source is not in the cache); the other 32-bit orders (the
+  - A8R8G8B8: a straight long copy (`move.l`); the other 32-bit orders (the
     PiStorm's picture is B8G8R8A8) swapped in registers and written as one long a pixel, a run of one colour converted
     once (2027-01-01: until then four byte writes and a look at the format a pixel. On Emu68 as a 68060 of 50 MHz, in
     its simulator, 32,768 pixels: 762 lines of 64 us before; 177 of one colour and 206 of a picture with this and
     D37 3's caches on. A comparison, not a real machine's time); 24-bit three bytes;
+  - `move16` for the push was tried and is slower (2027-01-01, the same simulator, 32 pixels at a time turned in a cached
+    buffer and sent as lines, 32,768 pixels): one colour 211 lines against 169, a picture 233 against 209. The writes to
+    the card alone take 89, so the loop above is not far from what that CPU can do; what is left is to push less;
   - 16 bits (R5G6B5, R5G5B5, their PC orders): packed per pixel (shifts and masks; a 64 KB table is not worth it);
   - **8 bits (fallback):** a fixed palette (a 6 x 6 x 6 cube, 24 greys and the 16 classic pens) with a 4 x 4 ordered
     dither; text and frames on plain colours land on exact palette entries (the themes' colours are chosen there
