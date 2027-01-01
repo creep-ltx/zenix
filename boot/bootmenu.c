@@ -1050,6 +1050,7 @@ static int note_entry(u32 kind)
     return -1;
 }
 
+static const char cpu_refused[] = "The CPU that was chosen did not come: started with this one.\n";
 /* before entry n is started: the CPU that was chosen. One that needs a restart: a partition is started by one anyway
  * (boot_partition), for anything else the menu restarts with a note to itself. Returns when the entry can go on */
 static void cpu_start(int n)
@@ -1118,7 +1119,9 @@ long bm_main(void)
     }
     if (defchoice < 0 || defchoice >= nentries) defchoice = 0;
     cpu_look();
-    int asked = note_entry(note_take()), b = button_entry();    /* reboot amigaos / bootzenix: no menu this time */
+    u32 note = note_take();
+    int asked = note_entry(note), b = button_entry();   /* reboot amigaos / bootzenix: no menu this time */
+    int restarted = note > BOOTNOTE_ENTRY;          /* for another CPU (cpu_start): never twice for the same start */
     if (b >= 0) asked = b;                          /* a button held now says more than the note */
     menu_open();
     ser_open();
@@ -1133,12 +1136,16 @@ long bm_main(void)
         ser_puts("  ");
         ser_puts(e->label);
         ser_puts("...\n");
+        int refused = restarted && cpu_restart();
+        if (refused) ser_puts(cpu_refused);
         ser_close();                                    /* the port is AmigaOS's again before anything runs */
         asked = -1;
         puts_("Starting ");
         puts_(e->label);
         puts_("...\n");
-        cpu_start((int)(e - entries));
+        if (refused) puts_(cpu_refused);
+        if (!restarted) cpu_start((int)(e - entries));
+        restarted = 0;
         if (e->action != A_PARTITION)
             menu_close();                               /* the command or the rescue Shell gets the Shell's window */
         if (e->action == A_SHELL) break;

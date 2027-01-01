@@ -73,6 +73,8 @@ ANOTHER CPU
     needs a restart: the Amiga restarts once and goes straight on to that
     entry (for a "run" or "shell" entry the menu leaves itself a note, as
     in REBOOTING below). The speed and the hidden MMU need none.
+    Should the choice not have come after that restart, the entry is
+    started all the same, with a line that says so.
 
     The choice is not saved. It holds through restarts, AmigaOS's and
     Zenix's; Ctrl-Amiga-Amiga or power off starts the Raspberry Pi again
