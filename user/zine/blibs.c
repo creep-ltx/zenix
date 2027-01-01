@@ -2771,7 +2771,7 @@ static void show_screen(u8 *sc)
 
 u32 c_OpenScreenTagList(const u8 *ns, const u32 *tags)
 {
-    u32 w = 320, h = Z.pal ? 256 : 200, depth = 1, custom = 0, modes = 0, behind = 0, id = ~0u, top = 0;
+    u32 w = 0, h = 0, depth = 1, custom = 0, modes = 0, behind = 0, id = ~0u, top = 0;
     if (ns) {
         top = (u32)*(const s16 *)(ns + 2);
         if (*(const s16 *)(ns + 4) > 0) w = (u32)*(const s16 *)(ns + 4);
@@ -2803,6 +2803,8 @@ u32 c_OpenScreenTagList(const u8 *ns, const u32 *tags)
         if (tag == 0x80000032) modes = id = d;      /* SA_DisplayID: the mode bits ViewPort.Modes has too */
         if (tag == 0x80000037) behind = d;          /* SA_Behind */
     }
+    if (!w) w = modes & 0x8000 ? 640 : 320;         /* none, or STDSCREENWIDTH and -HEIGHT: the mode's own (16.47) */
+    if (!h) h = (Z.pal ? 256u : 200u) << (modes & 0x0004 ? 1 : 0);
     extern u32 zb_tracing;
     if (zb_tracing) {                   /* the trace build: what was asked, in the program's output */
         char t[64];
@@ -3363,11 +3365,15 @@ void zb_screen_frame(void)
             off = (u32)ry * *(u16 *)(bm + ZO_BitMap_BytesPerRow);
     }
     if (c) {                            /* show_screen's moves: DDFSTRT, BPLCON1 and the two modulos */
-        u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), shown = hires ? 80 : 40, d = hires ? fine >> 1 : fine;
+        u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), lace = c[41] & 0x0004, shown = hires ? 80 : 40, d = hires ? fine >> 1 : fine;
         u32 con1 = (d & 15) | (Z.aga ? (d & 0x30) << 6 | (hires ? (fine & 1) << 9 : 0) : 0);
         c[37] = (u16)((hires && !f3 ? 0x3C : 0x38) - (fine ? lead << (hires ? 1 : 2) : 0));
         c[43] = (u16)(con1 | con1 << 4);
-        c[47] = c[49] = (u16)((bpr > shown ? bpr - shown : 0) - (fine ? lead : 0));
+        /* interlaced (16.47): each field skips the other's rows; the list changed now is the next field's, and after
+         * a long one (VPOSR's LOF, now) comes a short one, which shows rows 1, 3, 5... (HRM figure 2-1) */
+        c[47] = c[49] = (u16)((bpr > shown ? bpr - shown : 0) - (fine ? lead : 0) + (lace ? bpr : 0));
+        if (lace && (VPOSR & 0x8000))
+            off += bpr;
     }
     for (u32 i = 0; i < bm[ZO_BitMap_Depth] && i < shown_depth; i++, l += 4) {
         u32 p = *(u32 *)(bm + ZO_BitMap_Planes + 4 * i) + off;

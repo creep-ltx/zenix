@@ -2850,6 +2850,16 @@ also shows what lies left of the offset in the border, when the screen is wider 
 
 **Checks:** `znext` step 11: the shown list's DDFSTRT and BPLCON1 with RxOffset 5, and with 0 again. *Not run on a real A1200.*
 
+### 16.47 Interlaced screens (2027-01-01)
+An interlaced screen showed its top half only, each row twice (MineHunt Deluxe, 640 x 512). Now each field skips the other's rows (the modulos one row more), and the vertical blank server, which renews the
+shown list's plane pointers every frame, starts the field after a long one (VPOSR's LOF) a row further down. Not as AmigaOS, which has two lists: a program that stops ZINE's vertical blank server and keeps
+an interlaced screen open sees one field's rows twice, and `gb_SHFlist` stays the blank list.
+
+A screen opened with no width or height (or STDSCREENWIDTH, STDSCREENHEIGHT) was 320 x 256 in every mode; it has the mode's own size now: 640 pixels in hires, 512 rows interlaced (400 NTSC), as in a
+window already.
+
+**Checks:** three patterns (hires 2 and 8 planes, lowres 4 planes, 400 rows) beside AmigaOS 3.1's, by eye: the same rows in the same order; `znext` step 11: the modulo with and without the LACE bit.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

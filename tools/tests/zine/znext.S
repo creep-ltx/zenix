@@ -506,6 +506,20 @@ main:
     tst.w   86(%a0)
     bne     fail
     CALL    V_int, LVO_RethinkDisplay
+    move.l  V_sc(%a4),%a0       /* interlaced (16.47): the modulos skip the other field's row of 80 bytes */
+    or.w    #4,sc_ViewPort+32(%a0)      /* vp_Modes */
+    CALL    V_int, LVO_RethinkDisplay
+    move.l  V_gfx(%a4),%a0
+    move.l  50(%a0),%a0
+    cmp.l   #0x01080050,92(%a0)         /* BPL1MOD */
+    bne     fail
+    move.l  V_sc(%a4),%a0
+    and.w   #~4,sc_ViewPort+32(%a0)
+    CALL    V_int, LVO_RethinkDisplay
+    move.l  V_gfx(%a4),%a0
+    move.l  50(%a0),%a0
+    cmp.l   #0x01080000,92(%a0)
+    bne     fail
     move.l  V_sc(%a4),%a0
     jsr     LVO_MakeScreen(%a6)
     move.l  V_sc(%a4),%a0
