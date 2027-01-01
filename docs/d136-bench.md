@@ -110,3 +110,8 @@ The same machine as Emu68's full-speed 68040 and posing as a 68060 at 50 MHz. Th
 
   Emu68 z48 made the write of that bit itself cheaper. Before any FPU use a message is 87 us on 2027010118 and 93 us
   on 2027010119.
+
+**As a 68030 with FPU at 50 MHz** (Emu68 z49, 2027010122, memory protection on, 2027-01-02, one start): a system call
+25 us, a message to a server and back 0.42-0.51 ms, a byte to `cat` and back 0.53-0.58 ms, `stat` cached 2.6 ms, reading
+a file cached 1.87 MB/s, starting a program 24.7 ms. Its data cache is off in Zenix (D37 section 7), so every read goes
+to memory. Why the message costs about five times the 68060's has not been looked into.
