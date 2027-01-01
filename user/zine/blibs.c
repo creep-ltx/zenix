@@ -3636,13 +3636,23 @@ u32 c_WaitPort(u8 *mp)
 
 u32 c_CreateMsgPort(void)
 {
-    u8 *mp = (u8 *)zx_AllocMem(MP_SIZEOF, 1 << 16);
-    if (mp)
+    u32 sig = c_AllocSignal(~0u);       /* a signal of its own (16.52), as the autodoc says: 0 when there is none */
+    u8 *mp = sig < 32 ? (u8 *)zx_AllocMem(MP_SIZEOF, 1 << 16) : 0;
+    if (mp) {
         initport(mp);
+        mp[MP_SigBit] = (u8)sig;
+    } else if (sig < 32)
+        c_FreeSignal((s8)sig);
     return (u32)mp;
 }
 
-void c_DeleteMsgPort(u8 *mp) { if (mp) zx_FreeMem((u32)mp, MP_SIZEOF); }
+void c_DeleteMsgPort(u8 *mp)
+{
+    if (mp) {
+        c_FreeSignal((s8)mp[MP_SigBit]);
+        zx_FreeMem((u32)mp, MP_SIZEOF);
+    }
+}
 
 /* ---- intuition's windows: a Window on the screen it names (or the first), its RastPort the screen's, an IDCMP
  * port with a signal of the task's own; the last one opened (or activated) gets the keys and the mouse (binput.c,

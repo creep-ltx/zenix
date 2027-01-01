@@ -2896,6 +2896,12 @@ mode with more planes than the chips show is still a Cancel, and so are files an
 
 **Checks:** `gcalls` "asl screen mode" (whole-machine mode).
 
+### 16.52 every message port its own signal (2027-01-01)
+`CreateMsgPort` gave every port signal 16. A program with two ports (PSL-KMJintro: `ChangeVPBitMap`'s safe and display messages) that waited for one and then the other used up the signal of both in
+the first wait and waited for ever in the second. Each port now has a signal from `AllocSignal(-1)`, which `DeleteMsgPort` frees; with no signal left there is no port, as in exec.
+
+**Checks:** `gcalls` "port signals" (both modes).
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

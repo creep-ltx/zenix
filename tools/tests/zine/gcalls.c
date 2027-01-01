@@ -1826,6 +1826,15 @@ static void check_mkdir(void)
         ok("asl cancelled", !C(al, -60, _r[A0] = fr, _r[A1] = 0), 0, 0);        /* AslRequest */
     if (fr)
         C(al, -54, _r[A0] = fr);        /* FreeAslRequest */
+    {                                   /* each port has a signal of its own, given back with it (d29 16.52) */
+        u8 *t = (u8 *)C(Sys, -294, _r[A1] = 0), *p1, *p2;
+        u32 was = *(u32 *)(t + 18);
+        p1 = (u8 *)C(Sys, -666, 0), p2 = (u8 *)C(Sys, -666, 0);
+        u32 two = p1 && p2 ? 1u << p1[15] | 1u << p2[15] : 0;
+        int apart = two && p1[15] != p2[15] && !(was & two) && *(u32 *)(t + 18) == (was | two);
+        C(Sys, -672, _r[A0] = (u32)p1), C(Sys, -672, _r[A0] = (u32)p2);
+        ok("port signals", apart && *(u32 *)(t + 18) == was, two, *(u32 *)(t + 18) ^ was);
+    }
     if (al && drawing) {                /* a screen mode is chosen: the one suggested, in the limits (d29 16.51) */
         static u32 tg[] = { 0x80080064, 0x29000, 0x80080065, 640, 0x80080067, 4, 0, 0 }, t2[] = { 0x80080078, 5, 0x80080075, 600, 0, 0 };
         u32 sm = C(al, -48, _r[D0] = 2, _r[A0] = (u32)tg), yes = sm ? C(al, -60, _r[A0] = sm, _r[A1] = (u32)t2) : 0;
