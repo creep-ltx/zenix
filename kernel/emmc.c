@@ -38,7 +38,7 @@ static inline void data_wr(u32 v) { *(volatile u32 *)(emmc_base + 0x20) = v; }
 static inline u32 now_us(void) { return __builtin_bswap32(*(volatile u32 *)(timer_base + 0x04)); }
 
 /* the mailbox message goes to the VideoCore, which reads it from RAM: clean the line(s) out of
- * the ARM data cache before, and drop them after. 040 instructions, translated by Emu68.
+ * the ARM data cache before, and drop them after (mbox_cache).
  * The Pi 4's VideoCore reaches only the first 1 GB of RAM: a message above it is never read and every call fails
  * (verified on the A1200 2026-10-24: Emu68 1.1 put the kernel at 0x41040000, and power on and the clock rate
  * failed). So the message lives in fast RAM below 1 GB (MEM_LOW1G), taken at emmc_init; the buffer in the kernel
@@ -46,8 +46,19 @@ static inline u32 now_us(void) { return __builtin_bswap32(*(volatile u32 *)(time
 static u32 mbox_static[16] __attribute__((aligned(64)));
 static u32 *mbox_msg = mbox_static;
 static u32 mbox_cap = 16;              /* mbox_msg's words */
-static void cache_clean(void *p)  { register void *a __asm__("a0") = p; __asm__ volatile(".word 0xF468" :: "a"(a) : "memory"); }
-static void cache_inval(void *p)  { register void *a __asm__("a0") = p; __asm__ volatile(".word 0xF448" :: "a"(a) : "memory"); }
+/* the lines written back and dropped, before the VideoCore reads the message and again before its answer is read
+ * (nothing was written in between). Emu68's range opcode (base a0, length d1) where it has it: every CPU type Emu68 can
+ * be has that one; a 68040's cpushl is a line-F trap on a 68020 or 68030 (the boot ended in a panic there, 2027-01-01).
+ * Without it (an Emu68 older than it is always a 68040) the 16-byte lines one at a time */
+KINIT static void mbox_cache(u32 p, u32 n)
+{
+    register u32 a __asm__("a0") = p, l __asm__("d1") = n;
+    if (HWINFO_K->flags & HW_RANGEOPS)
+        __asm__ volatile(".word 0xF460,0x1800" :: "a"(a), "d"(l) : "memory");
+    else
+        for (; a < p + n; a += 16)
+            __asm__ volatile(".word 0xF468" :: "a"(a) : "memory");
+}
 
 /* one tag with a value buffer of nwords (at most 34: the message in mbox_msg is 6 + nwords words): a and b its first
  * two words, the rest 0; the answer's first two words into r0, r1 -> 0, or -1 */
@@ -57,8 +68,7 @@ KINIT static int mbox_call(u32 tag, u32 a, u32 b, u32 nwords, u32 *r0, u32 *r1)
     u32 n = mbox_build(m, mbox_cap, tag, a, b, nwords);
     if (!n)
         return -1;                              /* (a message bigger than mbox_msg: never sent) */
-    for (u32 i = 0; i < n; i += 4)              /* every 16-byte line of it (Emu68: the ARM's lines around them) */
-        cache_clean((void *)(m + i));
+    mbox_cache((u32)m, n * 4);
     u32 t0 = now_us();
     while (__builtin_bswap32(*(volatile u32 *)(mbox_base + 0x38)) & 0x80000000u)
         if (now_us() - t0 > 100000)
@@ -73,8 +83,7 @@ KINIT static int mbox_call(u32 tag, u32 a, u32 b, u32 nwords, u32 *r0, u32 *r1)
         if ((v & 0xF) == 8)
             break;
     }
-    for (u32 i = 0; i < n; i += 4)
-        cache_inval((void *)(m + i));
+    mbox_cache((u32)m, n * 4);
     if (!(__builtin_bswap32(m[1]) & 0x80000000u))
         return -1;                              /* firmware did not answer the request */
     if (r0) *r0 = __builtin_bswap32(m[5]);
@@ -84,7 +93,7 @@ KINIT static int mbox_call(u32 tag, u32 a, u32 b, u32 nwords, u32 *r0, u32 *r1)
 /* DESIGN D63 (docs/d63-pistorm-gfx.md 4): the HDMI picture's size and the monitor's EDID, asked once here at boot (a
  * message needs the cache calls only the kernel makes) for the Pi's graphics; written after the hardware table at
  * 0x1100 (HWDISP_ADDR), where the programs read it (no Pi has a 68k MMU). The EDID's message (40 words) in a block of
- * its own below 1 GB, on whole 64-byte lines (Emu68's cinvl drops the ARM's whole line), freed after */
+ * its own below 1 GB, on whole 64-byte lines (Emu68 drops the ARM's whole lines), freed after */
 KINIT static void mbox_display(void)
 {
     struct hwdisp *d = (struct hwdisp *)HWDISP_ADDR;

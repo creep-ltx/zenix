@@ -482,8 +482,9 @@ interrupts, no DMA): power-cycles the card and sets the controller clock through
 the controller, runs the SD initialisation (CMD0, 8, ACMD41, 2, 3, 9, 7, ACMD6 for the 4-bit bus), reads the
 card size from the CSD, and transfers 512-byte blocks by PIO (CMD17/18/24/25, automatic CMD12; 25 MHz).
 Every stage logs with `kprintf`. Only SD cards (CM4 Lite) are handled, not eMMC. The mailbox message is the one
-DMA-like access (the VideoCore reads it from RAM), so its cache line is cleaned and dropped with the 68040
-`cpushl`/`cinvl` that Emu68 translates.
+DMA-like access (the VideoCore reads it from RAM), so its cache lines are cleaned and dropped with Emu68's
+range opcode (`0xF460 0x1800`), which Emu68 has whatever CPU it is set to be (a 68040's `cpushl` is a line-F trap on a
+68030). Without `HW_RANGEOPS`: `cpushl`, a line at a time.
 
 ### Updates (DESIGN D15, docs/d15-self-updates.md)
 
