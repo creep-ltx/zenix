@@ -27,7 +27,6 @@ _Static_assert(__builtin_offsetof(struct zt, next) == 396, "struct zt: blobs.S o
 
 enum { TS_RUN = 2, TS_READY = 3, TS_WAIT = 4, TS_REMOVED = 6 };
 enum { ZT_YIELD, ZT_WAIT, ZT_SLEEP, ZT_EXIT };
-#define IB_VIEWLORD(ib) ((ib) + ZO_IntuitionBase_ViewLord)
 #define THIS       EB(ZO_ExecBase_ThisTask, u32)
 #define T8(t, o)   (*(volatile s8 *)((t) + ZO_Task_##o))
 #define T32(t, o)  (*(volatile u32 *)((t) + ZO_Task_##o))

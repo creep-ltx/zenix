@@ -249,6 +249,7 @@ void c_FreeVec(u32 p);
 u32 c_Write(u32 fh, const char *buf, s32 n);
 u32 c_Read(u32 fh, char *buf, s32 n);
 void c_AddTail(struct zlist *l, struct znode *n);
+#define IB_VIEWLORD(ib) ((ib) + ZO_IntuitionBase_ViewLord)      /* Intuition's own View */
 void *zmemset(void *d, int c, u32 n);
 void *zmemcpy(void *d, const void *s, u32 n);
 /* btask.c (d29 16.16): more than one task. Until the program makes a second task (zt_on 0) every call works as for

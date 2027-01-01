@@ -2333,7 +2333,6 @@ void c_Delay(u32 ticks)
 }
 
 /* ---- graphics (5.3, the first set) ---- */
-#define IB_VIEWLORD(ib) ((ib) + ZO_IntuitionBase_ViewLord)
 void c_WaitBlit(void) { zb_waitblit(); }
 
 void c_OwnBlitter(void)
@@ -3897,7 +3896,7 @@ F(Open); F(Close); F(Seek); F(LoadSeg); F(UnLoadSeg);
 F(DoIO); F(SendIO); F(CheckIO); F(WaitIO); F(AbortIO);
 F(TimerBeginIO); F(TimerAbortIO); F(AddTime); F(SubTime); F(CmpTime); F(ReadEClock); F(GetSysTime);
 F(GetMsg); F(PutMsg); F(ReplyMsg); F(WaitPort); F(CreateMsgPort); F(DeleteMsgPort);
-F(ScreenToBack); F(ShowTitle); F(FreeCprList); F(UCopperListInit); F(CMove); F(CWait); F(CBump); F(FreeCopList); F(FreeVPortCopLists); F(FindDisplayInfo); F(NextDisplayInfo); F(GetDisplayInfoData); F(OpenWindowTagList); F(OpenWindow); F(CloseWindow); F(ModifyIDCMP); F(SetMenuStrip); F(ClearMenuStrip); F(SetPointer); F(ViewPortAddress);
+F(ScreenToBack); F(ShowTitle); F(FreeCprList); F(UCopperListInit); F(CMove); F(CWait); F(CBump); F(FreeCopList); F(FreeVPortCopLists); F(FindDisplayInfo); F(GfxNew); F(GfxFree); F(GfxAssociate); F(GfxLookUp); F(OpenMonitor); F(CloseMonitor); F(NextDisplayInfo); F(GetDisplayInfoData); F(OpenWindowTagList); F(OpenWindow); F(CloseWindow); F(ModifyIDCMP); F(SetMenuStrip); F(ClearMenuStrip); F(SetPointer); F(ViewPortAddress);
 F(LoadRGB32); F(SetRGB32); F(OpenScreenTagList); F(OpenScreen); F(CloseScreen); F(ScreenToFront);
 F(LoadView); F(WaitTOF); F(WaitBlit); F(OwnBlitter); F(DisownBlitter); F(VBeamPos); F(SetRGB4); F(LoadRGB4);
 F(Output); F(Input); F(Write); F(Read); F(PutStr); F(VPrintf); F(VFPrintf); F(FPuts); F(FPutC); F(Flush); F(IoErr);
@@ -3955,7 +3954,7 @@ static const u16 gfx_lvo[] = { 192, 222, 228, 270, 288, 384, 456, 462, 390, 492,
     72, 78, 66, 474, 54, 60, 240, 342, 348, 354, 306, 234, 888, 960, 1050,
     792, 798, 300, 408, 414, 246, 336, 708, 588, 216, 210, 966, 972, 942,
     570, 576, 582, 630, 996, 900, 204, 360, 402, 324, 318, 564, 726, 732, 756, 594, 372, 378, 366, 546, 540,
-    420, 426, 930, 1020, 1026, 1032 };
+    420, 426, 930, 1020, 1026, 1032, 660, 666, 672, 702, 714, 720 };
 static void (*const gfx_fn[])(void) = { zs_LoadRGB4, zs_LoadView, zs_WaitBlit, zs_WaitTOF, zs_SetRGB4, zs_VBeamPos,
     zs_OwnBlitter, zs_DisownBlitter, zs_InitBitMap, zs_AllocRaster, zs_FreeRaster, zs_AllocBitMap, zs_FreeBitMap,
     zs_LoadRGB32, zs_SetRGB32, zs_InitRastPort,
@@ -3966,7 +3965,8 @@ static void (*const gfx_fn[])(void) = { zs_LoadRGB4, zs_LoadView, zs_WaitBlit, z
     zs_GetColorMap, zs_FreeColorMap, zs_GetRGB4, zs_SetRGB4CM, zs_SetRGB32CM, zs_GetRGB32, zs_InitVPort, zs_InitView,
     zs_WaitBOVP, zs_WritePixel, zs_ReadPixel, zs_FreeCprList, zs_FindDisplayInfo, zs_NextDisplayInfo,
     zs_GetDisplayInfoData, zs_UCopperListInit, zs_CMove, zs_CWait, zs_CBump, zs_FreeCopList, zs_FreeVPortCopLists,
-    zs_ChangeSprite, zs_MoveSprite, zs_GetExtSpriteA, zs_AllocSpriteDataA, zs_ChangeExtSpriteA, zs_FreeSpriteData };
+    zs_ChangeSprite, zs_MoveSprite, zs_GetExtSpriteA, zs_AllocSpriteDataA, zs_ChangeExtSpriteA, zs_FreeSpriteData,
+    zs_GfxNew, zs_GfxFree, zs_GfxAssociate, zs_GfxLookUp, zs_OpenMonitor, zs_CloseMonitor };
 static const u16 dos_lvo[] = { 78, 42, 48, 54, 60, 132, 144, 198, 312, 342, 354, 360, 462, 948, 954, 30, 36, 66, 150,
     156, 222, 72, 216, 324, 330, 576, 534, 798, 858, 228, 234,
     84, 90, 96, 102, 108, 114, 126, 210, 192, 372, 378, 384, 390, 402, 420, 870, 876, 882, 468, 474, 498, 138,

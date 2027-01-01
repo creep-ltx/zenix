@@ -49,6 +49,101 @@ u32 c_ModeNotAvailable(u32 id)
     return mon == 0 || mon == 0x00011000u || mon == 0x00021000u ? 0 : 2;
 }
 
+/* graphics' extended nodes and the monitor (graphics/gfxnodes.h, view.h, monitor.h, NDK 3.2; 16.48): GfxNew(type d0)
+ * (-660) a cleared node of type 1-4 (ViewExtra, ViewPortExtra, SpecialMonitor, MonitorSpec), GfxFree(node a0) (-666),
+ * GfxAssociate(ptr a0, node a1) (-672), GfxLookUp(ptr a0) (-702) the node tied to a View or ViewPort: Intuition's View
+ * has one, whose Monitor is the machine's own (demos keep its ms_BeamCon0 to put the register back), OpenMonitor(name
+ * a1, id d0) (-714) that monitor or 0, CloseMonitor(monitor a0) (-720) 0. The values are AmigaOS's, measured. What a
+ * program sets in a node of its own changes nothing on the screen. */
+#define XLN_SIZE 160                    /* the largest: a MonitorSpec */
+static u8 mon_spec[XLN_SIZE] __attribute__((aligned(4))), view_extra[36] __attribute__((aligned(4)));
+static u32 *xlns;                       /* the nodes handed out, each behind two longs: the next, the pointer tied to it */
+static void xln_set(u8 *n, u32 type)
+{
+    n[8] = 18;                          /* NT_GRAPHICS */
+    n[14] = 2;                          /* SS_GRAPHICS */
+    n[15] = (u8)type;
+    *(u32 *)(n + 16) = (u32)Z.lib[1];
+}
+static u8 *monitor(void)
+{
+    u8 *m = mon_spec;
+    if (!m[8]) {
+        xln_set(m, 4);
+        *(const char **)(m + 10) = Z.pal ? "pal.monitor" : "ntsc.monitor";
+        *(u16 *)(m + 24) = Z.pal ? 2 : 1;       /* ms_Flags REQUEST_PAL, REQUEST_NTSC */
+        *(u32 *)(m + 26) = *(u32 *)(m + 30) = 16;       /* ratioh, ratiov: 1 */
+        *(u16 *)(m + 34) = Z.pal ? 312 : 262;   /* total_rows */
+        *(u16 *)(m + 36) = 226;         /* total_colorclocks */
+        *(u16 *)(m + 38) = 455;         /* DeniseMaxDisplayColumn */
+        *(u16 *)(m + 40) = Z.pal ? 0x0020 : 0;  /* BeamCon0 */
+        *(u16 *)(m + 42) = Z.pal ? 29 : 21;     /* min_row */
+        *(u16 *)(m + 48) = 1;           /* ms_OpenCount */
+        *(u16 *)(m + 82) = 93;          /* DeniseMinDisplayColumn */
+    }
+    return m;
+}
+u32 c_GfxNew(u32 type)
+{
+    u32 *b = type >= 1 && type <= 4 ? (u32 *)zx_AllocMem(8 + XLN_SIZE, 1 << 16) : 0;
+    if (!b)
+        return 0;
+    b[0] = (u32)xlns;
+    xlns = b;
+    xln_set((u8 *)(b + 2), type);
+    return (u32)(b + 2);
+}
+void c_GfxFree(u32 node)
+{
+    for (u32 **p = &xlns; *p; p = (u32 **)*p)
+        if (node == (u32)(*p + 2)) {
+            u32 *b = *p;
+            *p = (u32 *)b[0];
+            zx_FreeMem((u32)b, 8 + XLN_SIZE);
+            return;
+        }
+}
+void c_GfxAssociate(u32 ptr, u32 node)
+{
+    for (u32 *b = xlns; b; b = (u32 *)b[0])
+        if (node == (u32)(b + 2))
+            b[1] = b[2 + 24 / 4] = ptr; /* (ve_View, vpe_ViewPort) */
+}
+u32 c_GfxLookUp(u32 ptr)
+{
+    if (!ptr)
+        return 0;
+    for (u32 *b = xlns; b; b = (u32 *)b[0])
+        if (b[1] == ptr)
+            return (u32)(b + 2);
+    if (ptr != IB_VIEWLORD(Z.lib[3]))
+        return 0;
+    xln_set(view_extra, 1);
+    *(u32 *)(view_extra + 24) = ptr;
+    *(u32 *)(view_extra + 28) = (u32)monitor();
+    return (u32)view_extra;
+}
+u32 c_OpenMonitor(const char *name, u32 id)
+{
+    u8 *m = monitor();
+    if (name) {
+        const char *q = *(const char **)(m + 10);
+        while (*q && *q == *name)
+            q++, name++;
+        if (*q || *name)
+            return 0;
+    } else if ((id & 0xFFFF1000u) && (id & 0xFFFF1000u) != (Z.pal ? 0x00021000u : 0x00011000u))
+        return 0;
+    ++*(u16 *)(m + 48);
+    return (u32)m;
+}
+u32 c_CloseMonitor(u32 m)
+{
+    if (m == (u32)mon_spec && *(u16 *)(mon_spec + 48) > 1)
+        --*(u16 *)(mon_spec + 48);
+    return 0;
+}
+
 /* the display database (graphics/displayinfo.h, NDK 3.2; 16.17): FindDisplayInfo(id d0) (-726) a handle for a
  * native PAL or NTSC mode (0 for another, as ModeNotAvailable says), NextDisplayInfo(id d0) (-732) the native modes
  * of the machine's video standard in turn (lores, hires, super-hires, each also laced; INVALID_ID at the end),

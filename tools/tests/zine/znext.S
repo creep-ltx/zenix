@@ -445,6 +445,46 @@ main:
     jsr     LVO_ModeNotAvailable(%a6)
     tst.l   %d0
     beq     fail
+    move.l  34(%a6),%a0         /* 16.48: the active View's ViewExtra, its Monitor and that one's BeamCon0 (PAL) */
+    jsr     -702(%a6)           /* GfxLookUp */
+    tst.l   %d0
+    beq     fail
+    move.l  %d0,%a0
+    move.l  28(%a0),%a0
+    cmp.w   #0x0020,40(%a0)
+    bne     fail
+    cmp.w   #312,34(%a0)
+    bne     fail
+    move.l  %a0,%d4
+    sub.l   %a1,%a1
+    move.l  #0x29000,%d0
+    jsr     -714(%a6)           /* OpenMonitor: the same */
+    cmp.l   %d0,%d4
+    bne     fail
+    move.l  %d0,%a0
+    jsr     -720(%a6)           /* CloseMonitor */
+    sub.l   %a1,%a1
+    move.l  #0x99000,%d0        /* DblPAL: none */
+    jsr     -714(%a6)
+    tst.l   %d0
+    bne     fail
+    moveq   #1,%d0              /* a ViewExtra of our own, tied to V_rect, found, freed, gone */
+    jsr     -660(%a6)           /* GfxNew */
+    move.l  %d0,%d4
+    beq     fail
+    move.l  %d4,%a1
+    lea     V_rect(%a4),%a0
+    jsr     -672(%a6)           /* GfxAssociate */
+    lea     V_rect(%a4),%a0
+    jsr     -702(%a6)
+    cmp.l   %d0,%d4
+    bne     fail
+    move.l  %d4,%a0
+    jsr     -666(%a6)           /* GfxFree */
+    lea     V_rect(%a4),%a0
+    jsr     -702(%a6)
+    tst.l   %d0
+    bne     fail
     STEP    10                  /* VideoControl: border blank on and read back, the ViewPort, the mode, IMMEDIATE */
     lea     V_tags(%a4),%a1
     move.l  #0x80000005,(%a1)+  /* VTAG_BORDERBLANK_SET */

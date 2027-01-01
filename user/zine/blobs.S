@@ -1091,6 +1091,12 @@ zs_ReleaseSemaphore:
     CF  zs_GetVPModeID, c_GetVPModeID, 1, %a0
     CF  zs_ModeNotAvailable, c_ModeNotAvailable, 1, %d0
     CF  zs_FindDisplayInfo, c_FindDisplayInfo, 1, %d0
+    CF  zs_GfxNew, c_GfxNew, 1, %d0
+    CF  zs_GfxFree, c_GfxFree, 1, %a0
+    CF  zs_GfxAssociate, c_GfxAssociate, 2, %a0, %a1
+    CF  zs_GfxLookUp, c_GfxLookUp, 1, %a0
+    CF  zs_OpenMonitor, c_OpenMonitor, 2, %a1, %d0
+    CF  zs_CloseMonitor, c_CloseMonitor, 1, %a0
     CF  zs_NextDisplayInfo, c_NextDisplayInfo, 1, %d0
     CF  zs_GetDisplayInfoData, c_GetDisplayInfoData, 5, %a0, %a1, %d0, %d1, %d2
     CFK zs_BltClear, %d1/%a1, c_BltClear, 3, %a1, %d0, %d1

@@ -2860,6 +2860,14 @@ window already.
 
 **Checks:** three patterns (hires 2 and 8 planes, lowres 4 planes, 400 rows) beside AmigaOS 3.1's, by eye: the same rows in the same order; `znext` step 11: the modulo with and without the LACE bit.
 
+### 16.48 graphics' extended nodes and the monitor (2027-01-01)
+Shaft 7 (the AGA demo that won The Party 6) starts as many do: `GfxLookUp` of the active View gives its ViewExtra, whose Monitor holds the value of BEAMCON0 to put back at the end. ZINE had none of these calls
+and stopped it. Now `GfxNew`, `GfxFree`, `GfxAssociate`, `GfxLookUp`, `OpenMonitor` and `CloseMonitor` answer, with the one monitor of the machine's video standard; the MonitorSpec's values are
+those of AmigaOS 3.1 and 3.2 (*measured*; NTSC's rows and first line from the NDK's include file). `OpenMonitor` finds it by its name (`pal.monitor` on a PAL machine), by 0 or by a mode of it; another is 0. What
+a program writes in a node of its own changes nothing on the screen.
+
+**Checks:** `znext` step 9.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts
