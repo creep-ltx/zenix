@@ -46,15 +46,25 @@ void c_FreeSignal(s8 n)
 extern void zx_chain(void);
 #define IV(n) ((struct ziv *)(ZEXEC + ZO_ExecBase_IntVects + 12 * (n)))
 
+/* The end of exec's own Disable/Enable pair in the three calls below: the master switch on unless the program is inside a
+ * Disable, also when it had cleared it in INTENA itself (measured on AmigaOS 3.1; Jesus by RAMSES lives on it; 16.64) */
+static void enable_end(void)
+{
+    if (EB(ZO_ExecBase_IDNestCnt, s8) < 0)
+        INTENA = 0xC000;
+}
+
 u32 c_SetIntVector(u32 n, struct zint *is)
 {
     if (n > 15)
         return 0;
+    INTENA = 0x4000;
     struct ziv *iv = IV(n);
     u32 old = (u32)iv->node;
     iv->node = (struct znode *)is;
     iv->code = is ? is->code : 0;
     iv->data = is ? is->data : 0;
+    enable_end();
     return old;
 }
 
@@ -64,13 +74,11 @@ static struct zlist chains[16];
 void c_AddIntServer(u32 n, struct zint *is)
 {
     if (n < 16 && chains[n].tailpred) {
-        u16 s = INTENAR & 0x4000;
         INTENA = 0x4000;
         c_Enqueue(&chains[n], &is->node);
         if (n < 14)
             INTENA = (u16)(0x8000u | 1u << n);
-        if (s)
-            INTENA = 0xC000;
+        enable_end();
     }
 }
 
@@ -79,7 +87,6 @@ void c_AddIntServer(u32 n, struct zint *is)
 void c_RemIntServer(u32 n, struct zint *is)
 {
     (void)n;
-    u16 s = INTENAR & 0x4000;
     INTENA = 0x4000;
     for (u32 c = 0; c < 16; c++)
         for (struct znode *k = chains[c].tailpred ? chains[c].head : 0; k && k->succ; k = k->succ)
@@ -90,8 +97,7 @@ void c_RemIntServer(u32 n, struct zint *is)
                 goto out;
             }
 out:
-    if (s)
-        INTENA = 0xC000;
+    enable_end();
 }
 
 /* ---- the rest of exec ---- */
@@ -4830,9 +4836,21 @@ void zb_libs_init(void)
      * -c no fast RAM (as NoFastMem leaves AmigaOS), with -l none above 16 MB (a chunk across it cut there). What is
      * left out is nobody's during the session: Zenix's free memory, its headers saved as always */
     u32 mem = ((const struct zv_hdr *)Z.a.vol)->mem, vfree = 0, vbig = 0;
+    extern u32 zb_tracing;
+    void zb_serial_hex(char tag, const u32 *v, int n);
     for (u32 r = 0; r < 8; r++) {
         struct zmh *h = 0;
         struct zchunk **tail = 0;
+        /* 16.64: in fast RAM the pieces below the largest one (Zenix's leftovers, some of a page) get a header of their
+         * own that is asked last, so that blocks asked for one after the other lie one after the other, as after a
+         * start of AmigaOS: Kilkenny (IRIS) jumps to the end of one of its hunks, into the next */
+        u32 split = 0;
+        for (u32 i = 0, most = 0; i < Z.nchunk; i++) {
+            const struct zp_chunk *c = &Z.chunk[i];
+            if (c->reg == r && !(Z.reg[r].attrs & MEMF_CHIP) && c->len > most
+                && (mem != ZV_MEM_LOW || c->addr + c->len <= ZV_LOW16))
+                most = c->len, split = c->addr;
+        }
         for (u32 i = 0; i < Z.nchunk; i++) {
             const struct zp_chunk *c = &Z.chunk[i];
             u32 len = c->len, fast = !(Z.reg[r].attrs & MEMF_CHIP);
@@ -4842,13 +4860,19 @@ void zb_libs_init(void)
                 len = c->addr >= ZV_LOW16 ? 0 : c->addr + len > ZV_LOW16 ? ZV_LOW16 - c->addr : len;
             if (c->reg != r || len < 8)
                 continue;
+            if (h && c->addr == split) {
+                h->upper = split;
+                h->node.pri = -1;
+                c_Enqueue((struct zlist *)(ZEXEC + ZO_ExecBase_MemList), &h->node);
+                h = 0;
+            }
             if (!h) {
                 h = (struct zmh *)take(sizeof *h);
                 h->node.type = NT_MEMORY;
                 h->attrs = (u16)Z.reg[r].attrs;
                 h->node.pri = (s8)(Z.reg[r].attrs & MEMF_CHIP ? -10 : 0);
                 h->node.name = Z.reg[r].attrs & MEMF_CHIP ? "chip memory" : "expansion memory";
-                h->lower = Z.reg[r].lower < 0x1000 ? 0x1000 : Z.reg[r].lower;
+                h->lower = tail ? split : Z.reg[r].lower < 0x1000 ? 0x1000 : Z.reg[r].lower;
                 h->upper = Z.reg[r].upper;
                 if (fast && mem == ZV_MEM_LOW && h->upper > ZV_LOW16)
                     h->upper = ZV_LOW16;
@@ -4862,6 +4886,10 @@ void zb_libs_init(void)
             *tail = m;
             tail = &m->next;
             h->free += m->bytes;
+            if (zb_tracing) {               /* the trace build: each chunk of the program's memory ('K') */
+                u32 v[2] = { (u32)m, m->bytes };
+                zb_serial_hex('K', v, 2);
+            }
             if (fast) {
                 vfree += m->bytes;
                 vbig = m->bytes > vbig ? m->bytes : vbig;
@@ -4869,12 +4897,6 @@ void zb_libs_init(void)
         }
         if (h)
             c_Enqueue((struct zlist *)(ZEXEC + ZO_ExecBase_MemList), &h->node);
-        extern u32 zb_tracing;
-        void zb_serial_hex(char tag, const u32 *v, int n);
-        for (struct zchunk *m = h && zb_tracing ? h->first : 0; m; m = m->next) {
-            u32 v[2] = { (u32)m, m->bytes };    /* the trace build: each chunk of the program's memory ('K') */
-            zb_serial_hex('K', v, 2);
-        }
     }
     if (mem != ZV_MEM_ALL)              /* what zine says the program had: what it could see */
         b->fast_free = vfree, b->fast_largest = vbig;

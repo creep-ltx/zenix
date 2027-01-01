@@ -3,3 +3,6 @@
 zine /tmp/zn/znext; echo znext-rc=$?
 # d29 16.63: the planes of an 8-plane HAM screen, and a View's mode by VideoControl
 zine /tests/zine/zview; echo zview-rc=$?
+# d29 16.64: blocks side by side, and the interrupts' master switch over exec's three interrupt calls
+zine /tests/zine/zrow; echo zrow-rc=$?
+echo zintsrv-next; zine /tests/zine/zintsrv; echo zintsrv-rc=$?

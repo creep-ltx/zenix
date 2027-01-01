@@ -24,13 +24,18 @@
 0:  cmp.b   #0x63,(%a0)             /* "c": inside a memory list's bounds, but Zenix's */
     bne.s   0f
     move.l  322(%a6),%a2            /* MemList's first header */
+    suba.l  %a1,%a1
+    subq.l  #1,%a1                  /* the lowest mh_Lower of the fast ones: Zenix's own blocks lie there (16.64) */
 1:  tst.l   (%a2)
-    beq.s   0f
+    beq.s   2f
     btst    #2,15(%a2)              /* mh_Attributes: MEMF_FAST */
-    bne.s   2f
-    move.l  (%a2),%a2
+    beq.s   3f
+    cmp.l   20(%a2),%a1             /* mh_Lower */
+    bls.s   3f
+    move.l  20(%a2),%a1
+3:  move.l  (%a2),%a2
     bra.s   1b
-2:  move.l  20(%a2),%a1             /* mh_Lower */
+2:
     moveq   #64,%d0
     jsr     LVO_FreeMem(%a6)
 0:  moveq   #0,%d1

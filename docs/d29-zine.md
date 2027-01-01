@@ -179,7 +179,8 @@ reason on the screen) working even when the program wrecks everything else.
 ### 4.2 Fast RAM
 
 Fast RAM is **not copied**: Zenix's blocks stay where they are, and the program's memory list says they are in use.
-Each fast region becomes one `MemHeader` spanning the region, whose free chunks are exactly Zenix's free blocks at the
+Each fast region becomes one `MemHeader` spanning the region (16.64: two, the small pieces below its largest chunk apart
+and asked last), whose free chunks are exactly Zenix's free blocks at the
 moment of the hand-over (each starting at the free block's header, which is saved, 16-aligned, sizes multiples of 16).
 Everything else in the region - the kernel, every used block and its header, the ZINE block, the volume - is
 "allocated" from the program's point of view. Because big Zenix blocks sit at the top and small ones at the bottom, the
@@ -3017,6 +3018,23 @@ Triumph's Dreamscape (The Gathering 1996) showed noise in strips, and stopped at
 - **StripFont and ExtendFont** were missing in `-t` (a window had them): nothing to do, and yes.
 
 *Checked* by zview, which passes on AmigaOS 3.1 as well, and zcalls (the two font calls).
+
+### 16.64 memory side by side, the interrupts' master switch (2027-01-01)
+
+Two demos that ended or stood still at their start, each through a rule of exec's that ZINE did not keep:
+- **Kilkenny (IRIS)** unpacks itself into new blocks and jumps to the end of one of its hunks, that is into the next block: its
+  size and link are run as harmless instructions, then the hunk's own first jump. It needs two blocks asked for one after the
+  other to lie so. The fast MemHeader's first chunks were Zenix's leftovers (a page, half a page), so a small hunk landed in
+  one of those. Now the chunks of a fast region below its largest one have a MemHeader of their own, at priority -1: asked
+  after the large memory, before chip RAM. Nothing is lost to the program; a block freed right below the border does not
+  join the one above it.
+- **Jesus (RAMSES)** clears INTENA, adds its vertical blank server and waits for it. exec's AddIntServer,
+  RemIntServer and SetIntVector end with an Enable, which writes the master switch on unless a Disable is open. ZINE
+  put the switch back as it had found it: off. *Measured on AmigaOS 3.1* (zintsrv): on after each of the three, off
+  inside Disable.
+
+*Checked* by zrow and zintsrv, and by both demos: Kilkenny plays to its end scroller with the emulator at normal speed. In the
+emulator's fast forward its second part crashes, here and on AmigaOS 3.1.
 
 ## 17. Questions for the owner (what ZINE should be)
 
