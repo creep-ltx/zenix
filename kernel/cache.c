@@ -18,6 +18,7 @@ u32 cache_probe(u32 *p, u32 on, u32 off);
 void cache_reset_state(void);
 void cache_push_lines(u32 lo, u32 hi);
 
+static u8 emu060;                       /* Emu68 as a 68060: the registers written, for its count of the time alone */
 u8 cache_dmode;                         /* CACHE_D_*: what the data cache does now */
 
 #define TTR(base, mask, cm) ((base) << 24 | (mask) << 16 | 0xC000u | (cm) << 5)  /* E, S = 1x (all accesses) */
@@ -70,9 +71,10 @@ KINIT void cache_setup(const struct bootinfo *bi)
         return off("68020/68030", 0);
     if (!hwok)                          /* an old loader: Emu68 and the boards cannot be known (review D37) */
         return off("no hardware table", 1);
-    if (hw->flags & HW_DT)
-        return off("Emu68 (its own)", 1);       /* exactly as before: Emu68 keeps memory coherent with the chips */
     long pcr = cpu_pcr();               /* -1: no PCR, a 68040 */
+    int emu = (hw->flags & HW_DT) != 0;
+    if (emu && pcr == -1)
+        return off("Emu68 (its own)", 1);       /* Emu68 keeps memory coherent with the chips, whatever the registers say */
     if (bi->kopts & KOPT_DCACHE_OFF)
         return off("DCACHE=OFF", 1);
     if (!(CIAA(0) & 0x40))              /* CIA-A PRA bit 6 low: the left mouse button is held */
@@ -87,10 +89,13 @@ KINIT void cache_setup(const struct bootinfo *bi)
                  is060 ? (u32)((pcr & 2) | 1) : ~0u };   /* PCR: ESS on, DFP kept, EDEBUG off */
     if (cache_apply(r))
         return off("a register missing", 1);
-    cache_dmode = wt ? CACHE_D_WT : CACHE_D_CB;
+    cache_dmode = emu ? CACHE_D_OFF : wt ? CACHE_D_WT : CACHE_D_CB;     /* (Emu68: nothing to push, D37 3) */
+    emu060 = (u8)emu;
     kprintf("cache: %s, data cache %s for %p-%p, %s uncached\n",
             is060 ? "68060 (superscalar, branch cache, store buffer)" : "68040", wt ? "write-through" : "copyback",
             base ? base << 24 : 0x01000000u, (base | mask) << 24 | 0xFFFFFFu, is060 ? "the rest" : "the first 16 MB");
+    if (emu)                            /* its memory is coherent: the self-test would find no cache */
+        return;
 
     /* the self-test (D37 5.5): chip RAM must come out uncached, else the data cache goes off again */
     u32 on = r[3] & ~0x00400000u;       /* CABC reads as 0 */
@@ -112,7 +117,7 @@ KINIT void cache_setup(const struct bootinfo *bi)
 void cache_before_reset(void)
 {
     mmu_before_reset();                 /* D41: translation off first (the windows stay D37's until below) */
-    if (cache_dmode != CACHE_D_OFF)
+    if (cache_dmode != CACHE_D_OFF || emu060)
         cache_reset_state();
 }
 

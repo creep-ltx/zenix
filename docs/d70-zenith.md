@@ -150,8 +150,11 @@ program at its next start, no restart). The checks the reviews asked for are in;
   past it a window is simple refresh, as today.
 - **The push** (`dp_put`, deep.c): at the end of each pass of the main loop the damage rectangles (up to 16, merged
   as today) are converted into the card's format:
-  - A8R8G8B8: a straight long copy (`move16` on an 040/060 when 16-aligned, else `move.l`); the other 32-bit orders a
-    byte swap per pixel; 24-bit three bytes;
+  - A8R8G8B8: a straight long copy (`move.l`; `move16` on an 040/060 is not built); the other 32-bit orders (the
+    PiStorm's picture is B8G8R8A8) swapped in registers and written as one long a pixel, a run of one colour converted
+    once (2027-01-01: until then four byte writes and a look at the format a pixel. On Emu68 as a 68060 of 50 MHz, in
+    its simulator, 32,768 pixels: 762 lines of 64 us before; 177 of one colour and 206 of a picture with this and
+    D37 3's caches on. A comparison, not a real machine's time); 24-bit three bytes;
   - 16 bits (R5G6B5, R5G5B5, their PC orders): packed per pixel (shifts and masks; a 64 KB table is not worth it);
   - **8 bits (fallback):** a fixed palette (a 6 x 6 x 6 cube, 24 greys and the 16 classic pens) with a 4 x 4 ordered
     dither; text and frames on plain colours land on exact palette entries (the themes' colours are chosen there

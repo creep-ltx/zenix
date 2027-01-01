@@ -316,7 +316,7 @@ drv       7800    724
 zine      2440     16
 gfpu        300      0
 crashlog    400      0
-cache     1800     32
+cache     1830     32
 gcon      5800     17
 # 2026-12-27: chips + 50, the busy machine's wait for the next frame (D69 5.4).
 chips     8300     92
@@ -369,3 +369,4 @@ embed    55250      0
 # the rest gives it back): chips 7,550 -> 8,300 (8,253), TOTAL 281,850 -> 282,650; the RAM floppy's RAM disk 603 -> 602 KB for its ROOM.
 TOTAL   282650
 ROOM       800
+# 2027-01-01: cache + 30, Emu68 as a 68060 gets its caches turned on (D37 3).

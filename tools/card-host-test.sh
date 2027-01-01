@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 # hash of card.h (comments and spacing do not count) is kept here with its layout: change both together
 python3 - <<'PY'
 import hashlib, re, sys
-KEPT = (2, "9e7d2140d52aa3fa")
+KEPT = (2, "e3d0f9633be97a52")     # (2026-12-31: D139's CARDF_CHIP, a flag more: no table changed)
 t = re.sub(r"/\*.*?\*/", " ", open("kernel/card.h").read(), flags=re.S)
 got = (int(re.search(r"#define CARD_LAYOUT\s+(\d+)", t).group(1)), hashlib.sha256(" ".join(t.split()).encode()).hexdigest()[:16])
 if got != KEPT:

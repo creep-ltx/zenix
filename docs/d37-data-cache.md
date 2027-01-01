@@ -70,7 +70,13 @@ hardware table (`hwinfo`: configured boards without the RAM bit). Units are 16 M
   card), a 68040 keeps its data cache off (the log says why). A finer answer (`DTT1` over those boards, fast RAM
   write-through by the default) is possible but cost kernel bytes for machines Zenix has never met; not built.
 - **The instruction cache** is on, as before, on every CPU.
-- **Emu68** (the PiStorm; `hwinfo` says so): nothing changes. Emu68 stores `CACR`'s data bit and the TTRs without using
+- **Emu68 as a 68060** (2027-01-01; a fork of Emu68 can be another CPU and keep a real one's speed): the registers are written as
+  on a real one. Emu68's memory is coherent without them, but its count of the time reads them: without them it was a 68060 with
+  no data cache, no store buffer, no branch cache and one pipe. Nothing needs pushing for the chips (`cache_dmode` stays off), the
+  self-test is left out (it would find no cache), and a software reset clears the registers. A plain fill of fast RAM costs
+  more with the cache on (84 lines against 46 for 128 KB, in the simulator: a 68060 reads a line before it writes it), a
+  copy less (137 against 186); `move16` would fill in 53 (not built).
+- **Emu68 as a 68040** (the PiStorm as it comes; `hwinfo` says so): nothing changes. Emu68 stores `CACR`'s data bit and the TTRs without using
   them (*read* in its source, `M68k_LINE4.c`: the MOVEC cases store the values; its memory is coherent with the
   chips through the ARM's own caches): the registers are not written, `CACR` = `IE` only, exactly as before.
 - **68020 and 68030**: nothing changes (section 7).

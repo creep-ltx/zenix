@@ -1350,6 +1350,39 @@ static void pack8(u8 *d, const dpx *src, int n, int X, int Y, const dpx *pens)
 
 /* a deep pixel as 5-6-5 (red's top five bits, green's six, blue's five) */
 static inline u32 c565(u32 v) { return (v >> 8 & 0xF800u) | (v >> 5 & 0x07E0u) | (v >> 3 & 0x001Fu); }
+/* n pixels of src as longs of a 32-bit card whose bytes are not the deep bitmap's own order (the PiStorm's picture is
+ * B G R 0): a write a pixel, a run of one colour converted once. A byte at a time it was four writes past the cache and
+ * a look at the format for every pixel: about 2 s for 1280 x 1024 on a 68060 of 50 MHz (docs/d70-zenith.md 4.3) */
+static inline u32 c8888(int f, u32 v)
+{
+    u32 w = f == RGBFB_B8G8R8A8 ? __builtin_bswap32(v) : f == RGBFB_R8G8B8A8 ? v << 8
+          : f == RGBFB_A8B8G8R8 ? __builtin_bswap32(v << 8) : v;        /* the long as a big-endian CPU writes it */
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    return w;
+#else
+    return __builtin_bswap32(w);
+#endif
+}
+static inline __attribute__((always_inline)) void pack32(int f, u32 *o, const dpx *src, int n)
+{
+    if (n <= 0)
+        return;
+    u32 last = ~*src, w = 0;
+    for (; n > 0; n--) {
+        u32 v = *src++;
+        if (v != last) {
+            last = v;
+            w = c8888(f, v & 0xFFFFFFu);
+        } else                          /* (two alike: a run, most likely; a picture's pixels never look ahead) */
+            for (; n > 4 && src[0] == v && src[1] == v && src[2] == v && src[3] == v; n -= 4, src += 4) {
+                *o++ = w;
+                *o++ = w;
+                *o++ = w;
+                *o++ = w;
+            }
+        *o++ = w;
+    }
+}
 /* n pixels of src into the card's bytes at d, the first at card column X of card row Y */
 static void pack(const struct dpcard *c, u8 *d, const dpx *src, int n, int X, int Y, const dpx *pens)
 {
@@ -1365,6 +1398,16 @@ static void pack(const struct dpcard *c, u8 *d, const dpx *src, int n, int X, in
         /* fall through */
     case RGBFB_A8B8G8R8: case RGBFB_R8G8B8A8: case RGBFB_B8G8R8A8: case RGBFB_R8G8B8: case RGBFB_B8G8R8: {
         int f = c->format;
+        if (((unsigned long)d & 3) == 0 && f != RGBFB_R8G8B8 && f != RGBFB_B8G8R8) {
+            u32 *o = (u32 *)(void *)d;
+            if (f == RGBFB_B8G8R8A8)            /* (a loop each: the format is not looked at again) */
+                pack32(RGBFB_B8G8R8A8, o, src, n);
+            else if (f == RGBFB_R8G8B8A8)
+                pack32(RGBFB_R8G8B8A8, o, src, n);
+            else
+                pack32(f == RGBFB_A8B8G8R8 ? RGBFB_A8B8G8R8 : RGBFB_A8R8G8B8, o, src, n);
+            return;
+        }
         while (n--) {
             u32 v = *src++;
             u8 r = (u8)(v >> 16), g = (u8)(v >> 8), b = (u8)v;
