@@ -27,7 +27,7 @@ SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-fram
 HCFLAGS="-std=gnu99 -g -O1 -Wall -Wextra -Werror"
 WSB_SRC="net/wasabi/core.c net/wasabi/files.c net/wasabi/info.c net/wasabi/pure.c net/wasabi/run.c net/wasabi/screen.c net/wasabi/desk.c net/wasabi/tlsio.c display/lib/menutext.c"
 # the encryption's primitives (third-party code and crypto/zc: built apart, without -Werror)
-CR_SRC="crypto/zc/zc_tls13s.c crypto/zc/zc_ed25519.c crypto/monocypher/monocypher.c crypto/monocypher/monocypher-ed25519.c crypto/bearssl/src/hash/sha2small.c crypto/bearssl/src/codec/dec32be.c crypto/bearssl/src/codec/enc32be.c"
+CR_SRC="crypto/zc/zc_tls13s.c crypto/zc/zc_chapoly.c crypto/zc/zc.c crypto/zc/zc_ed25519.c crypto/monocypher/monocypher.c crypto/monocypher/monocypher-ed25519.c crypto/bearssl/src/hash/sha2small.c crypto/bearssl/src/codec/dec32be.c crypto/bearssl/src/codec/enc32be.c"
 CR_INC="-Icrypto/bearssl/inc -Icrypto/bearssl/src"
 fails=0
 say() { echo "wasabi-test: $*"; }

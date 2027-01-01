@@ -7,6 +7,7 @@
  */
 #include <string.h>
 #include "zc.h"
+#include "zc_chapoly.h"
 #include "../bearssl/inc/bearssl.h"
 #include "../monocypher/monocypher.h"
 
@@ -85,9 +86,16 @@ static void nonce(unsigned char n[8], uint32_t seq)
 /* the Poly1305 key: the first 32 bytes of block 0 of the main key's stream */
 static void polykey(const struct zc_chapol *c, const unsigned char n[8], unsigned char pk[32])
 {
-    static const unsigned char zero[32];
+    zc_chacha20_djb(pk, 0, 32, c->kmain, n, 0);
+}
 
-    crypto_chacha20_djb(pk, zero, 32, c->kmain, n, 0);
+static void mac(unsigned char out[16], const unsigned char *d, size_t n, const unsigned char pk[32])
+{
+    struct zc_poly1305 p;
+
+    zc_poly1305_init(&p, pk);
+    zc_poly1305_update(&p, d, n);
+    zc_poly1305_final(&p, out);
 }
 
 void zc_chapol_seal(const struct zc_chapol *c, uint32_t seq, unsigned char *pkt, size_t len, unsigned char tag[16])
@@ -95,10 +103,10 @@ void zc_chapol_seal(const struct zc_chapol *c, uint32_t seq, unsigned char *pkt,
     unsigned char n[8], pk[32];
 
     nonce(n, seq);
-    crypto_chacha20_djb(pkt, pkt, 4, c->klen, n, 0);
-    crypto_chacha20_djb(pkt + 4, pkt + 4, len, c->kmain, n, 1);
+    zc_chacha20_djb(pkt, pkt, 4, c->klen, n, 0);
+    zc_chacha20_djb(pkt + 4, pkt + 4, len, c->kmain, n, 1);
     polykey(c, n, pk);
-    crypto_poly1305(tag, pkt, len + 4, pk);
+    mac(tag, pkt, len + 4, pk);
     zc_wipe(pk, sizeof pk);
 }
 
@@ -108,7 +116,7 @@ uint32_t zc_chapol_length(const struct zc_chapol *c, uint32_t seq, const unsigne
     uint32_t v;
 
     nonce(n, seq);
-    crypto_chacha20_djb(b, enc, 4, c->klen, n, 0);
+    zc_chacha20_djb(b, enc, 4, c->klen, n, 0);
     v = (uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 | (uint32_t)b[2] << 8 | b[3];
     zc_wipe(b, sizeof b);
     return v;
@@ -122,12 +130,12 @@ int zc_chapol_open(const struct zc_chapol *c, uint32_t seq, unsigned char *pkt, 
 
     nonce(n, seq);
     polykey(c, n, pk);
-    crypto_poly1305(t, pkt, len + 4, pk);
+    mac(t, pkt, len + 4, pk);
     zc_wipe(pk, sizeof pk);
     bad = crypto_verify16(t, tag);
     zc_wipe(t, sizeof t);
     if (bad)
         return -1;
-    crypto_chacha20_djb(pkt + 4, pkt + 4, len, c->kmain, n, 1);
+    zc_chacha20_djb(pkt + 4, pkt + 4, len, c->kmain, n, 1);
     return 0;
 }

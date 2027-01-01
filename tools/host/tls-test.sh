@@ -147,7 +147,7 @@ part_size() {
     lib=$("${tp}gcc" -mcpu=68060 -msoft-float -print-libgcc-file-name)
     rm -rf "$d"; mkdir -p "$d"
     objs=""
-    for f in $LIB_SRCS $CORE_SRCS; do
+    for f in $LIB_SRCS $CORE_SRCS crypto/zc/zc_chapoly68k.S; do
         o="$d/$(echo "$f" | tr / -).o"
         # shellcheck disable=SC2086
         "${tp}gcc" -m68020-60 -msoft-float -Os -ffunction-sections -fdata-sections -Wall $BRDEF $CINC \

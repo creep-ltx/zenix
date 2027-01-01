@@ -1106,3 +1106,31 @@ an estimate). The sizes are in the as-built lines below.
   sanitizer runs, which the scripts do by themselves, are still owed.
   `tools/zpkg-emu-test.sh k` (zpkg itself in FS-UAE: written, **not run yet**). **Not tested at all yet:** zenixboot
   reading the file, and zpkg writing it to the boot partition (a `sysupdate-test` across a hand-over).
+
+## ChaCha20-Poly1305 in assembler (2027-01-01)
+
+ssh, TLS 1.2 and 1.3 and the remote control all encrypt with ChaCha20-Poly1305, and none of their copies suited a
+68020: BearSSL's keeps the sixteen words in memory and multiplies in pieces of 13 bits, Monocypher's Poly1305 needs 32 x
+32 -> 64 bit products, which a 68060 has no instruction for and the compiler builds from four. Now there is one:
+`crypto/zc/zc_chapoly.c`, with the two inner loops in `zc_chapoly68k.S` (and in C for the tests on the PC). `zc_tls.c`,
+`zc_tls13s.c`, `zc_ssh.c` and the random generator of `zc.c` call it; BearSSL's and Monocypher's files stay as they were,
+and the keyring still uses Monocypher's XChaCha20 (small, seldom).
+
+- **ChaCha20:** fifteen of the sixteen words stay in registers through all twenty rounds. A quarter round wants its four
+  words in data registers, so two run there at a time and `exg` brings the next eight in; which registers change places
+  was found by a search, so that two rounds end as they began with memory touched twice.
+- **Poly1305:** four `mulu.w` for each 32 x 32 product, the sums kept in three parts so that only half of the additions
+  need a carry. One column is a loop shorter than the 68020's instruction cache (unrolled it took a quarter longer).
+- **Secrets:** no branch and no address depends on one, as before; what both put on the stack is cleared.
+
+`cryptotest time` on FS-UAE's stock A1200 (an emulator's figures), 16 KB:
+
+| | before | now |
+|---|---|---|
+| ssh's packets, sealing or opening | 16 KB/s | 40 KB/s |
+| ChaCha20 alone | 75 KB/s (Monocypher) | 119 KB/s |
+| Poly1305 alone | 20 KB/s (Monocypher) | 63 KB/s |
+
+Size: `ssh` and `wasabid` are 1 KB smaller each. **Tests:** `cryptotest` checks the RFC's vectors and compares with
+Monocypher for every length from 0 to 400 bytes at every alignment, with keys and data of ones and of single bits (where
+carries get lost), on the 68020, 030, 040 and 060; the PC's crypto, TLS and remote control tests run the C part.

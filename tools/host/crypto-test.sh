@@ -232,7 +232,7 @@ part_size() {
         d="$OUT/m68k-$opt"
         rm -rf "$d"; mkdir -p "$d"
         objs=""
-        for f in $LIB_SRCS $SSHC_SRCS; do
+        for f in $LIB_SRCS $SSHC_SRCS crypto/zc/zc_chapoly68k.S; do
             o="$d/$(echo "$f" | tr / -).o"
             # shellcheck disable=SC2086
             "${tp}gcc" -m68020-60 -msoft-float -$opt -ffunction-sections -fdata-sections -Wall $BRDEF $CINC \

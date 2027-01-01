@@ -2,6 +2,7 @@
 /* The TLS 1.2 client glue (DESIGN D21 3.3, 7.3, 8; zc_tls.h). No system calls; the transport is the caller's. */
 #include <string.h>
 #include "zc_tls.h"
+#include "zc_chapoly.h"
 #include "zc_verify.h"
 #include "../bearssl/src/inner.h"        /* br_ssl_engine_fail (as BearSSL's own ssl_io.c uses it) */
 
@@ -34,8 +35,8 @@ void zc_tls_init(struct zc_tls *t, unsigned char *iobuf, unsigned char *chain, u
     br_ssl_engine_set_prf_sha256(e, br_tls12_sha256_prf);
     br_ssl_engine_set_prf_sha384(e, br_tls12_sha384_prf);
     br_ssl_engine_set_chapol(e, &br_sslrec_in_chapol_vtable, &br_sslrec_out_chapol_vtable);
-    br_ssl_engine_set_chacha20(e, br_chacha20_ct_run);
-    br_ssl_engine_set_poly1305(e, br_poly1305_ctmul32_run);
+    br_ssl_engine_set_chacha20(e, zc_br_chacha20_run);
+    br_ssl_engine_set_poly1305(e, zc_br_poly1305_run);
     br_ssl_engine_set_gcm(e, &br_sslrec_in_gcm_vtable, &br_sslrec_out_gcm_vtable);
     br_ssl_engine_set_aes_ctr(e, &br_aes_ct_ctr_vtable);
     br_ssl_engine_set_ghash(e, br_ghash_ctmul32);

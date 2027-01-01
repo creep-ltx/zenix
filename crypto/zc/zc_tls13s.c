@@ -3,6 +3,7 @@
  * from the network is checked before it is used; a fault queues an alert and the state is dead. */
 #include <string.h>
 #include "zc_tls13s.h"
+#include "zc_chapoly.h"
 #include "zc_verify.h"
 #include "../monocypher/monocypher.h"
 #include "../monocypher/monocypher-ed25519.h"
@@ -85,35 +86,17 @@ static void nonce(const struct zt13_dir *d, uint8_t n[12])
     for (int i = 0; i < 8; i++)
         n[11 - i] ^= (uint8_t)(d->seq >> (8 * i));
 }
-static void tag(const uint8_t pk[32], const uint8_t *ad, uint32_t an, const uint8_t *c, uint32_t cn, uint8_t out[16])
-{
-    static const uint8_t zero[16];
-    uint8_t len[16];
-    crypto_poly1305_ctx p;
-    crypto_poly1305_init(&p, pk);
-    crypto_poly1305_update(&p, ad, an);
-    crypto_poly1305_update(&p, zero, (16 - an % 16) % 16);
-    crypto_poly1305_update(&p, c, cn);
-    crypto_poly1305_update(&p, zero, (16 - cn % 16) % 16);
-    for (int i = 0; i < 8; i++) {
-        len[i] = (uint8_t)((uint64_t)an >> (8 * i));
-        len[8 + i] = (uint8_t)((uint64_t)cn >> (8 * i));
-    }
-    crypto_poly1305_update(&p, len, 16);
-    crypto_poly1305_final(&p, out);
-}
 /* ciphertext c (cn bytes, then its 16-byte tag) under d, the header hdr as additional data: decrypted in place -> 0,
  * -1 a bad tag */
 static int open_rec(struct zt13_dir *d, const uint8_t hdr[5], uint8_t *c, uint32_t cn)
 {
-    uint8_t n[12], pk[64], t[16];
+    uint8_t n[12], pk[32], t[16];
     nonce(d, n);
-    memset(pk, 0, 64);
-    crypto_chacha20_ietf(pk, pk, 64, d->key, n, 0);
-    tag(pk, hdr, 5, c, cn, t);
+    zc_chacha20_ietf(pk, 0, 32, d->key, n, 0);
+    zc_chapoly_tag(pk, hdr, 5, c, cn, t);
     if (crypto_verify16(t, c + cn))
         return -1;
-    crypto_chacha20_ietf(c, c, cn, d->key, n, 1);
+    zc_chacha20_ietf(c, c, cn, d->key, n, 1);
     d->seq++;
     return 0;
 }
@@ -137,13 +120,12 @@ static int rec(struct zt13 *t, int ct, const uint8_t *p, uint32_t n)
     o[3] = (uint8_t)(len >> 8); o[4] = (uint8_t)len;
     memcpy(o + 5, p, n);
     if (t->wrenc) {
-        uint8_t nn[12], pk[64];
+        uint8_t nn[12], pk[32];
         o[5 + n] = (uint8_t)ct;
         nonce(&t->wr, nn);
-        memset(pk, 0, 64);
-        crypto_chacha20_ietf(pk, pk, 64, t->wr.key, nn, 0);
-        crypto_chacha20_ietf(o + 5, o + 5, n + 1, t->wr.key, nn, 1);
-        tag(pk, o, 5, o + 5, n + 1, o + 5 + n + 1);
+        zc_chacha20_ietf(pk, 0, 32, t->wr.key, nn, 0);
+        zc_chacha20_ietf(o + 5, o + 5, n + 1, t->wr.key, nn, 1);
+        zc_chapoly_tag(pk, o, 5, o + 5, n + 1, o + 5 + n + 1);
         t->wr.seq++;
     }
     t->outn += need;

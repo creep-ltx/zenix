@@ -1457,7 +1457,7 @@ times a handshake's arithmetic (an emulated stock A1200, FS-UAE at its own speed
 | ECDSA P-384 verify | 109.1 s | 54.4 s |
 | RSA-2048 verify (e 65537) | 7.2 s | 3.7 s |
 | RSA-4096 verify (e 65537) | 34.6 s | 14.4 s |
-| SHA-256, SHA-384, ChaCha20-Poly1305 | 30, 11, 16 KB/s | (the same) |
+| SHA-256, SHA-384, ChaCha20-Poly1305 | 30, 11, 16 KB/s | (the same; ChaCha20-Poly1305 40 KB/s since 2027-01-01, D21) |
 
 So a chain with a P-384 or RSA-4096 signature in it took minutes. What was done:
 - **Verification in variable time.** BearSSL's code is constant-time throughout, which signing needs and verifying

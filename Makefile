@@ -1373,7 +1373,10 @@ CRYPTO_O2 := crypto/monocypher/monocypher.c crypto/monocypher/monocypher-ed25519
 # from zc_clock's callback; newlib's headers would switch it on)
 CRYPTO_DEF := -DBR_LE_UNALIGNED=0 -DBR_BE_UNALIGNED=0 -DBR_USE_URANDOM=0 -DBR_USE_GETENTROPY=0 -DBR_USE_UNIX_TIME=0 \
               -Icrypto/bearssl/inc -Icrypto/bearssl/src -Icrypto/openssh
-CRYPTO_OBJS := $(patsubst %.c,$(BUILD)/cr/%.o,$(CRYPTO_SRCS))
+CRYPTO_OBJS := $(patsubst %.c,$(BUILD)/cr/%.o,$(CRYPTO_SRCS)) $(BUILD)/cr/crypto/zc/zc_chapoly68k.o
+$(BUILD)/cr/%.o: %.S
+	@mkdir -p $(dir $@)
+	$(CC) -m68020-60 -c $< -o $@
 $(BUILD)/cr/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) -m68020-60 -msoft-float -ffunction-sections -fdata-sections -fno-common -g $(CRYPTO_DEF) \
@@ -1402,7 +1405,7 @@ $(BUILD)/ssh-keygen.uelf: $(BUILD)/ssh-keygen.uo $(SSHOBJS) $(BUILD)/libcrypto.a
 STACK_ssh := 16384
 # ssh is a program with shared code (D13, D21 3.5: one copy of its ~100 KB for every session): pure builds of the
 # library, the core and telnet's filter (tools/purecc.sh), linked as ssh.pzx and installed as ssh (PUREAPPS)
-CRYPTO_POBJS := $(patsubst %.c,$(BUILD)/crp/%.o,$(CRYPTO_SRCS))
+CRYPTO_POBJS := $(patsubst %.c,$(BUILD)/crp/%.o,$(CRYPTO_SRCS)) $(BUILD)/cr/crypto/zc/zc_chapoly68k.o
 SSHPOBJS := $(SSHCORE:%=$(BUILD)/crp/net/ssh/%.o) $(patsubst %,$(BUILD)/crp/net/telnet/%.o,proto filter keys cp437)
 $(BUILD)/crp/%.o: %.c tools/purecc.sh
 	@mkdir -p $(dir $@)

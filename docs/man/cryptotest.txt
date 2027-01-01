@@ -14,13 +14,16 @@ DESCRIPTION
     this CPU: X25519 both ways (BearSSL's and Monocypher's, RFC 7748, the
     all-zero results refused), Ed25519 (RFC 8032), ChaCha20, Poly1305 and
     the AEAD (RFC 8439), SHA-256, SHA-512 and HMAC (FIPS 180, RFC 4231),
-    and ssh's chacha20-poly1305 packets. A wrong answer prints a FAIL
-    line; the last line is "cryptotest: N checks, F failed: ok" (or FAIL).
+    ssh's chacha20-poly1305 packets, and Zenix's own ChaCha20 and
+    Poly1305 against Monocypher's for 0 to 400 bytes. A wrong answer
+    prints a FAIL line; the last line is "cryptotest: N checks, F failed:
+    ok" (or FAIL).
 
     time [N] times each operation by the E-clock, the best of N runs (3
     when not given): BearSSL's and Monocypher's X25519 side by side,
     Ed25519 signing and verifying, chacha20-poly1305 sealing and opening
-    16 KB, SHA-256 of 16 KB.
+    16 KB, its two halves beside Monocypher's, SHA-256 and SHA-384 of
+    16 KB, and the signatures of a TLS handshake.
 
     mul times 100,000 muls.l and mulu.w multiplies with the operands 0,
     1, all ones and random, and says whether the time depends on them

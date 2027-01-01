@@ -2,6 +2,7 @@
 /* crypto/zc/: wiping and the per-process random generator (DESIGN D21 4.2, 5, 9.1) */
 #include <string.h>
 #include "zc.h"
+#include "zc_chapoly.h"
 #include "../monocypher/monocypher.h"
 
 void zc_wipe(void *p, size_t n)
@@ -33,7 +34,7 @@ static void refill(struct zc_rng *r)
     static const unsigned char zero8[8];
     unsigned char block[64];
 
-    crypto_chacha20_djb(block, 0, sizeof block, r->key, zero8, 0);
+    zc_chacha20_djb(block, 0, sizeof block, r->key, zero8, 0);
     memcpy(r->key, block, 32);
     memcpy(r->buf, block + 32, 32);
     zc_wipe(block, sizeof block);

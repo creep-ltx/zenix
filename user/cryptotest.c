@@ -5,12 +5,13 @@
  *                        the AEAD (RFC 8439), SHA-256/512 and HMAC (FIPS 180, RFC 4231), ssh's packet framing
  *   cryptotest time [N]  the time of each operation by the E-clock, the best of N runs (default 3): BearSSL's and
  *                        Monocypher's X25519 side by side, Ed25519 sign and verify, an ssh login's arithmetic,
- *                        chacha20-poly1305@openssh.com and SHA-256 in KB/s
+ *                        chacha20-poly1305@openssh.com, its halves and SHA-256 in KB/s
  *   cryptotest mul       the multiplier check of D21 9.2: 100,000 muls.l and mulu.w with operands 0, 1, all ones
  *                        and random; a time that depends on the operands is said
  * Emulator times are not the machine's: measure on the real A1200 and 060 (docs/a1200-checklist-network.md). */
 #include "libz.h"
 #include "../crypto/zc/zc.h"
+#include "../crypto/zc/zc_chapoly.h"
 #include "../crypto/zc/zc_verify.h"
 #include "../crypto/bearssl/inc/bearssl.h"
 #include "../crypto/monocypher/monocypher.h"
@@ -144,11 +145,21 @@ static void test_chacha_poly(void)
         br_chacha20_ct_run(v->key, v->nonce, v->counter, o, v->len);
         snprintf(msg, sizeof msg, "ChaCha20 BearSSL: RFC 8439 vector %u", i + 1);
         check(!memcmp(o, v->out, v->len), msg);
+        zc_chacha20_ietf(o, v->in, v->len, v->key, v->nonce, v->counter);
+        snprintf(msg, sizeof msg, "ChaCha20 Zenix: RFC 8439 vector %u", i + 1);
+        check(!memcmp(o, v->out, v->len), msg);
     }
     for (u32 i = 0; i < sizeof poly_vec / sizeof poly_vec[0]; i++) {
         const struct polyv *v = &poly_vec[i];
         crypto_poly1305(t, v->msg, v->len, v->key);
         snprintf(msg, sizeof msg, "Poly1305 Monocypher: RFC 8439 A.3 vector %u", i + 1);
+        check(!memcmp(t, v->tag, 16), msg);
+        struct zc_poly1305 p;
+        zc_poly1305_init(&p, v->key);
+        zc_poly1305_update(&p, v->msg, v->len / 3);
+        zc_poly1305_update(&p, (const unsigned char *)v->msg + v->len / 3, v->len - v->len / 3);
+        zc_poly1305_final(&p, t);
+        snprintf(msg, sizeof msg, "Poly1305 Zenix: RFC 8439 A.3 vector %u", i + 1);
         check(!memcmp(t, v->tag, 16), msg);
     }
     for (u32 i = 0; i < sizeof aead_vec / sizeof aead_vec[0]; i++) {
@@ -165,6 +176,39 @@ static void test_chacha_poly(void)
         snprintf(msg, sizeof msg, "AEAD Monocypher: RFC 8439 vector %u changed fails", i + 1);
         check(crypto_aead_read(&c, buf, v->tag, v->aad, v->aadlen, buf, v->len) != 0, msg);
     }
+}
+
+/* the assembler (crypto/zc/zc_chapoly68k.S) against Monocypher: every length up to 400 bytes at every alignment, and the
+ * values carries get lost at: keys and data of ones, and of a few bits */
+static void test_chapoly_same(void)
+{
+    static unsigned char in[412], a[412], b[412], k[32], n[12], t[16], t2[16];
+    u32 x = 0x2027, bad = 0, badp = 0;
+    for (u32 len = 0; len <= 400; len++) {
+        u32 kind = len % 5, off = (len / 5) & 3;
+        for (u32 i = 0; i < sizeof in + 44; i++) {
+            x = x * 1103515245u + 12345u;
+            unsigned char v = (unsigned char)(kind == 1 ? 0xFF : kind == 2 ? (x >> 24 & 7 ? 0xFF : 0xFE) : kind == 3 ? (x >> 24 & 7 ? 0 : 1) : x >> 16);
+            if (i < sizeof in) in[i] = v;
+            else if (i < sizeof in + 32) k[i - sizeof in] = v;
+            else n[i - sizeof in - 32] = v;
+        }
+        crypto_chacha20_ietf(a, in + off, len, k, n, x);
+        zc_chacha20_ietf(b, in + off, len, k, n, x);
+        bad += memcmp(a, b, len) != 0;
+        crypto_chacha20_djb(a, 0, len, k, n, x >> 8);
+        zc_chacha20_djb(b + off, 0, len, k, n, x >> 8);
+        bad += memcmp(a, b + off, len) != 0;
+        struct zc_poly1305 p;
+        crypto_poly1305(t, in + off, len, k);
+        zc_poly1305_init(&p, k);
+        zc_poly1305_update(&p, in + off, len / 4);
+        zc_poly1305_update(&p, in + off + len / 4, len - len / 4);
+        zc_poly1305_final(&p, t2);
+        badp += memcmp(t, t2, 16) != 0;
+    }
+    check(!bad, "ChaCha20 Zenix: the same as Monocypher's for 0 to 400 bytes");
+    check(!badp, "Poly1305 Zenix: the same as Monocypher's for 0 to 400 bytes");
 }
 
 static void test_sha_hmac(void)
@@ -275,6 +319,11 @@ static void times(int runs)
     buf[3] = 0x40; buf[2] = 0;                  /* a 16 KB packet */
     TIMED("chacha20-poly1305 seal 16 KB", 16384, zc_chapol_seal(&c, 1, buf, 16384, tag));
     TIMED("chacha20-poly1305 open 16 KB", 16384, zc_chapol_open(&c, 1, buf, 16384, tag));
+    struct zc_poly1305 po;
+    TIMED("ChaCha20 16 KB", 16384, zc_chacha20_ietf(buf, buf, 16384, key, key + 32, 1));
+    TIMED("ChaCha20 16 KB (Monocypher)", 16384, crypto_chacha20_ietf(buf, buf, 16384, key, key + 32, 1));
+    TIMED("Poly1305 16 KB", 16384, (zc_poly1305_init(&po, key), zc_poly1305_update(&po, buf, 16384), zc_poly1305_final(&po, tag)));
+    TIMED("Poly1305 16 KB (Monocypher)", 16384, crypto_poly1305(tag, buf, 16384, key));
     br_sha256_context s;
     TIMED("SHA-256 16 KB", 16384, (br_sha256_init(&s), br_sha256_update(&s, buf, 16384), br_sha256_out(&s, o)));
     zc_chapol_wipe(&c);
@@ -393,6 +442,7 @@ int main(int argc, char **argv)
     test_x25519();
     test_ed25519();
     test_chacha_poly();
+    test_chapoly_same();
     test_sha_hmac();
     test_ssh();
     dprintf(1, "cryptotest: %d checks, %d failed: %s\n", checks, fails, fails ? "FAIL" : "ok");
