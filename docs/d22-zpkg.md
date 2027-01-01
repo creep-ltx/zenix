@@ -514,7 +514,8 @@ decides.
 
 ### 7.3 Time on the stock A1200 (all *estimates*)
 
-The basis: SHA-256 about 1 ms per 64-byte block, 60 KB/s (D15 section 9); Ed25519 verification 6-9 s (D21 7.3); SLIP
+The basis: SHA-256 about 1 ms per 64-byte block, 60 KB/s (D15 section 9; measured 2027-01-01 with `sha256sum` on the
+14 MHz 68020: 43 KB/s, 57 KB/s since its rounds were rewritten); Ed25519 verification 6-9 s (D21 7.3); SLIP
 11.5 KB/s at most (the line; D19 measured 7-8.4 KB/s paced, in the emulator); inflating about 150 KB/s; a zup
 transaction's fixed cost 1-2 s; a spawn of zup 0.3-0.5 s.
 

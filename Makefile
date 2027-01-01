@@ -181,7 +181,7 @@ $(BUILD)/zenixboot-start.o: boot/zenixboot-start.S boot/handoff.S boot/handoff-c
 $(BUILD)/zenixboot.bo: boot/zenixboot.c boot/bootmem.h $(BUILD)/zpkgkeys.h crypto/zc/zc.h | $(BUILD)
 	$(CC) $(CFLAGS) -Os -I$(BUILD) -c $< -o $@
 $(BUILD)/zenixboot.bo: user/sha256.h
-$(BUILD)/sha256.bo: user/sha256.c user/sha256.h | $(BUILD)
+$(BUILD)/sha256.bo: user/sha256.c user/sha256.h user/bytes.h | $(BUILD)
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 $(BUILD)/zenixboot.elf: $(BUILD)/zenixboot-start.o $(BUILD)/zenixboot.bo $(BUILD)/sha256.bo $(BUILD)/libcrypto.a link/user.ld
 	$(CC) $(CFLAGS) -nostartfiles -T link/user.ld -Wl,--build-id=none -Wl,-q -Wl,--gc-sections \
@@ -514,7 +514,7 @@ $(BUILD)/gzip.uelf: $(BUILD)/gzip.uo $(BUILD)/miniz_tdef.uo $(BUILD)/miniz_tinfl
 
 # zup (DESIGN D15, /sbin/zup): inflate (miniz), SHA-256 (sha.c) and the package formats' parsers (zpkgfmt.c, D22 4.2:
 # one copy for zup, zpkg and the tests)
-$(BUILD)/sha256.uo $(BUILD)/sha256.po: user/sha256.h
+$(BUILD)/sha256.uo $(BUILD)/sha256.po: user/sha256.h user/bytes.h
 $(BUILD)/zpkgfmt.uo: user/zpkgfmt.c user/zpkgfmt.h user/sha256.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 $(BUILD)/zup.uo: user/zup.c user/zpkgfmt.h user/libz.h user/usys.h user/sha256.h kernel/fsproto.h | $(BUILD)

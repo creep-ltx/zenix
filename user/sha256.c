@@ -2,6 +2,7 @@
 /* SHA-256 (FIPS 180-4): one source for every user of it - the password hash (sha.c), sha256sum, zup, zenixboot (an
  * AmigaOS program) and the host test builds. Needs only memcpy and memset. user/sha256.h has the interface. */
 #include "sha256.h"
+#include "bytes.h"
 void *memcpy(void *d, const void *s, __SIZE_TYPE__ n);
 void *memset(void *d, int c, __SIZE_TYPE__ n);
 
@@ -14,21 +15,48 @@ static const unsigned int K[64] = {
     0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2 };
 #define ROR(x, n) (((x) >> (n)) | ((x) << (32 - (n))))
 
-static void block(unsigned int h[8], const unsigned char *p)
+/* One round. The sums turn one register three times (2, 11, 9 and 6, 5, 14 to the right) instead of three copies, maj
+ * keeps a ^ b for the next round, and eight rounds in a row name the variables round instead of moving them: on a
+ * 68020 at 14 MHz 512 KB take 9.1 s, the plain form took 11.8 */
+#define ROUND(a, b, c, d, e, f, g, h, k, x) do { \
+    unsigned int t = ROR(e, 14) ^ e; \
+    t = ROR(t, 5) ^ e; \
+    h += ROR(t, 6) + (g ^ (e & (f ^ g))) + (k) + (x); \
+    d += h; \
+    t = ROR(a, 9) ^ a; \
+    t = ROR(t, 11) ^ a; \
+    h += ROR(t, 2); \
+    t = a ^ b; \
+    bc &= t; \
+    h += bc ^ b; \
+    bc = t; \
+} while (0)
+
+static void block(unsigned int s[8], const unsigned char *p)
 {
-    unsigned int w[64], a, b, c, d, e, f, g, hh;
-    for (int i = 0; i < 16; i++) w[i] = (unsigned int)p[4*i] << 24 | (unsigned int)p[4*i+1] << 16 | (unsigned int)p[4*i+2] << 8 | p[4*i+3];
-    for (int i = 16; i < 64; i++) {
-        unsigned int s0 = ROR(w[i-15], 7) ^ ROR(w[i-15], 18) ^ (w[i-15] >> 3), s1 = ROR(w[i-2], 17) ^ ROR(w[i-2], 19) ^ (w[i-2] >> 10);
-        w[i] = w[i-16] + s0 + w[i-7] + s1;
+    unsigned int w[64], a, b, c, d, e, f, g, h, bc;
+    for (int i = 0; i < 16; i++) w[i] = be32(p + 4 * i);
+    for (unsigned int *q = w + 16; q < w + 64; q++) {
+        unsigned int x = q[-15], y = q[-2];
+        unsigned int s0 = ROR(ROR(x, 11) ^ x, 7) ^ (x >> 3), s1 = ROR(ROR(y, 2) ^ y, 17) ^ (y >> 10);
+        *q = q[-16] + s0 + q[-7] + s1;
     }
-    a = h[0]; b = h[1]; c = h[2]; d = h[3]; e = h[4]; f = h[5]; g = h[6]; hh = h[7];
-    for (int i = 0; i < 64; i++) {
-        unsigned int t1 = hh + (ROR(e, 6) ^ ROR(e, 11) ^ ROR(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i];
-        unsigned int t2 = (ROR(a, 2) ^ ROR(a, 13) ^ ROR(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
-        hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
-    }
-    h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+    a = s[0]; b = s[1]; c = s[2]; d = s[3]; e = s[4]; f = s[5]; g = s[6]; h = s[7];
+    bc = b ^ c;
+    const unsigned int *k = K, *q = w;
+    do {
+        ROUND(a, b, c, d, e, f, g, h, k[0], q[0]);
+        ROUND(h, a, b, c, d, e, f, g, k[1], q[1]);
+        ROUND(g, h, a, b, c, d, e, f, k[2], q[2]);
+        ROUND(f, g, h, a, b, c, d, e, k[3], q[3]);
+        ROUND(e, f, g, h, a, b, c, d, k[4], q[4]);
+        ROUND(d, e, f, g, h, a, b, c, k[5], q[5]);
+        ROUND(c, d, e, f, g, h, a, b, k[6], q[6]);
+        ROUND(b, c, d, e, f, g, h, a, k[7], q[7]);
+        k += 8;
+        q += 8;
+    } while (q < w + 64);
+    s[0] += a; s[1] += b; s[2] += c; s[3] += d; s[4] += e; s[5] += f; s[6] += g; s[7] += h;
 }
 
 /* streaming: init, any number of updates, final (zup hashes files and parts piece by piece) */
