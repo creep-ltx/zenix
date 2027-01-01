@@ -2704,8 +2704,9 @@ not_asked:
                 return;
             }
         if (on.e68)                     /* Emu68 z33 and later refuse the kernel too, as a 68040 does: the Pi's hardware (0xF2000000
-                                         * and up: RNG200, the card driver's) and every board are the kernel's own as well */
-            dtt1 = 0x00FFC000u | CM_INH;
+                                         * and up: RNG200, the card driver's) and every board are the kernel's own as well. It
+                                         * reads the mode for its count of the time alone, never for the memory */
+            dtt1 = 0x00FFC000u | CM_CB;
         win[0][0] = 0x0000C040u;        /* DTT0: the first 16 MB, inhibited, every access */
         win[0][1] = dtt1;
         win[0][2] = 0x00FFC000u;        /* ITT0: every address, cachable, every access */
