@@ -201,6 +201,11 @@ int main(int argc, char **argv)
     choose_cache(h, force);
     if (selftest) {
         r = gn_selftest(&g, dma, REGION, sys_ticks() * 2654435761u);
+        if (r == -ETIMEDOUT) {                  /* seen in some starts only, perhaps the PHY's clock while it negotiates: once more */
+            gn_log(&g, "self-test: nothing came back through the loopback: once more");
+            gn_sleep(10);
+            r = gn_selftest(&g, dma, REGION, sys_ticks() * 2654435761u);
+        }
         if (r == -EIO && cache_user) {
             gn_log(&g, "with the range opcodes from user mode the frames came back wrong: the kernel's cache calls");
             cache_user = 0;

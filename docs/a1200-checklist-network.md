@@ -53,6 +53,8 @@ genet: eth0: link up: 1000 Mbit/s, full duplex
 `[kernel] pid N (genet) killed: vector 11 ...` followed by `the range opcodes failed in user mode (status 139): the
 kernel's cache calls`. Both are fine: the second means Emu68 allows its cache instructions only inside the kernel, and
 the driver uses the kernel's calls (a little slower). **Note** the line, and the self-test line whatever it says.
+In some starts nothing comes back through the loopback (why is not known): the driver then says "once more" and tries again after 0.1 s;
+only when that is silent too does it take the kernel's calls.
 
 Then:
 ```

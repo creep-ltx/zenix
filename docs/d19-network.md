@@ -1335,7 +1335,7 @@ module itself (the carrier, the PiStorm32-lite, has the socket). Local choices:
 9. **A stuck send DMA** (frames out a second with no progress while the link is up) or an index that cannot be right:
    the driver resets and restarts the chip itself (the frames' tags back as errors, every buffer posted again, the
    link kept), logged; ending would cost a PHY renegotiation.
-10. **Waits**: MDIO 20 ms, the PHY's reset 500 ms, the DMA stopping 100 ms, the self-test 200 ms; each one logs what it
+10. **Waits**: MDIO 20 ms, the PHY's reset 500 ms, the DMA stopping 100 ms, the self-test 200 ms (a silent one is tried once more, 100 ms later); each one logs what it
    waited for. Short settling delays (10 us in Linux) are one tick (10 ms): the driver is in user mode, at start only.
 11. **The speed table's tools** (8.3; the checklist's step 7): `nettest -p ADDR` reaches the PC's test servers on the
    LAN (default 10.0.2.2), `-n BYTES` sets `slipget`'s size, and `tools/slip-host.py` listens on `SLIP_HOST_ADDR`

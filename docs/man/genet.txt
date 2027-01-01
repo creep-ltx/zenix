@@ -34,7 +34,8 @@ DESCRIPTION
     self-test then sends four frames to itself inside the chip and
     checks them byte by byte; if they come back wrong it uses the
     kernel's way, and if they are wrong that way too it refuses (the
-    DMA could not be trusted). The log says which way it took.
+    DMA could not be trusted). If none come back it tries once more,
+    then uses the kernel's way. The log says which way it took.
 
     Polled (no interrupts yet): it looks at the chip again at once
     while frames move, then after 10 ms, and every 20 ms when idle;
