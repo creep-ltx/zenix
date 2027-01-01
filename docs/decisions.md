@@ -741,3 +741,9 @@ filesystem, label and where each is mounted): "Yes, please."
 
 "Obviously programs should be allowed to use the hardware, in a safe way", to the question whether to add the blitter and sprites for native full-screen
 programs. A rule for Zenix from now on: an ordinary program may use the chips through calls that check it. Design: docs/d139-chips-for-programs.md.
+
+## 2027-01-01: another CPU from the boot menu (partner)
+
+"In the boot menu, it would be nice to have the ability to set cpu type and options, instead of having to go into wb all the time. Maybe I want to set a cpu
+and go into zenix.", and to the question whether to build the page as described (the key C, one restart straight to the chosen entry, nothing saved, only
+on the private Emu68): "Yes, build the CPU page for the boot menu". docs/man/bootmenu.txt, ANOTHER CPU.

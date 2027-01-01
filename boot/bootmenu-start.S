@@ -39,6 +39,31 @@ bm_os:
     movem.l (%sp)+,%d2-%d3/%a2/%a6
     rts
 
+/* u32 bm_super(void (*f)(void), u32 v): f in supervisor mode (exec's Supervisor()), v in d1; returns d0. Then what f may be:
+ * Emu68's own control registers, read (er_) and written (ew_). Only where bootmenu.c cpu_look() has found them. */
+    .globl  bm_super
+bm_super:
+    movem.l %a5-%a6,-(%sp)
+    move.l  12(%sp),%a5
+    move.l  16(%sp),%d1
+    move.l  4.w,%a6
+    jsr     -30(%a6)
+    movem.l (%sp)+,%a5-%a6
+    rts
+    .macro  EMUREG name, cr
+    .globl  er_\name, ew_\name
+er_\name: .word 0x4E7A, \cr           /* movec cr,d0 */
+    rte
+ew_\name: .word 0x4E7B, 0x1000 + \cr  /* movec d1,cr */
+    rte
+    .endm
+    EMUREG  ctrl, 0x1E0             /* bit 16 a 68040's and 68060's MMU is to be seen; bits 19-21 what this Emu68 can */
+    EMUREG  type, 0x1F4             /* the CPU: 31-16 after a restart, 15-0 now */
+    EMUREG  clock, 0x1F5            /* 19-0 kHz, 0 no limit; above them how slow its memory is */
+    EMUREG  ppc, 0x1F7              /* bit 0 a PowerPC after a restart, bit 1 now */
+    EMUREG  fast, 0x1F8             /* fast memory: 31-16 after a restart, 15-0 now: 0x8000 a limit, + MB */
+    EMUREG  tc, 0x003               /* (only read) */
+
 /* The serial port's receive interrupt (RBF, exec's SetIntVector: a0 the custom chips, a1 the ring, d0/d1/a5 free): the
  * byte into the ring, nothing more. The ring: a word head (written here), a word tail (bootmenu.c ser_poll), 1024
  * bytes (SR_SIZE); a full one drops the byte. */
