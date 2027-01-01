@@ -239,6 +239,7 @@ for s in $SETUPS; do
             "$(grep -aq '^ \* 1  Zenix$' $L && grep -aq '^   4  Shell$' $L && grep -aq '^Entry 1 (\*) starts in 60 s\.$' $L && echo ok || echo bad)"
         check "$s: noise and digits with Return choose nothing; a wrong line gets the hint" \
             "$([ "$(grep -a '^Starting ' $L | head -1)" = "Starting 3  Check..." ] && grep -aq '^Not understood: boot 1-4' $L && echo ok || echo bad)"
+        check "$s: nothing about another CPU on a machine that has only its own" "$(grep -aq '^CPU: \|^cpu WORDS' $L && echo bad || echo ok)"
         check "$s: what is typed is echoed; a burst arrives whole" "$(has $s '^stop$')"
         check "$s: the entries started are the ones asked for, in order (Backspace edits the line)" \
             "$([ "$(grep -a '^Starting ' $L | tr '\n' ' ')" = "Starting 3  Check... Starting 2  Fails... Starting 1  Zenix... " ] && echo ok || echo bad)"

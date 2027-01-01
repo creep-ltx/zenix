@@ -7,6 +7,7 @@
  *     reboots. Nothing is written to the disk; the next power-on or reset shows the menu again.
  *   - "run COMMAND": run an AmigaDOS command (zenixboot starts Zenix and does not come back).
  *   - "shell": leave the menu; the Startup-Sequence goes on (a rescue Shell).
+ * On an Emu68 that can be another CPU, the key C leads to a page where one is chosen for the next start.
  * The same menu is on the serial port (DESIGN D131): printed there once, answered by whole typed lines.
  * Freestanding (no C library): every AmigaOS call goes through bm_os. Built like zenixboot (Makefile). */
 
@@ -14,8 +15,8 @@ typedef unsigned long u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
 
-#define BM_VERSION "0.1b11"
-#define BM_DATE "29.12.2026"
+#define BM_VERSION "0.1b12"
+#define BM_DATE "01.01.2027"
 static const char version[] __attribute__((used, section(".text.start"))) = "$VER: bootmenu " BM_VERSION " (" BM_DATE ")";
 
 long bm_os(void *base, long lvo, long d0, long d1, long d2, long d3, long a0, long a1);
@@ -25,6 +26,7 @@ static void *DOSBase;
 extern u8 kt_blob[], kt_blob_end[], kt_memlist[], kt_tags[], kt_res[], kt_name[], kt_code[], kt_target[];
 extern u8 kt_oldmem[], kt_oldtag[];
 extern u8 sr_isr[];
+u32 bm_super(void (*f)(void), u32 v);
 
 /* exec.library */
 #define Forbid()            bm_os(SysBase, -132, 0, 0, 0, 0, 0, 0)
@@ -71,6 +73,7 @@ extern u8 sr_isr[];
 #define BOOTNOTE_MAGIC   0x5A4E5854u
 #define BOOTNOTE_AMIGAOS 1u
 #define BOOTNOTE_ZENIX   2u
+#define BOOTNOTE_ENTRY   0x10u                          /* + 1-9: that entry; only from the menu to itself (cpu_start) */
 
 #define MAXENTRY 9
 #define LINEMAX 80
@@ -162,12 +165,227 @@ static int read_conf(void)
     return nentries;
 }
 
+/* ---- another CPU ----
+ * A private Emu68 can be a 68020, 68030, 68040 or 68060, as fast as a real one, with or without FPU, MMU and a PowerPC,
+ * and with less fast memory. Its control registers say what it is now and what it will be after the next restart; it
+ * forgets them when the Raspberry Pi starts again (Ctrl-Amiga-Amiga, power off). Anywhere else cpu_can stays 0 and the
+ * menu is as it always was. The choice is written only when an entry is started (cpu_start), so looking costs nothing. */
+extern void er_ctrl(void), ew_ctrl(void), er_type(void), ew_type(void), er_clock(void), ew_clock(void), er_ppc(void),
+    ew_ppc(void), er_fast(void), ew_fast(void), er_tc(void);
+#define CAN_TYPE 0x080000u                              /* er_ctrl */
+#define CAN_PPC  0x100000u
+#define CAN_FAST 0x200000u
+#define CTRL_MMU 0x010000u
+#define T_NOFPU 0x100u                                  /* er_type: 0x20-0x60 and these */
+#define T_NOMMU 0x200u                                  /* a 68030 only */
+#define KHZ 0xFFFFFu
+
+static u32 cpu_can;
+struct cpu { u32 type, clock, mmu, ppc, fast; };        /* fast: MB, 0 all of it */
+static struct cpu cpu_now, cpu_want;                    /* as it is now (the clock and the MMU change without a restart) */
+
+/* the same as EmuCPU's AS, without the 68000 (an A1200's Kickstart does not start on one) */
+static const struct { const char *name, *label; u32 type, clock; } machines[] = {
+    { "full",      "Emu68 at full speed",          0x40,  0 },
+    { "a1200",     "A1200, chip memory only",      0x120, 14180u | 0x52000000u },
+    { "a1200fast", "A1200 with fast memory",       0x120, 14180u | 0x12000000u },
+    { "a1220",     "A1200, 68020 card and FPU",    0x20,  28360u | 0x12000000u },
+    { "a1230",     "A1200, 68030 card",            0x130, 50000u | 0x12000000u },
+    { "a1230fpu",  "A1200, 68030 card and FPU",    0x30,  50000u | 0x12000000u },
+    { "a3000",     "A3000",                        0x30,  25000u | 0x12800000u },
+    { "a4000030",  "A4000/030",                    0x330, 25000u | 0x12800000u },
+    { "a4000040",  "A4000/040",                    0x40,  25000u | 0x12C00000u },
+    { "a1240",     "A1200, 68040 card",            0x40,  40000u | 0x12000000u },
+    { "a1260",     "A1200, 68060 card",            0x60,  50000u },
+};
+#define MACHINES ((int)(sizeof machines / sizeof *machines))
+static const u32 speeds[] = { 7090, 14180, 16000, 20000, 25000, 28360, 33000, 40000, 50000, 66000, 75000, 80000, 100000, 0 };
+#define SPEEDS ((int)(sizeof speeds / sizeof *speeds))  /* the last: no limit */
+static const u16 fasts[] = { 1, 2, 4, 8, 16, 32, 64, 128, 0 };
+#define FASTS ((int)(sizeof fasts / sizeof *fasts))     /* the last: all */
+
+static char *app(char *p, const char *s) { while (*s) *p++ = *s++; *p = 0; return p; }
+static char *appn(char *p, u32 n) { if (n > 9) p = appn(p, n / 10); *p++ = (char)('0' + n % 10); *p = 0; return p; }
+static char *appmhz(char *p, u32 khz)
+{
+    p = appn(p, khz / 1000);
+    if (khz % 1000) {
+        *p++ = '.';
+        for (u32 d = 100; khz % (d * 10); d /= 10) *p++ = (char)('0' + khz / d % 10);
+        *p = 0;
+    }
+    return app(p, " MHz");
+}
+
+static u32 cpu_type(u32 t) { t &= 0xFFFF; return t & 0xFF ? t : t | 0x40; }     /* 0: as Emu68 comes, a 68040 */
+static u32 cpu_mb(u32 f) { return f & 0x8000 ? f & 0xFFF : 0; }
+/* what there is; what comes after a restart may be set already (EmuCPU), and then it is the choice to begin with */
+static void cpu_look(void)
+{
+    if (!OpenResource("devicetree.resource")) return;   /* Emu68's: without it these registers are not there to be read */
+    u32 c = bm_super(er_ctrl, 0);
+    if (!(c & CAN_TYPE)) return;
+    cpu_can = c;
+    if (*(u16 *)((u8 *)SysBase + 20) < 39) cpu_can &= ~CAN_PPC;         /* its library needs AmigaOS 3.0 */
+    u32 t = bm_super(er_type, 0), p = cpu_can & CAN_PPC ? bm_super(er_ppc, 0) : 0;
+    u32 f = cpu_can & CAN_FAST ? bm_super(er_fast, 0) : 0;
+    cpu_now.type = cpu_type(t);
+    cpu_now.clock = bm_super(er_clock, 0);
+    if (!(cpu_now.clock & KHZ)) cpu_now.clock = 0;
+    cpu_now.mmu = (c & CTRL_MMU) != 0;
+    cpu_now.ppc = p >> 1 & 1;
+    cpu_now.fast = cpu_mb(f);
+    cpu_want = cpu_now;
+    cpu_want.type = cpu_type(t >> 16);
+    cpu_want.ppc = p & 1;
+    cpu_want.fast = cpu_mb(f >> 16);
+}
+static int cpu_restart(void) { return cpu_want.type != cpu_now.type || cpu_want.ppc != cpu_now.ppc || cpu_want.fast != cpu_now.fast; }
+static int cpu_changed(void) { return cpu_restart() || cpu_want.clock != cpu_now.clock || cpu_want.mmu != cpu_now.mmu; }
+
+static void cpu_write(void)
+{
+    bm_super(ew_type, cpu_want.type);
+    if (cpu_can & CAN_PPC) bm_super(ew_ppc, cpu_want.ppc);
+    if (cpu_can & CAN_FAST) bm_super(ew_fast, cpu_want.fast ? cpu_want.fast | 0x8000u : 0);
+    bm_super(ew_clock, cpu_want.clock);
+    if (cpu_want.mmu || !(bm_super(er_tc, 0) & 0x8000)) {               /* one that is in use stays */
+        u32 c = bm_super(er_ctrl, 0) & 0x1FFFFFFFu;                     /* the top three do something when written */
+        bm_super(ew_ctrl, cpu_want.mmu ? c | CTRL_MMU : c & ~CTRL_MMU);
+    }
+}
+
+static int cpu_machine(void)
+{
+    for (int i = 0; i < MACHINES; i++)
+        if (machines[i].type == cpu_want.type && machines[i].clock == cpu_want.clock) return i;
+    return -1;
+}
+static void cpu_set_machine(int i) { cpu_want.type = machines[i].type; cpu_want.clock = machines[i].clock; }
+/* an accelerator with this CPU for an A1200: how fast, and how slow its memory */
+static u32 cpu_card(u32 type)
+{
+    u32 cpu = type & 0xFF, c = 0;
+    for (int i = 1; i < MACHINES; i++)
+        if (machines[i].type == cpu && machines[i].name[1] == '1') c = machines[i].clock;
+    return c;
+}
+static void cpu_set_khz(u32 khz)
+{
+    u32 above = cpu_want.clock ? cpu_want.clock & ~KHZ : cpu_card(cpu_want.type) & ~KHZ;
+    cpu_want.clock = khz ? above | khz : 0;
+}
+
+/* "68030 at 50 MHz, FPU, MMU, 8 MB fast" */
+static char *cpu_text(char *p, const struct cpu *c)
+{
+    u32 cpu = c->type & 0xFE;
+    p = appn(app(p, "680"), cpu == 0 ? 0 : (cpu >> 4) * 10);
+    p = c->clock ? appmhz(app(p, " at "), c->clock & KHZ) : app(p, " at full speed");
+    if (!(c->type & T_NOFPU)) p = app(p, ", FPU");
+    if (cpu == 0x30 ? !(c->type & T_NOMMU) : cpu >= 0x40 && c->mmu) p = app(p, ", MMU");
+    if (c->ppc) p = app(p, ", PowerPC");
+    if (c->fast) p = app(appn(app(p, ", "), c->fast), " MB fast");
+    return p;
+}
+
+enum { R_MACHINE, R_CPU, R_SPEED, R_FPU, R_MMU, R_PPC, R_FAST, ROWS };
+static const char *const row_name[ROWS] = { "Machine", "CPU", "Speed", "FPU", "MMU", "PowerPC", "Fast memory" };
+static int row_there(int row) { return row == R_PPC ? (cpu_can & CAN_PPC) != 0 : row == R_FAST ? (cpu_can & CAN_FAST) != 0 : 1; }
+static void row_text(char *p, int row)
+{
+    u32 cpu = cpu_want.type & 0xFE;
+    int m = cpu_machine();
+    *p = 0;
+    if (row == R_MACHINE) app(p, m < 0 ? "Own settings" : machines[m].label);
+    else if (row == R_CPU) appn(app(p, "680"), (cpu >> 4) * 10);
+    else if (row == R_SPEED) { if (cpu_want.clock) appmhz(p, cpu_want.clock & KHZ); else app(p, "Full speed"); }
+    else if (row == R_FPU) app(p, cpu_want.type & T_NOFPU ? "No" : "Yes");
+    else if (row == R_MMU) app(p, cpu < 0x30 ? "No (a 68020 has none)" : cpu == 0x30 ? (cpu_want.type & T_NOMMU ? "No" : "Yes") :
+                               cpu_want.mmu ? "Yes" : "Hidden from AmigaOS");
+    else if (row == R_PPC) app(p, cpu_want.ppc ? "Yes" : "No");
+    else if (cpu_want.fast) app(appn(p, cpu_want.fast), " MB");
+    else app(p, "All");
+}
+/* the row's next value (by 1) or the one before (by -1); the ends are ends */
+static void row_step(int row, int by)
+{
+    u32 cpu = cpu_want.type & 0xFE;
+    if (row == R_MACHINE) {
+        int m = cpu_machine() + by;
+        if (m >= 0 && m < MACHINES) cpu_set_machine(m);
+    } else if (row == R_CPU) {
+        u32 t = by > 0 ? (cpu == 0x40 ? 0x60 : cpu + 0x10) : cpu == 0x60 ? 0x40 : cpu - 0x10;
+        if (t < 0x20 || t > 0x60) return;
+        cpu_want.type = t;
+        if (cpu_want.clock) cpu_want.clock = cpu_card(t);
+    } else if (row == R_SPEED) {
+        u32 k = cpu_want.clock & KHZ;
+        if (by > 0 && k) {
+            int i = 0;
+            while (i < SPEEDS - 1 && speeds[i] <= k) i++;
+            cpu_set_khz(speeds[i]);
+        } else if (by < 0) {
+            int i = SPEEDS - 2;
+            while (i > 0 && k && speeds[i] >= k) i--;
+            if (!k || speeds[i] < k) cpu_set_khz(speeds[i]);
+        }
+    } else if (row == R_FPU) cpu_want.type ^= T_NOFPU;
+    else if (row == R_MMU) {
+        if (cpu == 0x30) cpu_want.type ^= T_NOMMU;
+        else if (cpu > 0x30) cpu_want.mmu ^= 1;
+    } else if (row == R_PPC) cpu_want.ppc ^= 1;
+    else {
+        int i = 0;
+        while (i < FASTS - 1 && fasts[i] < cpu_want.fast) i++;
+        if (!cpu_want.fast) i = FASTS - 1;
+        i += by;
+        if (i >= 0 && i < FASTS) cpu_want.fast = fasts[i];
+    }
+}
+/* the serial port's "cpu WORDS": a machine's name, mhz N|full, fpu, nofpu, mmu, nommu, ppc, noppc, fast N|all. 0: not understood,
+ * and nothing is changed */
+static int cpu_words(const char *l)
+{
+    struct cpu was = cpu_want;
+    for (l = skipsp(l); *l; l = skipsp(l)) {
+        int m = 0, ok = 1;
+        while (m < MACHINES && !startswith(l, machines[m].name)) m++;
+        if (m < MACHINES) cpu_set_machine(m);
+        else if (startswith(l, "fpu")) cpu_want.type &= ~T_NOFPU;
+        else if (startswith(l, "nofpu")) cpu_want.type |= T_NOFPU;
+        else if (startswith(l, "mmu")) { cpu_want.mmu = 1; cpu_want.type &= ~T_NOMMU; }
+        else if (startswith(l, "nommu")) { cpu_want.mmu = 0; if ((cpu_want.type & 0xFE) == 0x30) cpu_want.type |= T_NOMMU; }
+        else if (startswith(l, "ppc") && cpu_can & CAN_PPC) cpu_want.ppc = 1;
+        else if (startswith(l, "noppc")) cpu_want.ppc = 0;
+        else if (startswith(l, "mhz") || (startswith(l, "fast") && cpu_can & CAN_FAST)) {
+            int mhz = lower(*l) == 'm';
+            l = skipsp(l + (mhz ? 3 : 4));
+            int all = startswith(l, mhz ? "full" : "all"), n = all ? 0 : atoi_(l);
+            if (!all && (n < 1 || n > 999)) ok = 0;
+            else if (mhz) cpu_set_khz((u32)n * 1000u);
+            else cpu_want.fast = (u32)n;
+        } else ok = 0;
+        if (!ok) { cpu_want = was; return 0; }
+        while (*l && *l != ' ' && *l != '\t') l++;
+    }
+    return 1;
+}
+
 /* ---- the screen: the Shell window, drawn with the console's own control sequences ---- */
+static int redraw;                                      /* the console shows something else: clear it first */
+/* "C  CPU: 68040 at full speed, FPU"; "New CPU" for one that has been chosen and not started yet. The window has 61 columns */
+static void cpu_line(char *t)
+{
+    cpu_text(app(t, cpu_changed() ? "C  New CPU: " : "C  CPU: "), &cpu_want);
+}
+
 static void draw(int sel, int left)
 {
     static int drawn;
     /* the first time: clear the window and hide the cursor; later: go home and write over the same text, line by
      * line with "erase to the end of the line", so that a real display does not flash at every countdown second */
+    if (redraw) { drawn = 0; redraw = 0; }
     puts_(drawn ? "\x9b" "H" : "\x9b" "0 p\x9b" "H\x9b" "J");
     drawn = 1;
     puts_("\x9b" "K\n  \x9b" "1mBoot menu\x9b" "0m\x9b" "K\n\x9b" "K\n");
@@ -178,6 +396,7 @@ static void draw(int sel, int left)
         puts_(entries[i].label);
         puts_(" \x9b" "0m\x9b" "K\n");
     }
+    if (cpu_can) { char t[100]; cpu_line(t); puts_("\x9b" "K\n  "); puts_(t); puts_("\x9b" "K\n"); }
     puts_("\x9b" "K\n  Up/Down or 1-");
     putn(nentries);
     puts_(", Return to start.");
@@ -185,21 +404,22 @@ static void draw(int sel, int left)
     puts_("\x9b" "K");
 }
 
-/* A key: '1'..'9', 'U'p, 'D'own, '\r', or 0 when nothing came within us microseconds. */
+/* A key: '1'..'9', 'U'p, 'D'own, 'L'eft, 'R'ight, '\r', Esc (0x1b), or 0 when nothing came within us microseconds. */
 static int key(long in, long us)
 {
     u8 c;
     if (!WaitForChar(in, us)) return 0;
     if (Read(in, &c, 1) != 1) return 0;
     if (c == 0x1b) {                                    /* ESC [ A as well as CSI A */
-        if (!WaitForChar(in, 50000) || Read(in, &c, 1) != 1 || c != '[') return -1;
+        if (!WaitForChar(in, 50000)) return 0x1b;       /* Esc itself */
+        if (Read(in, &c, 1) != 1 || c != '[') return -1;
         c = 0x9b;
     }
     if (c == 0x9b) {
         u8 d = 0;
         while (WaitForChar(in, 50000) && Read(in, &d, 1) == 1)
             if (d >= 0x40 && d <= 0x7e) break;              /* the end of the sequence */
-        return d == 'A' ? 'U' : d == 'B' ? 'D' : -1;
+        return d == 'A' ? 'U' : d == 'B' ? 'D' : d == 'C' ? 'R' : d == 'D' ? 'L' : -1;
     }
     if (c == '\n') c = '\r';
     return c;
@@ -333,14 +553,21 @@ static void ser_menu(int sel, int left)
         ser_puts(" s.\n");
     } else
         ser_puts("\nThe countdown is stopped.\n");
+    if (cpu_can) {
+        static char t[100];
+        cpu_text(t, &cpu_want);
+        ser_puts("CPU: "); ser_puts(t); ser_puts(cpu_changed() ? ", from the next start\n" : "\n");
+    }
     ser_puts("Type a line and Return: boot N (start entry N), stop (the countdown), menu (again).\n");
+    if (cpu_can) ser_puts("cpu WORDS: another CPU, as cpu a1230fpu (docs/man/bootmenu.txt).\n");
 }
 
 /* the typed lines: 1..9 for "boot N", SER_STOP, SER_MENU, or 0 when no such line has come */
-enum { SER_STOP = 10, SER_MENU };
+enum { SER_STOP = 10, SER_MENU, SER_CPU };
 static int ser_command(const char *l)
 {
     l = skipsp(l);
+    if (cpu_can && startswith(l, "cpu")) return cpu_words(l + 3) ? SER_CPU : 0;
     int r = startswith(l, "boot") ? 1 : startswith(l, "stop") ? SER_STOP : startswith(l, "menu") ? SER_MENU : 0;
     if (!r) return 0;
     l = skipsp(l + 4);
@@ -353,7 +580,7 @@ static int ser_command(const char *l)
 }
 static int ser_poll(void)
 {
-    static char line[24];
+    static char line[64];
     static int len, over, cr;
     static u32 hinted;
     if (!ser_on) return 0;
@@ -393,6 +620,7 @@ static int ser_look(int *sel, int *left)
     if (!r) return 0;
     if (r == SER_MENU) { ser_menu(*sel, *left); return 0; }
     *left = -1;
+    if (r == SER_CPU) { ser_menu(*sel, -1); return 1; }
     if (r == SER_STOP) { ser_puts("The countdown is stopped.\n"); return 1; }
     *sel = r - 1;
     return 2;
@@ -494,7 +722,7 @@ static void gui_line(int row, const char *s, int inverse)
 
 static void gui_draw(int sel, int left)
 {
-    static char t[100];
+    static char t[120];
     int row = 1;
     gui_line(row++, "Boot menu", 0);
     gui_line(row++, "", 0);
@@ -506,6 +734,7 @@ static void gui_draw(int sel, int left)
         gui_line(row++, t, i == sel);
     }
     gui_line(row++, "", 0);
+    if (cpu_can) { cpu_line(t); gui_line(row++, t, 0); gui_line(row++, "", 0); }
     int n = 0;
     for (const char *s = "Up/Down or 1-"; *s; ) t[n++] = *s++;
     t[n++] = (char)('0' + nentries);
@@ -520,7 +749,7 @@ static void gui_draw(int sel, int left)
     gui_line(row, t, 0);
 }
 
-/* the next key from the window: '1'..'9', '\r', 'U', 'D', -1 for any other, 0 when there is none */
+/* the next key from the window: '1'..'9', '\r', 'U', 'D', 'L', 'R', Esc, -1 for any other, 0 when there is none */
 static int gui_key(void)
 {
     u8 *m;
@@ -531,7 +760,7 @@ static int gui_key(void)
         if (cls == IDCMP_VANILLAKEY)
             return code == '\n' ? '\r' : (int)code;
         if (cls == IDCMP_RAWKEY && !(code & 0x80))
-            return code == 0x4C ? 'U' : code == 0x4D ? 'D' : -1;
+            return code == 0x4C ? 'U' : code == 0x4D ? 'D' : code == 0x4E ? 'R' : code == 0x4F ? 'L' : -1;
     }
     return 0;
 }
@@ -580,6 +809,68 @@ static void menu_close(void)
     out = Output();
 }
 
+/* ---- the CPU page: Up/Down a row, Left/Right its value, Return keeps the choice, Esc leaves it as it was ---- */
+#define PAGE_ROWS 18
+static void page_line(int row, const char *s, int inverse)
+{
+    if (gui_win) { gui_line(row, s, inverse); return; }
+    if (row == 1) puts_("\x9b" "H");
+    puts_(inverse ? "\x9b" "K\n  \x9b" "7m" : "\x9b" "K\n  ");
+    puts_(s);
+    puts_("\x9b" "0m\x9b" "K");
+}
+static void page_draw(int sel)
+{
+    static char t[120];
+    int row = 1;
+    page_line(row++, "Which CPU", 0);
+    page_line(row++, "", 0);
+    for (int i = 0; i < ROWS; i++) {
+        if (!row_there(i)) continue;
+        char *p = app(app(t, " "), row_name[i]);
+        while (p < t + 15) *p++ = ' ';
+        row_text(p, i);
+        p += slen(p);
+        while (p < t + 46) *p++ = ' ';
+        *p = 0;
+        page_line(row++, t, i == sel);
+    }
+    page_line(row++, "", 0);
+    cpu_text(app(t, "Now:   "), &cpu_now);
+    page_line(row++, t, 0);
+    cpu_text(app(t, "Then:  "), &cpu_want);
+    page_line(row++, t, 0);
+    page_line(row++, cpu_restart() ? "The Amiga restarts once when an entry is started." : "", 0);
+    page_line(row++, "Ctrl-Amiga-Amiga or power off gives the normal CPU back.", 0);
+    page_line(row++, "", 0);
+    page_line(row++, "Up/Down, Left/Right. Return keeps the choice, Esc does not.", 0);
+}
+static void page_clear(void)
+{
+    if (gui_win) for (int i = 1; i <= PAGE_ROWS; i++) gui_line(i, "", 0);
+    else puts_("\x9b" "H\x9b" "J");
+    redraw = 1;
+}
+static void cpu_page(void)
+{
+    struct cpu was = cpu_want;
+    int sel = 0;
+    page_clear();
+    page_draw(sel);
+    for (;;) {
+        int k = gui_win ? gui_key() : key(menu_in(), 200000);
+        if (k == 0) { if (gui_win) bm_os(DOSBase, -198, 0, 2, 0, 0, 0, 0); continue; }      /* Delay(2) */
+        if (k == '\r') break;
+        if (k == 0x1b) { cpu_want = was; break; }
+        int to = sel + (k == 'D') - (k == 'U');
+        while (to > 0 && to < ROWS && !row_there(to)) to += k == 'D' ? 1 : -1;
+        if (to >= 0 && to < ROWS && row_there(to)) sel = to;
+        if (k == 'L' || k == 'R' || k == ' ') row_step(sel, k == 'L' ? -1 : 1);
+        page_draw(sel);
+    }
+    page_clear();
+}
+
 /* The menu runs at priority 21 while it is shown, above the disk tasks (their filesystems run at 10) and the input
  * handler (20): at boot those are busy mounting the other partitions and would otherwise leave it no time to draw or
  * answer a key for seconds (seen on the A1200: the countdown stood at 5 for 3 s, then jumped to 2). It only waits for
@@ -609,6 +900,7 @@ static int choose_gui(void)
         }
         left = -1;                                      /* any key stops the countdown */
         if (k == '\r') break;
+        if (cpu_can && (k == 'c' || k == 'C')) { cpu_page(); ser_menu(sel, left); }
         if (k == 'U' && sel > 0) sel--;
         else if (k == 'D' && sel < nentries - 1) sel++;
         else if (k >= '1' && k < '1' + nentries) { sel = k - '1'; gui_draw(sel, left); break; }
@@ -645,6 +937,7 @@ static int choose(void)
         }
         left = -1;                                      /* any key stops the countdown */
         if (k == '\r') break;
+        if (cpu_can && (k == 'c' || k == 'C')) { cpu_page(); ser_menu(sel, left); }
         if (k == 'U' && sel > 0) sel--;
         else if (k == 'D' && sel < nentries - 1) sel++;
         else if (k >= '1' && k < '1' + nentries) { sel = k - '1'; draw(sel, left); break; }
@@ -712,7 +1005,7 @@ static u32 note_take(void)
     if (a) {                                            /* else in use by AmigaOS: no note can be there */
         u32 *n = NOTE(a);
         if (n[0] == BOOTNOTE_MAGIC && n[2] == ~(BOOTNOTE_MAGIC + n[1]) &&
-            (n[1] == BOOTNOTE_AMIGAOS || n[1] == BOOTNOTE_ZENIX))
+            (n[1] == BOOTNOTE_AMIGAOS || n[1] == BOOTNOTE_ZENIX || (n[1] > BOOTNOTE_ENTRY && n[1] <= BOOTNOTE_ENTRY + MAXENTRY)))
             kind = n[1];
         n[0] = n[1] = n[2] = n[3] = 0;
         FreeMem(a, KLOG_AREA_SIZE);
@@ -739,9 +1032,10 @@ static long note_reboot(u32 kind)
     return 10;
 }
 
-/* the entry a note asks for: the first "partition" entry for AmigaOS, the first "run ...zenixboot" for Zenix */
+/* the entry a note asks for: the one with its number (cpu_start), else the first "partition" entry for AmigaOS, the first "run ...zenixboot" for Zenix */
 static int note_entry(u32 kind)
 {
+    if (kind > BOOTNOTE_ENTRY) return (int)(kind - BOOTNOTE_ENTRY) <= nentries ? (int)(kind - BOOTNOTE_ENTRY) - 1 : -1;
     for (int i = 0; i < nentries; i++) {
         if (kind == BOOTNOTE_AMIGAOS && entries[i].action == A_PARTITION)
             return i;
@@ -754,6 +1048,17 @@ static int note_entry(u32 kind)
         }
     }
     return -1;
+}
+
+/* before entry n is started: the CPU that was chosen. One that needs a restart: a partition is started by one anyway
+ * (boot_partition), for anything else the menu restarts with a note to itself. Returns when the entry can go on */
+static void cpu_start(int n)
+{
+    if (!cpu_can || !cpu_changed()) return;
+    int restart = cpu_restart();
+    cpu_write();
+    if (restart && entries[n].action != A_PARTITION) note_reboot(BOOTNOTE_ENTRY + 1 + (u32)n);
+    cpu_look();
 }
 
 /* the mouse button held (port 1): 0 left, 1 right, -1 none, or both (Kickstart's own Early Startup menu took those, and a
@@ -812,6 +1117,7 @@ long bm_main(void)
         return 5;
     }
     if (defchoice < 0 || defchoice >= nentries) defchoice = 0;
+    cpu_look();
     int asked = note_entry(note_take()), b = button_entry();    /* reboot amigaos / bootzenix: no menu this time */
     if (b >= 0) asked = b;                          /* a button held now says more than the note */
     menu_open();
@@ -832,6 +1138,7 @@ long bm_main(void)
         puts_("Starting ");
         puts_(e->label);
         puts_("...\n");
+        cpu_start((int)(e - entries));
         if (e->action != A_PARTITION)
             menu_close();                               /* the command or the rescue Shell gets the Shell's window */
         if (e->action == A_SHELL) break;
@@ -856,6 +1163,7 @@ long bm_main(void)
         ser_puts("Type menu or boot N, and Return.\n");
         long in = Input();
         int r = 0;
+        redraw = 1;
         SetMode(in, 1);
         while (r != SER_MENU && (r < 1 || r > nentries) && key(in, ser_on ? 40000 : 0x7fffffff) != '\r')
             r = ser_poll();

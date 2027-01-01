@@ -28,7 +28,9 @@ DESCRIPTION
     right one Zenix (the first "run ...zenixboot"). The file's LMB and
     RMB lines choose something else.
 
-    The same menu is on the serial port (THE SERIAL PORT below).
+    The same menu is on the serial port (THE SERIAL PORT below). On an
+    Emu68 that can be another CPU, the key C leads to a page where one is
+    chosen (ANOTHER CPU below).
 
     An entry does one of three things:
     partition NAME
@@ -50,6 +52,32 @@ DESCRIPTION
                 Shell stays open (a rescue Shell with Kickstart's own
                 commands).
 
+ANOTHER CPU
+    Only on a PiStorm whose Emu68 can change its CPU (the private one of
+    docs/d130-emu68-mmu.md); on any other Amiga, and on the public Emu68,
+    there is nothing of this. The line "C  CPU: ..." under the entries
+    says what the CPU is, and "C  New CPU: ..." what has been chosen. The
+    key C opens the page:
+        Machine     a whole machine at once: an A1200, one with a 68020,
+                    68030, 68040 or 68060 card, an A3000, an A4000, or
+                    Emu68 at full speed
+        CPU         68020, 68030, 68040, 68060
+        Speed       7.09 MHz to 100 MHz, or full speed
+        FPU, MMU    with or without. A 68040's and 68060's MMU can only be
+                    hidden from AmigaOS: Zenix finds it all the same
+        PowerPC     a second CPU beside it (Kickstart 3.0 or newer)
+        Fast memory how much of it there is to be: 1 to 128 MB, or all
+    Up/Down choose the row, Left/Right change it, Return keeps the choice
+    and Esc leaves everything as it was. Nothing happens before an entry
+    is started, AmigaOS or Zenix. Another CPU, PowerPC or amount of memory
+    needs a restart: the Amiga restarts once and goes straight on to that
+    entry (for a "run" or "shell" entry the menu leaves itself a note, as
+    in REBOOTING below). The speed and the hidden MMU need none.
+
+    The choice is not saved. It holds through restarts, AmigaOS's and
+    Zenix's; Ctrl-Amiga-Amiga or power off starts the Raspberry Pi again
+    and gives the normal CPU back.
+
 THE SERIAL PORT
     With a cable to another computer (115200 baud, 8 data bits, no
     parity, 1 stop bit: the rate of zenixboot's messages and of Zenix's
@@ -61,10 +89,16 @@ THE SERIAL PORT
         boot N      start entry N
         stop        stop the countdown
         menu        print the menu again
+        cpu WORDS   another CPU for the next start (ANOTHER CPU above):
+                    full, a1200, a1200fast, a1220, a1230, a1230fpu, a3000,
+                    a4000030, a4000040, a1240 or a1260, and after it, or
+                    alone, any of mhz N, mhz full, fpu, nofpu, mmu, nommu,
+                    ppc, noppc, fast N (MB), fast all. One wrong word and
+                    nothing is changed
 
     Anything else is ignored: noise on the line, digits or Return alone
     choose nothing and do not stop the countdown. A line that is none of
-    the three gets one line saying so, at most once a second. What is
+    these gets one line saying so, at most once a second. What is
     typed is echoed; Backspace works. The screen follows ("stop" takes
     the countdown away there too), and the keyboard works as before.
     Whichever way an entry is started, "Starting N LABEL..." is printed.
@@ -145,7 +179,10 @@ NOTES
     Kickstart 3.2.3, 2026-10-24: the menu, the reboot into DH0). The boot
     note both ways (bootzenix, reboot amigaos): verified in FS-UAE;
     both ways also on the A1200 (2026-10-24). The serial port: verified
-    in FS-UAE only (tools/zenixboot-test.sh, the menu-* setups).
+    in FS-UAE only (tools/zenixboot-test.sh, the menu-* setups). Another
+    CPU: verified in a PiStorm simulator only (QEMU, 2027-01-01: AmigaOS
+    as a 68030, Zenix as a 68030 and a 68060, the page and the serial
+    line), not yet on the A1200.
 
 FILES
     S:BootMenu.conf
