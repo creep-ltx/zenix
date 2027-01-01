@@ -350,26 +350,87 @@ extern void zs_Ret0(void);
 static const u16 ic_lvo[] = { 6, 12, 18, 24, 42, 48, 54, 72, 78, 84, 90, 96, 102, 108, 120, 126, 132, 138 };
 static void (*const ic_fn[])(void) = { zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0,
     zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0, zs_Ret0 };
-/* asl.library (16.41): it opens and gives requesters, and asking one is a Cancel: there are no windows to show it in */
-u32 c_AslAlloc(u32 type)
+/* asl.library (16.41): it opens and gives requesters, and asking one is a Cancel: there are no windows to show it in. A screen
+ * mode is the exception (16.51): the one the program suggests, else the machine's own lowres one, in the limits it
+ * sets, is chosen. ScreenModeRequester (libraries/asl.h): DisplayID 0, -Width 4, -Height 8, -Depth 12, OverscanType 14,
+ * AutoScroll 16, BitMapWidth 18, -Height 22; then ZINE's own: the type and the limits */
+struct asmr { u32 type, lo[3], hi[3]; };        /* width, height, depth: 0 no limit */
+#define ASMR(p) ((struct asmr *)((u8 *)(p) + 128))
+static void asl_tags(u8 *p, u32 *t)
+{
+    struct asmr *a = ASMR(p);
+    u32 *ti;
+    while (a->type == 2 && t && (ti = (u32 *)c_NextTagItem(&t))) {
+        u32 n = ti[0] - 0x80080000u, v = ti[1];
+        if (n >= 100 && n < 103)        /* ASLSM_InitialDisplayID, -Width, -Height */
+            *(u32 *)(p + 4 * (n - 100)) = v;
+        else if (n >= 103 && n < 106)   /* -Depth, -OverscanType, -AutoScroll */
+            *(u16 *)(p + 12 + 2 * (n - 103)) = (u16)v;
+        else if (n >= 116 && n < 122)   /* ASLSM_MinWidth, MaxWidth, MinHeight... */
+            (n & 1 ? a->hi : a->lo)[(n - 116) / 2] = v;
+    }
+}
+u32 c_AslAlloc(u32 type, u32 *tags)
 {
     u32 *p = (u32 *)c_AllocVec(160, MEMF_PUBLIC | MEMF_CLEAR);
     if (p && !type)
         p[1] = p[2] = (u32)"";          /* fr_File, fr_Drawer */
+    if (p) {
+        ASMR(p)->type = type;
+        p[0] = type == 2 ? ~0u : 0;
+        asl_tags((u8 *)p, tags);
+    }
     return (u32)p;
 }
-u32 c_AslAllocFile(void) { return c_AslAlloc(0); }
-u32 c_AslAsk(void)
+u32 c_AslAllocFile(void) { return c_AslAlloc(0, 0); }
+u32 c_ModeNotAvailable(u32 id);           /* bnext.c */
+static int asl_mode(u8 *p)
 {
-    static u8 said;
+    struct asmr *a = ASMR(p);
+    u32 id = *(u32 *)p, v[3];
+    if (id == ~0u || c_ModeNotAvailable(id))
+        id = Z.pal ? 0x21000 : 0x11000;
+    v[0] = *(u32 *)(p + 4), v[1] = *(u32 *)(p + 8), v[2] = *(u16 *)(p + 12);
+    if (!v[0])
+        v[0] = id & 0x8000 ? 640 : 320;
+    if (!v[1])
+        v[1] = (Z.pal ? 256u : 200u) << (id & 4 ? 1 : 0);
+    u32 most = Z.aga ? 8 : id & 0x8000 ? 4 : 6;
+    if (!v[2])
+        v[2] = most;
+    for (int i = 0; i < 3; i++) {
+        if (a->hi[i] && v[i] > a->hi[i]) v[i] = a->hi[i];
+        if (v[i] < a->lo[i]) v[i] = a->lo[i];
+    }
+    if (v[2] > most)
+        return 0;                       /* (more planes than the chips show: no such mode) */
+    *(u32 *)p = id;
+    *(u32 *)(p + 4) = *(u32 *)(p + 18) = v[0];
+    *(u32 *)(p + 8) = *(u32 *)(p + 22) = v[1];
+    *(u16 *)(p + 12) = (u16)v[2];
+    if (!*(u16 *)(p + 14))
+        *(u16 *)(p + 14) = 1;           /* OSCAN_TEXT */
+    return 1;
+}
+u32 c_AslAsk(u8 *p, u32 *tags)
+{
+    static u8 said, smsaid;
+    if (p && ASMR(p)->type == 2) {
+        asl_tags(p, tags);
+        if (asl_mode(p)) {
+            if (!smsaid++)
+                zb_say_text("ZINE: ", (u32)Z.blk->name, " asks for a screen mode: the one it suggests, or the standard one, chosen for it\n");
+            return 1;
+        }
+    }
     if (!said++)
         zb_say_text("ZINE: ", (u32)Z.blk->name, " asks with a requester: this mode shows none, answered Cancel\n");
     Z.ioerr = 0;                        /* (cancelled, not failed: the autodoc's) */
     return 0;
 }
-extern void zs_AslAlloc(void), zs_AslAllocFile(void), zs_AslFree(void), zs_AslAsk(void);
+extern void zs_AslAlloc(void), zs_AslAllocFile(void), zs_AslFree(void), zs_AslAsk(void), zs_AslAskFile(void);
 static const u16 al_lvo[] = { 30, 36, 42, 48, 54, 60, 78, 84 };
-static void (*const al_fn[])(void) = { zs_AslAllocFile, zs_AslFree, zs_AslAsk, zs_AslAlloc, zs_AslFree, zs_AslAsk, zs_Ret0, zs_Ret0 };
+static void (*const al_fn[])(void) = { zs_AslAllocFile, zs_AslFree, zs_AslAskFile, zs_AslAlloc, zs_AslFree, zs_AslAsk, zs_Ret0, zs_Ret0 };
 extern const u16 *const zb_df_lvo;      /* bfont.c (16.13) */
 extern void (*const *const zb_df_fn)(void);
 extern const u16 zb_df_n;

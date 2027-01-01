@@ -794,10 +794,11 @@ zb_putch:
     CF  zs_CopyMem, c_CopyMem, 3, %a0, %a1, %d0
     CF  zs_AllocVec, c_AllocVec, 2, %d0, %d1
     CF  zs_FreeVec, c_FreeVec, 1, %a1
-    CF  zs_AslAlloc, c_AslAlloc, 1, %d0
+    CF  zs_AslAlloc, c_AslAlloc, 2, %d0, %a0
     CF  zs_AslAllocFile, c_AslAllocFile, 0
     CF  zs_AslFree, c_FreeVec, 1, %a0
-    CF  zs_AslAsk, c_AslAsk, 0
+    CF  zs_AslAsk, c_AslAsk, 2, %a0, %a1
+    CF  zs_AslAskFile, c_AslAsk, 1, %a0
     CF  zs_CreatePool, c_CreatePool, 3, %d0, %d1, %d2
     CF  zs_DeletePool, c_DeletePool, 1, %a0
     CF  zs_AllocPooled, c_AllocPooled, 2, %a0, %d0

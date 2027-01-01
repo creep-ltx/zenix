@@ -2889,6 +2889,13 @@ cleanup. While somebody owns the blitter the nodes wait for `DisownBlitter`, in 
 
 **Checks:** `gcalls` "qblit", "selectoutput", "current time", "double click" (whole-machine mode).
 
+### 16.51 a screen mode is chosen (2027-01-01)
+Some demos ask with asl's screen mode requester before they begin, and end when it is cancelled, which is what ZINE answered to every requester (16.41). Now a screen mode is chosen for them:
+the one the program suggests (`ASLSM_InitialDisplayID`, width, height, depth), else the machine's own lowres one with all its planes, in the limits the program sets; ZINE says so once. A
+mode with more planes than the chips show is still a Cancel, and so are files and fonts.
+
+**Checks:** `gcalls` "asl screen mode" (whole-machine mode).
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

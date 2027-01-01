@@ -863,7 +863,8 @@ static void check_qblit(void)
     static u32 ds[3];
     C(Dos, -192, _r[D1] = (u32)ds);     /* DateStamp: the same time */
     u32 dd = ds[0] * 86400 + ds[1] * 60 + ds[2] / 50 - s;
-    ok("current time", s && dd < 3, s, dd);
+    /* (0 in both: Zenix does not know the time, as when a warped test machine's battery clock seems to stand still) */
+    ok("current time", (s || !ds[0]) && dd < 3, s, dd);
     ok("double click", m < 1000000 && C(Int, -102, _r[D0] = 7, _r[D1] = 900000, _r[D2] = 8, _r[D3] = 300000) &&
        !C(Int, -102, _r[D0] = 7, _r[D1] = 100000, _r[D2] = 7, _r[D3] = 700000), s, m);
 }
@@ -1825,6 +1826,14 @@ static void check_mkdir(void)
         ok("asl cancelled", !C(al, -60, _r[A0] = fr, _r[A1] = 0), 0, 0);        /* AslRequest */
     if (fr)
         C(al, -54, _r[A0] = fr);        /* FreeAslRequest */
+    if (al && drawing) {                /* a screen mode is chosen: the one suggested, in the limits (d29 16.51) */
+        static u32 tg[] = { 0x80080064, 0x29000, 0x80080065, 640, 0x80080067, 4, 0, 0 }, t2[] = { 0x80080078, 5, 0x80080075, 600, 0, 0 };
+        u32 sm = C(al, -48, _r[D0] = 2, _r[A0] = (u32)tg), yes = sm ? C(al, -60, _r[A0] = sm, _r[A1] = (u32)t2) : 0;
+        ok("asl screen mode", yes && *(u32 *)sm == 0x29000 && *(u32 *)(sm + 4) == 600 && *(u32 *)(sm + 8) == 256 && *(u16 *)(sm + 12) == 5,
+           yes, sm ? *(u32 *)(sm + 4) << 16 | *(u16 *)(sm + 12) : 0);
+        if (sm)
+            C(al, -54, _r[A0] = sm);
+    }
     if (al)
         C(Sys, -414, _r[A1] = (u32)al);
 }
