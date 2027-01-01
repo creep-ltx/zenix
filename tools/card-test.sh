@@ -22,6 +22,7 @@
 #         (displayd-zenith's own choice: the deepest the card has), Daylight and Undercity, then at 8 bits (the deep
 #         screen dithered into the fixed palette) as /etc/screen says; the card's memory dumped and compared with
 #         tools/zsmodel.py's model (16 bits: R5G6B5PC; 8 bits: every pixel's index); FS-UAE's screenshots kept
+#         ZENITH_CPU=68040-NOMMU: the same on a 68040 (dp_fill's MOVE16)
 #  login: D65 12.1: the graphical login on the card with `zdesk-card off` in /etc/screen: guest's Desktop session on the
 #         chipset (the display server started anew for it), Log out: the login screen on the card again; then with
 #         `desktop-card off`: the login screen on the chipset, guest's Zenith session on the card all the same
@@ -558,7 +559,7 @@ sleep 8
 send sync; dmesg | grep -E 'displayd: the card'; echo zenith-end-$((40+2))\r
 wait zenith-end-42 30
 EOS
-    ZENIX_FSUAE_SET="$CARD;cpu=68020;fast_memory=4096;zorro_iii_memory=16384" ZENIX_BUILD="$B" \
+    ZENIX_FSUAE_SET="$CARD;cpu=${ZENITH_CPU:-68020};fast_memory=4096;zorro_iii_memory=16384" ZENIX_BUILD="$B" \
         python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/$n.fs-uae" || exit 1
     ZOOMOUT=0 SHOT_LIMIT=2400 timeout -k 20 2600 python3 tools/shot.py "$OUT/$n.fs-uae" "$OUT/$n-script.txt" "$OUT/$n" \
         >/dev/null 2>&1

@@ -148,9 +148,13 @@ program at its next start, no restart). The checks the reviews asked for are in;
 - **Kept copies** (smart refresh, D38) of partly covered windows are deep too; their budget grows from 2 MB to a
   setting (`zenith-keep`, default an eighth of the free fast RAM at the server's start, at least 1 MB, at most 8 MB);
   past it a window is simple refresh, as today.
+- **Fills** (`dp_fill`) of 32 pixels or more across use `move16` on a 68040/68060 (2027-01-01): a copyback cache reads
+  each line in before `move.l` writes over it, `move16` only writes it. In memory only, never on the card. On Emu68 as
+  a 68060 of 50 MHz, in its simulator, 32,768 pixels: rows of 639 took 86 lines of 64 us and take 50, rows of 64 94
+  and 72, rows of 32 94 and 83. A comparison, not a real machine's time; not measured on a real 68040/68060.
 - **The push** (`dp_put`, deep.c): at the end of each pass of the main loop the damage rectangles (up to 16, merged
   as today) are converted into the card's format:
-  - A8R8G8B8: a straight long copy (`move.l`; `move16` on an 040/060 is not built); the other 32-bit orders (the
+  - A8R8G8B8: a straight long copy (`move.l`; `move16` gains little here: its source is not in the cache); the other 32-bit orders (the
     PiStorm's picture is B8G8R8A8) swapped in registers and written as one long a pixel, a run of one colour converted
     once (2027-01-01: until then four byte writes and a look at the format a pixel. On Emu68 as a 68060 of 50 MHz, in
     its simulator, 32,768 pixels: 762 lines of 64 us before; 177 of one colour and 206 of a picture with this and

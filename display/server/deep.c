@@ -72,11 +72,39 @@ static const dpx *shades(const struct dpmix *m)
     }
     return sh_c;
 }
+int dp_fast16;                          /* a 68040/68060: MOVE16 writes a line without reading it in first (displayd) */
+#if defined(__m68k__)
+/* n longs of the colour in ln (four lines, on a line's boundary) from p, in memory: whole lines by MOVE16. ln stays in
+ * the data cache, so a line costs its write alone; move.l makes a copyback cache read each line before it is written */
+static void fill16(dpx *p, dpx *ln, int n)
+{
+    int a = (int)(-(u32)p >> 2 & 3);
+    fill32(p, *ln, a);
+    p += a;
+    n -= a;
+    u32 k = (u32)n >> 4;
+    dpx *q = ln;
+    __asm__ volatile("nop\n1:\tmove16 (%1)+,(%0)+\n\tmove16 (%1)+,(%0)+\n\tmove16 (%1)+,(%0)+\n"
+                     "\tmove16 (%1)+,(%0)+\n\tlea -64(%1),%1\n\tsubq.l #1,%2\n\tbne.s 1b"
+                     : "+a"(p), "+a"(q), "+d"(k) : : "memory", "cc");
+    fill32(p, *ln, n & 15);
+}
+#endif
 void dp_fill(const struct dpmap *b, const struct fbr *r, dpx rgb)
 {
     rgb &= 0xFFFFFFu;
+    int w = r->x1 - r->x0;
+#if defined(__m68k__)
+    if (dp_fast16 && w >= 32) {         /* (19 longs at least: the way to a line's start and one round) */
+        dpx room[16 + 3], *ln = (dpx *)(((u32)room + 15) & ~15u);
+        fill32(ln, rgb, 16);
+        for (int y = r->y0; y < r->y1; y++)
+            fill16(at(b, r->x0, y), ln, w);
+        return;
+    }
+#endif
     for (int y = r->y0; y < r->y1; y++)
-        fill32(at(b, r->x0, y), rgb, r->x1 - r->x0);
+        fill32(at(b, r->x0, y), rgb, w);
 }
 
 /* dpy-speed: x * k / 255 rounded (dp_mul) for every byte x, a table for one k at a time (two kept: a see-through

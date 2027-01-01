@@ -17,6 +17,7 @@ struct dpmap { dpx *p; unsigned stride; };      /* pixel (x, y) at p[y * stride 
 static inline unsigned dp_mul(unsigned a, unsigned b) { unsigned t = a * b + 128; return (t + (t >> 8)) >> 8; }
 
 void dp_fill(const struct dpmap *b, const struct fbr *r, dpx rgb);
+extern int dp_fast16;                   /* 1: this CPU has MOVE16 (a 68040/68060): dp_fill uses it */
 void dp_blend(const struct dpmap *b, const struct fbr *r, dpx argb);   /* a fill blended over (A 0 nothing, 255 fill) */
 void dp_xor(const struct dpmap *b, const struct fbr *r, dpx rgb);      /* each pixel's bits xor rgb (an outline, a cursor) */
 /* r of d from (sx, sy) of s, also within one bitmap overlapping either way */
