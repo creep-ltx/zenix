@@ -39,6 +39,8 @@
 #define IDCMP_MOUSEMOVE 0x00000010u
 #define IDCMP_MENUPICK 0x00000100u
 #define IDCMP_RAWKEY 0x00000400u
+#define IDCMP_ACTIVEWINDOW 0x00040000u
+#define IDCMP_INACTIVEWINDOW 0x00080000u
 #define IDCMP_DELTAMOVE 0x00100000u
 #define IDCMP_VANILLAKEY 0x00200000u
 #define IDCMP_INTUITICKS 0x00400000u
@@ -148,6 +150,7 @@ u32 c_WaitForChar(u32 fh, u32 usec)
 /* ---- the windows (intuition: blibs.c's OpenWindow and CloseWindow tell us); the active one is the last opened or
  * the one ActivateWindow names ---- */
 static u8 *active(void) { return nwin ? wins[nwin - 1] : 0; }
+static u8 *told, *seen;                 /* the window told that it is active; the active one a frame ago (16.56) */
 
 static void set_active(u8 *w, int on)
 {
@@ -220,6 +223,8 @@ void zi_win_close(u8 *w)
     if (i < nwin) {
         int was = i == nwin - 1;
         set_active(w, 0);
+        if (told == w)
+            told = 0;
         for (; i + 1 < nwin; i++)
             wins[i] = wins[i + 1];
         nwin--;
@@ -401,6 +406,14 @@ static void intuition(u32 chain)
     u8 *w = active();
     u8 *scr = w ? (u8 *)W32(w, 46) : 0;
     s16 sw = scr ? W16(scr, 12) : 320, sh = scr ? W16(scr, 14) : 200;
+    if (w != told && w == seen) {       /* not in the frame it opened in: many ask for their messages just after */
+        if (told)
+            idcmp(told, IDCMP_INACTIVEWINDOW, 0, qual, 0);
+        if (w)
+            idcmp(w, IDCMP_ACTIVEWINDOW, 0, qual, 0);
+        told = w;
+    }
+    seen = w;
     int n = 0;
     for (u32 p = chain; p && n < 64; p = ((struct ie *)p)->next, n++) {
         if ((p & 1) || !c_TypeOfMem(p))

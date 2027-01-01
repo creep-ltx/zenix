@@ -2145,6 +2145,73 @@ static void check_page(void)
         n--, C(Sys, -210, _r[A1] = got[n], _r[D0] = size[n]);
     ok("the text's page", rows > 3 && has, rows, has);
 }
+/* d29 16.56: what MakeVPort and MrgCop leave in a View of the program's own, and the RKRM's double buffering with it: the
+ * lists of two pictures kept, the one to show put into the View; what is shown by the plane pointers in chip RAM */
+static u32 bpl1_has(u32 pl)
+{
+    const u16 *top = (const u16 *)*(u32 *)((u8 *)Sys + 62);
+    for (const u16 *l = (const u16 *)0x1000; l < top - 4; l++)
+        if (l[0] == 0xE0 && l[1] == pl >> 16 && l[2] == 0xE2 && l[3] == (pl & 0xffff))
+            return 1;
+    return 0;
+}
+static void check_viewlists(void)
+{
+    static u8 vw[20] __attribute__((aligned(4))), vp[40] __attribute__((aligned(4))), bm[2][40] __attribute__((aligned(4)));
+    static u32 ri[3];
+    u32 cm = C(Gfx, -570, _r[D0] = 2), pl[2], c[2] = { 0, 0 }, dsp = 0, sees = 0;
+    C(Gfx, -360, _r[A1] = (u32)vw);                     /* InitView, InitVPort */
+    C(Gfx, -204, _r[A0] = (u32)vp);
+    *(u32 *)vw = (u32)vp;
+    *(u32 *)(vp + 4) = cm, *(u16 *)(vp + 24) = 320, *(u16 *)(vp + 26) = 100, *(u32 *)(vp + 36) = (u32)ri;
+    for (int i = 0; i < 2; i++) {
+        pl[i] = C(Sys, -198, _r[D0] = 4000, _r[D1] = 0x10002);
+        C(Gfx, -390, _r[A0] = (u32)bm[i], _r[D0] = 1, _r[D1] = 320, _r[D2] = 100);      /* InitBitMap */
+        *(u32 *)(bm[i] + 8) = pl[i];
+        ri[1] = (u32)bm[i];
+        *(volatile u32 *)(vw + 4) = 0;
+        C(Gfx, -216, _r[A0] = (u32)vw, _r[A1] = (u32)vp);       /* MakeVPort, MrgCop */
+        dsp = *(volatile u32 *)(vp + 8);
+        C(Gfx, -210, _r[A1] = (u32)vw);
+        c[i] = *(volatile u32 *)(vw + 4);
+    }
+    for (int i = 0; i < 4 && c[0] && c[1]; i++) {       /* (the first's may stay in an old list too: the second's tells) */
+        *(volatile u32 *)(vw + 4) = c[i & 1];
+        C(Gfx, -222, _r[A1] = (u32)vw);                 /* LoadView */
+        C(Gfx, -270), C(Gfx, -270), C(Gfx, -270);       /* WaitTOF */
+        sees = sees << 2 | bpl1_has(pl[i & 1]) << 1 | bpl1_has(pl[~i & 1]);
+    }
+    C(Gfx, -222, _r[A1] = *(u32 *)(Int + 34) ? (u32)Int + 34 : 0);      /* intuition's View again */
+    C(Gfx, -540, _r[A0] = (u32)vp);                     /* FreeVPortCopLists, FreeCprList */
+    for (int i = 0; i < 2; i++)
+        if (c[i])
+            C(Gfx, -564, _r[A0] = c[i]);
+    ok("a view's lists", dsp && c[0] && c[1] && c[0] != c[1] && (sees & 0xee) == 0xaa && !*(volatile u32 *)(vp + 8), sees, dsp);
+    C(Gfx, -576, _r[A0] = cm);
+    for (int i = 0; i < 2; i++)
+        C(Sys, -210, _r[A1] = pl[i], _r[D0] = 4000);
+}
+/* d29 16.56: a window on no screen: a RastPort to draw with is there, and the message that the window is active comes */
+static void check_window(void)
+{
+    static u32 wt[] = { 0x80000066u, 100, 0x80000067u, 50, 0x8000006Au, 0x40000, 0 };
+    u8 *w = (u8 *)C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt);
+    u32 rp = w ? *(u32 *)(w + 50) : 0, cls = 0;
+    if (rp) {
+        C(Gfx, -240, _r[A1] = rp, _r[D0] = 1, _r[D1] = 1);      /* Move, Draw, RectFill: nothing is drawn */
+        C(Gfx, -246, _r[A1] = rp, _r[D0] = 20, _r[D1] = 20);
+        C(Gfx, -306, _r[A1] = rp, _r[D0] = 1, _r[D1] = 1, _r[D2] = 9, _r[D3] = 9);
+    }
+    for (int i = 0; w && i < 50 && !cls; i++) {
+        C(Gfx, -270);
+        u32 m = C(Sys, -372, _r[A0] = *(u32 *)(w + 86));
+        if (m)
+            cls = *(u32 *)(m + 20), C(Sys, -378, _r[A1] = m);
+    }
+    if (w)
+        C(Int, -72, _r[A0] = (u32)w);
+    ok("a window on no screen", rp && *(u32 *)(rp + 4) && cls == 0x40000, rp, cls);
+}
 int gmain(void)
 {
     __asm__ volatile("move.l 4.w,%0" : "=a"(Sys));
@@ -2200,6 +2267,8 @@ int gmain(void)
         check_d1();
         check_misc();
         check_screens();
+        check_viewlists();
+        check_window();
         u32 in = C(Dos, -54), wc = C(Dos, -204, _r[D1] = in, _r[D2] = 30000);
         ok("no key to wait for", !wc, in, wc);
         *(volatile u8 *)0xBFEA01 = 0;                       /* CIA-A's clock set back, as mod.not does (d29 9.7) */

@@ -2989,6 +2989,7 @@ void c_ScreenToBack(u8 *sc)
  * MaxCount 8; then "ZCPR", the screen and the BitMap its RasInfo shows now) is put there, else the record there is
  * renewed. LoadView of the View with such a record shows that BitMap (The Juggler's double buffer). */
 #define ZCPR 0x5A435052u
+#define CPRSZ 28                        /* (the last long: the offsets, for a View of the program's own, 16.56) */
 static void cpr_record(void)
 {
     u32 f = scr_top(), v = IB_VIEWLORD(Z.lib[3]);
@@ -2996,7 +2997,7 @@ static void cpr_record(void)
     if (!f)
         return;
     if (!c) {
-        c = (u32 *)zx_AllocMem(24, MEMF_PUBLIC | MEMF_CLEAR);
+        c = (u32 *)zx_AllocMem(CPRSZ, MEMF_PUBLIC | MEMF_CLEAR);
         if (!c)
             return;
         c[1] = ZBLANK;
@@ -3035,7 +3036,7 @@ void c_FreeCprList(u32 *c)
         if (*(u32 **)(v + ZO_View_LOFCprList) == c)
             *(u32 **)(v + ZO_View_LOFCprList) = 0;
         c[3] = 0;
-        zx_FreeMem((u32)c, 24);
+        zx_FreeMem((u32)c, CPRSZ);
     }
 }
 
@@ -3096,13 +3097,41 @@ static u32 *vras_take(const u8 *vp)
         *(u32 *)(vscr + SC_SIZEOF + ZSCR_EXTRA + 8) = to[2];    /* the offsets, from the next frame on */
     return to;
 }
+/* the record in a View of the program's own (MrgCop's, below), or 0 */
+static u32 *view_rec(const u8 *view)
+{
+    u32 *c = *(u32 *const *)(view + ZO_View_LOFCprList);
+    return c && !((u32)c & 1) && c_TypeOfMem((u32)c) && c[3] == ZCPR && c[4] == (u32)view ? c : 0;
+}
+/* MrgCop's part for such a View (16.56): its LOFCprList, and SHFCprList when it is interlaced, get a record of what its
+ * first ViewPort's MakeVPort read, as AmigaOS puts Copper lists there. Old programs look whether they are there, and
+ * the RKRM's double buffering keeps two and puts the one to show into the View before LoadView. */
+static void view_lists(u8 *view)
+{
+    const u32 *ri = vras_of(*(const u8 *const *)view);
+    for (int i = 0; ri && i < (*(const u16 *)(view + 16) & 4 ? 2 : 1); i++) {
+        u32 **at = (u32 **)(view + ZO_View_LOFCprList + 4 * i), *c = *at;
+        if (!c && (c = (u32 *)zx_AllocMem(CPRSZ, MEMF_PUBLIC | MEMF_CLEAR))) {
+            c[1] = ZBLANK;
+            c[3] = ZCPR;
+            c[4] = (u32)view;
+            *at = c;
+        }
+        if (c && !((u32)c & 1) && c_TypeOfMem((u32)c) && c[3] == ZCPR && c[4] == (u32)view)
+            c[5] = ri[1], c[6] = ri[2];
+    }
+}
 static int view_show(const u8 *view)
 {
     const u8 *vp = c_TypeOfMem((u32)view) ? *(const u8 *const *)view : 0;
     const u32 *ri = vp && c_TypeOfMem((u32)vp) ? vras_of(vp) : 0;
     if (!ri && vp && c_TypeOfMem((u32)vp))
         ri = *(const u32 *const *)(vp + VP_RasInfo);        /* (no MakeVPort: as it is now) */
-    const u8 *bm = ri && c_TypeOfMem((u32)ri) ? (const u8 *)ri[1] : 0;
+    const u32 *c = view_rec(view);      /* the record MrgCop made: what was to be shown then (16.56) */
+    u32 rec[3];
+    if (c && ri && c_TypeOfMem(c[5]))
+        rec[0] = 0, rec[1] = c[5], rec[2] = c[6], ri = rec;
+    const u8 *bm = ri && (ri == rec || c_TypeOfMem((u32)ri)) ? (const u8 *)ri[1] : 0;
     if (!bm || !c_TypeOfMem((u32)bm))
         return 0;
     if (!vscr && !(vscr = (u8 *)zx_AllocMem(SC_SIZEOF + ZSCR_EXTRA + 12, MEMF_PUBLIC | MEMF_CLEAR)))
@@ -3118,23 +3147,34 @@ static int view_show(const u8 *view)
     show_screen(vscr);
     return 1;
 }
-void c_MakeVPort(u32 view, u8 *vp)
+/* DspIns (8), where AmigaOS keeps the ViewPort's part of the Copper list: an empty CopList of ZINE's own. MoviePlayer takes
+ * 0 there for a display that could not be made (16.56). The answers of MakeVPort and MrgCop: 0, no error (V39) */
+u32 c_MakeVPort(u32 view, u8 *vp)
 {
+    static u32 dsp[10];
     (void)view;
     vras_take(vp);
+    if (vp && !((u32)vp & 1) && c_TypeOfMem((u32)vp) && !*(u32 *)(vp + 8))
+        *(u32 *)(vp + 8) = (u32)dsp;
     if (vp && Z.shown && vp == (u8 *)Z.shown + SC_ViewPort)
         show_screen((u8 *)Z.shown);
+    return 0;
 }
-void c_MrgCop(u32 view)
+u32 c_MrgCop(u32 view)
 {
+    if (view && !(view & 1) && view != IB_VIEWLORD(Z.lib[3]) && c_TypeOfMem(view))
+        view_lists((u8 *)view);
     if (Z.shown && (u32)vscr == Z.shown && view == *(u32 *)(Z.lib[1] + ZO_GfxBase_ActiView))
         view_show((const u8 *)view);
     else
         c_RethinkDisplay();
+    return 0;
 }
 void c_ScrollVPort(u8 *vp)
 {
-    vras_take(vp);
+    u32 *ri = vras_take(vp), v = *(u32 *)(Z.lib[1] + ZO_GfxBase_ActiView), *c;
+    if (ri && v && v != IB_VIEWLORD(Z.lib[3]) && c_TypeOfMem(v) && *(u32 *)v == (u32)vp && (c = view_rec((const u8 *)v)))
+        c[5] = ri[1], c[6] = ri[2];     /* (the shown View's lists, as AmigaOS writes into them) */
     if (vp && Z.shown && (vp == (u8 *)Z.shown + SC_ViewPort || ((u32)vscr == Z.shown && vp == vsrc)))
         zb_screen_frame();
 }
@@ -3662,6 +3702,7 @@ void c_DeleteMsgPort(u8 *mp)
  * WScreen 46, RPort 50; NewWindow: LeftEdge 0, TopEdge 2, Width 4, Height 6, IDCMPFlags 10, Flags 14, Screen 30; WA_
  * tags 0x80000063 + n (WA_Left 1, WA_Top 2, WA_Flags 8, WA_ReportMouse 0x23, WA_RMBTrap 0x27) ---- */
 #define WIN_SIZEOF 136
+#define WIN_ALL (WIN_SIZEOF + MP_SIZEOF + 100 + 40)        /* its port; a RastPort and an empty BitMap for a window on no screen */
 static u32 zb_wb_listed(void);
 u32 c_OpenWindowTagList(const u8 *nw, const u32 *tags)
 {
@@ -3699,7 +3740,7 @@ u32 c_OpenWindowTagList(const u8 *nw, const u32 *tags)
         if (tag == 0x80000086) fl = d ? fl | 0x200 : fl & ~0x200u;          /* WFLG_REPORTMOUSE */
         if (tag == 0x8000008A) fl = d ? fl | 0x10000 : fl & ~0x10000u;      /* WFLG_RMBTRAP */
     }
-    u8 *win = (u8 *)zx_AllocMem(WIN_SIZEOF + MP_SIZEOF, 1 << 16);
+    u8 *win = (u8 *)zx_AllocMem(WIN_ALL, 1 << 16);
     if (!win)
         return 0;
     if (!scr)
@@ -3708,6 +3749,13 @@ u32 c_OpenWindowTagList(const u8 *nw, const u32 *tags)
         if (!w) w = *(const u16 *)((const u8 *)scr + SC_Width);
         if (!h) h = *(const u16 *)((const u8 *)scr + SC_Height);
         *(u32 *)(win + 50) = scr + SC_RastPort;
+    } else {                            /* on the Workbench ZINE has not: a RastPort that draws nothing (16.56). With 0
+                                         * there MoviePlayer set a flag in the CPU's vectors */
+        u8 *rp = win + WIN_SIZEOF + MP_SIZEOF;
+        c_InitRastPort(rp);
+        c_InitBitMap(rp + 100, 0, (u16)(w ? w : 320), (u16)(h ? h : 200));
+        *(u32 *)(rp + 4) = (u32)rp + 100;
+        *(u32 *)(win + 50) = (u32)rp;
     }
     *(u16 *)(win + 8) = (u16)(w ? w : 320);
     *(u16 *)(win + 10) = (u16)(h ? h : 200);
@@ -3734,7 +3782,7 @@ void c_CloseWindow(u8 *win)
     u8 *mp = win + WIN_SIZEOF;
     if (mp[MP_SigBit] != 16)
         c_FreeSignal(mp[MP_SigBit]);
-    zx_FreeMem((u32)win, WIN_SIZEOF + MP_SIZEOF);
+    zx_FreeMem((u32)win, WIN_ALL);
 }
 /* SetMenuStrip(win a0, menu a1), ResetMenuStrip; ClearMenuStrip(win a0): the window keeps the strip, and nothing shows it */
 u32 c_SetMenuStrip(u8 *win, u32 menu)

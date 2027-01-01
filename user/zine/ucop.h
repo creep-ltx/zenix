@@ -91,6 +91,6 @@ void c_FreeVPortCopLists(u8 *vp)
         c_FreeCopList(*(u8 **)(ucl + 4));
         *(u32 *)(ucl + 4) = *(u32 *)(ucl + 8) = 0;
     }
-    if (vp)
-        *(u32 *)(vp + 20) = 0;
+    for (int i = 8; vp && i <= 20; i += 4)      /* DspIns, SprIns, ClrIns, UCopIns */
+        *(u32 *)(vp + i) = 0;
 }

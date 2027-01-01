@@ -2928,6 +2928,22 @@ intuition's View brings it back. It is only ever shown when the program itself p
 
 **Checks:** `gcalls` "the text's page" (whole machine: the letters on the page, and that its memory goes to a program that asks for all chip RAM); the three demos by their pictures.
 
+### 16.56 what old programs look at after MakeVPort, and a window on no screen (2027-01-01)
+Gold Disk's MoviePlayer (PSYCHO's Christmas demo) ended or stood black for three things AmigaOS has and ZINE had not:
+
+- **A View's lists.** `MakeVPort` puts something into the ViewPort's `DspIns`, `MrgCop` into the View's `LOFCprList` (and `SHFCprList` when it is interlaced); a program takes 0 there for a
+  failure. `DspIns` is now an empty list, and the View's are records of the BitMap and offsets `MakeVPort` read, as intuition's View had them (16.47). `LoadView` and `MrgCop` show the
+  record that is in the View, so the ROM Kernel Manual's double buffering (two kept lists, the one to show put into the View) works. Both calls answer 0, no error, as since V39.
+  `FreeVPortCopLists` clears all four of the ViewPort's lists.
+- **A window on no screen** (whole machine: there is no Workbench) had `RPort` 0. Programs draw through it unasked, and one flag set there changed a CPU vector at $20. It is a RastPort
+  with an empty BitMap now: drawing shows nothing.
+- **`IDCMP_ACTIVEWINDOW` and `IDCMP_INACTIVEWINDOW`** are sent, a frame after the window became the active one or stopped being it.
+
+Found on the way, not ZINE's: Silicontation multiplies a polygon's top line, which can be negative, as an unsigned number and so writes about 10 MB past its picture. Where that lands depends on
+where it was loaded; here it is the custom chips' mirror, and its display and interrupts go off.
+
+**Checks:** `gcalls` "a view's lists" and "a window on no screen" (whole machine); the Christmas demo by its pictures.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts
