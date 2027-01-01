@@ -336,6 +336,19 @@ static void out_put(void *u, u32 c)
 /* a command Execute runs (16.11) may have its own: Z.cur_in, Z.cur_out (0: the console's) */
 u32 c_Output(void) { return Z.cur_out ? Z.cur_out : Z.out_fh; }
 u32 c_Input(void) { return Z.cur_in ? Z.cur_in : Z.in_fh; }
+/* SelectInput(fh d1) (-294), SelectOutput(fh d1) (-300), V36 (16.50): the one until now answered */
+u32 c_SelectInput(u32 fh)
+{
+    u32 old = c_Input();
+    Z.cur_in = fh == Z.in_fh ? 0 : fh;
+    return old;
+}
+u32 c_SelectOutput(u32 fh)
+{
+    u32 old = c_Output();
+    Z.cur_out = fh == Z.out_fh ? 0 : fh;
+    return old;
+}
 u32 c_IoErr(void) { return Z.ioerr; }
 
 u32 c_SetIoErr(u32 e)
@@ -2323,6 +2336,8 @@ u32 c_VPrintf(const char *f, const u8 *argv)
     return c_VFPrintf(c_Output(), f, argv);
 }
 
+u32 c_WriteChars(const char *b, u32 n) { return c_Write(c_Output(), b, (s32)n); }
+u32 c_SetVBuf(void) { return 0; }       /* done: nothing is buffered */
 u32 c_Flush(u32 fh) { (void)fh; return 1; }
 
 /* Delay: 50 ticks a second, counted in beam lines (313 a tick: 15,625 lines a second on PAL, 15,734 on NTSC) */
@@ -2341,7 +2356,12 @@ void c_OwnBlitter(void)
     Z.blitter = 1;
 }
 
-void c_DisownBlitter(void) { Z.blitter = 0; }
+void zb_qblit_run(void);
+void c_DisownBlitter(void)
+{
+    Z.blitter = 0;
+    zb_qblit_run();                     /* the blits QBlit got meanwhile (bnext.c, 16.50) */
+}
 
 u32 c_VBeamPos(void)
 {
@@ -3919,7 +3939,7 @@ F(Open); F(Close); F(Seek); F(LoadSeg); F(UnLoadSeg);
 F(DoIO); F(SendIO); F(CheckIO); F(WaitIO); F(AbortIO);
 F(TimerBeginIO); F(TimerAbortIO); F(AddTime); F(SubTime); F(CmpTime); F(ReadEClock); F(GetSysTime);
 F(GetMsg); F(PutMsg); F(ReplyMsg); F(WaitPort); F(CreateMsgPort); F(DeleteMsgPort);
-F(ScreenToBack); F(ShowTitle); F(FreeCprList); F(UCopperListInit); F(CMove); F(CWait); F(CBump); F(FreeCopList); F(FreeVPortCopLists); F(FindDisplayInfo); F(GfxNew); F(GfxFree); F(GfxAssociate); F(GfxLookUp); F(OpenMonitor); F(CloseMonitor); F(NextDisplayInfo); F(GetDisplayInfoData); F(OpenWindowTagList); F(OpenWindow); F(CloseWindow); F(ModifyIDCMP); F(SetMenuStrip); F(ClearMenuStrip); F(SetPointer); F(ViewPortAddress);
+F(ScreenToBack); F(ShowTitle); F(FreeCprList); F(UCopperListInit); F(CMove); F(CWait); F(CBump); F(FreeCopList); F(FreeVPortCopLists); F(FindDisplayInfo); F(GfxNew); F(GfxFree); F(GfxAssociate); F(GfxLookUp); F(OpenMonitor); F(CloseMonitor); F(QBlit); F(QBSBlit); F(SelectInput); F(SelectOutput); F(SetVBuf); F(WriteChars); F(CurrentTime); F(DoubleClick); F(NextDisplayInfo); F(GetDisplayInfoData); F(OpenWindowTagList); F(OpenWindow); F(CloseWindow); F(ModifyIDCMP); F(SetMenuStrip); F(ClearMenuStrip); F(SetPointer); F(ViewPortAddress);
 F(LoadRGB32); F(SetRGB32); F(OpenScreenTagList); F(OpenScreen); F(CloseScreen); F(ScreenToFront);
 F(LoadView); F(WaitTOF); F(WaitBlit); F(OwnBlitter); F(DisownBlitter); F(VBeamPos); F(SetRGB4); F(LoadRGB4);
 F(Output); F(Input); F(Write); F(Read); F(PutStr); F(VPrintf); F(VFPrintf); F(FPuts); F(FPutC); F(Flush); F(IoErr);
@@ -3977,7 +3997,7 @@ static const u16 gfx_lvo[] = { 192, 222, 228, 270, 288, 384, 456, 462, 390, 492,
     72, 78, 66, 474, 54, 60, 240, 342, 348, 354, 306, 234, 888, 960, 1050,
     792, 798, 300, 408, 414, 246, 336, 708, 588, 216, 210, 966, 972, 942,
     570, 576, 582, 630, 996, 900, 204, 360, 402, 324, 318, 564, 726, 732, 756, 594, 372, 378, 366, 546, 540,
-    420, 426, 930, 1020, 1026, 1032, 660, 666, 672, 702, 714, 720 };
+    420, 426, 930, 1020, 1026, 1032, 660, 666, 672, 702, 714, 720, 276, 294 };
 static void (*const gfx_fn[])(void) = { zs_LoadRGB4, zs_LoadView, zs_WaitBlit, zs_WaitTOF, zs_SetRGB4, zs_VBeamPos,
     zs_OwnBlitter, zs_DisownBlitter, zs_InitBitMap, zs_AllocRaster, zs_FreeRaster, zs_AllocBitMap, zs_FreeBitMap,
     zs_LoadRGB32, zs_SetRGB32, zs_InitRastPort,
@@ -3989,12 +4009,13 @@ static void (*const gfx_fn[])(void) = { zs_LoadRGB4, zs_LoadView, zs_WaitBlit, z
     zs_WaitBOVP, zs_WritePixel, zs_ReadPixel, zs_FreeCprList, zs_FindDisplayInfo, zs_NextDisplayInfo,
     zs_GetDisplayInfoData, zs_UCopperListInit, zs_CMove, zs_CWait, zs_CBump, zs_FreeCopList, zs_FreeVPortCopLists,
     zs_ChangeSprite, zs_MoveSprite, zs_GetExtSpriteA, zs_AllocSpriteDataA, zs_ChangeExtSpriteA, zs_FreeSpriteData,
-    zs_GfxNew, zs_GfxFree, zs_GfxAssociate, zs_GfxLookUp, zs_OpenMonitor, zs_CloseMonitor };
+    zs_GfxNew, zs_GfxFree, zs_GfxAssociate, zs_GfxLookUp, zs_OpenMonitor, zs_CloseMonitor,
+    zs_QBlit, zs_QBSBlit };
 static const u16 dos_lvo[] = { 78, 42, 48, 54, 60, 132, 144, 198, 312, 342, 354, 360, 462, 948, 954, 30, 36, 66, 150,
     156, 222, 72, 216, 324, 330, 576, 534, 798, 858, 228, 234,
     84, 90, 96, 102, 108, 114, 126, 210, 192, 372, 378, 384, 390, 402, 420, 870, 876, 882, 468, 474, 498, 138,
     738, 654, 660, 666, 690, 684, 642, 648, 174, 240, 186, 180, 396, 306, 318, 336,
-    612, 618, 624, 630, 636, 606, 600, 594, 120, 204, 564, 558 };
+    612, 618, 624, 630, 636, 606, 600, 594, 120, 204, 564, 558, 294, 300, 366, 942 };
 static void (*const dos_fn[])(void) = { zs_Rename, zs_Read, zs_Write, zs_Input, zs_Output, zs_IoErr, zx_Exit, zs_Delay,
     zs_FPutC, zs_FPuts, zs_VFPrintf, zs_Flush, zs_SetIoErr, zs_PutStr, zs_VPrintf, zs_Open, zs_Close, zs_Seek,
     zs_LoadSeg, zs_UnLoadSeg, zs_Execute, zs_DeleteFile, zs_IsInteractive, zs_FRead, zs_FWrite, zs_GetProgramName,
@@ -4005,11 +4026,12 @@ static void (*const dos_fn[])(void) = { zs_Rename, zs_Read, zs_Write, zs_Input, 
     zs_UnLockDosList, zs_LockDosList, zs_NextDosEntry, zs_FindDosEntry, zs_GetDeviceProc, zs_FreeDeviceProc,
     zs_DeviceProc, zs_DoPkt, zs_SetAttr, zs_SetAttr, zs_SetAttr, zs_FGetC, zs_UnGetC, zs_FGets,
     zs_AssignLock, zs_AssignPath, zs_AssignPath, zs_AssignAdd, zs_RemAssignList, zs_SystemTagList,
-    zs_GetProgramDir, zs_SetProgramDir, zs_CreateDir, zs_WaitForChar, zs_GetCurrentDirName, zs_SetCurrentDirName };
+    zs_GetProgramDir, zs_SetProgramDir, zs_CreateDir, zs_WaitForChar, zs_GetCurrentDirName, zs_SetCurrentDirName,
+    zs_SelectInput, zs_SelectOutput, zs_SetVBuf, zs_WriteChars };
 static const u16 int_lvo[] = { 30, 792, 78, 210, 612, 198, 66, 252, 246, 606, 204, 72, 150, 270, 60, 300,
     510, 516, 426, 768, 774, 780,
     474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294, 282, 348, 330, 264, 702, 54, 126, 132,
-    414, 420 };
+    414, 420, 84, 96, 102 };
 static void (*const int_fn[])(void) = { zs_rts,    /* (OpenIntuition: it is open) */
     zs_MoveScreen, /* (ScreenPosition: as MoveScreen, no answer) */ zs_CloseWorkBench, zs_OpenWorkBench, zs_OpenScreenTagList, zs_OpenScreen,
     zs_CloseScreen, zs_ScreenToFront, zs_ScreenToBack, zs_OpenWindowTagList, zs_OpenWindow, zs_CloseWindow,
@@ -4020,7 +4042,8 @@ static void (*const int_fn[])(void) = { zs_rts,    /* (OpenIntuition: it is open
     zs_FreeRemember, zs_DrawBorder, zs_EasyRequestArgs, zs_RethinkDisplay, zs_RethinkDisplay, zs_MakeScreen,
     zs_MoveScreen, zs_ViewAddress, zs_ShowTitle, zs_AutoRequest, zs_IntuiTextLength,
     zs_SetMenuStrip, zs_SetMenuStrip, zs_ClearMenuStrip, zs_GetPrefs, zs_GetPrefs,
-    zs_rts, zs_rts };     /* (LockIBase, UnlockIBase: one program, nothing to lock) */
+    zs_rts, zs_rts,       /* (LockIBase, UnlockIBase: one program, nothing to lock) */
+    zs_CurrentTime, zs_rts /* (DisplayBeep) */, zs_DoubleClick };
 _Static_assert(sizeof exec_lvo / 2 == sizeof exec_fn / sizeof exec_fn[0], "exec table");
 _Static_assert(sizeof gfx_lvo / 2 == sizeof gfx_fn / sizeof gfx_fn[0], "graphics table");
 _Static_assert(sizeof dos_lvo / 2 == sizeof dos_fn / sizeof dos_fn[0], "dos table");
@@ -4085,10 +4108,17 @@ static u32 hz(void) { return Z.pal ? 50 : 60; }
 u32 zb_ticks50(void) { u32 t = ticks(); return Z.pal ? t : t / 6 * 5 + t % 6 * 5 / 6; }    /* in 1/50 s */
 void zb_say(const char *s) { zb_out(s, slen(s)); }
 
+/* the time as GetSysTime, CurrentTime and a timer request's answer have it: seconds since 1978-01-01, as DateStamp (Zenix's
+ * clock at the hand-over and the frames since) */
+static u32 tv_base(void)
+{
+    u32 now = ((const struct zv_hdr *)Z.a.vol)->now;
+    return now > 252460800u ? now - 252460800u : 0;
+}
 static void tv_now(u32 *tv)
 {
     u32 t = ticks();
-    tv[0] = t / hz();
+    tv[0] = tv_base() + t / hz();
     tv[1] = (t % hz()) * (1000000u / hz());
 }
 
@@ -4173,7 +4203,8 @@ void c_TimerBeginIO(u8 *io)
             }
             n = unit == 3 ? q : q > now ? q - now : 0;
         } else {
-            n = tv[0] > 0x7FFFFFFFu / hz() ? 0x7FFFFFFFu : tv[0] * hz() + (tv[1] % 1000000u * hz() + 999999u) / 1000000u;
+            u32 sec = unit != 2 ? tv[0] : tv[0] > tv_base() ? tv[0] - tv_base() : 0;
+            n = sec > 0x7FFFFFFFu / hz() ? 0x7FFFFFFFu : sec * hz() + (tv[1] % 1000000u * hz() + 999999u) / 1000000u;
             if (unit == 2)
                 n = n > now ? n - now : 0;
         }

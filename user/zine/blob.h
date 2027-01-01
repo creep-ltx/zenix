@@ -224,6 +224,7 @@ void zi_beginio(u8 *io);
 void zi_abort(u8 *io);
 int zi_pending(u8 *io);
 void c_GetSysTime(u32 *tv);
+u32 c_VBeamPos(void);
 /* btrack.c (d138 9.4): trackdisk.device on the images of a set of disks that starts from its boot block */
 extern u32 zb_td_base;                  /* 0: there is none */
 void zb_td_init(u32 base);

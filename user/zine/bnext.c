@@ -842,3 +842,66 @@ void c_WaitBOVP(const u8 *vp)
     }
 }
 
+/* QBlit(node a1) (-276), QBSBlit(node a1) (-294) (16.50; hardware/blit.h: the next node 0, the function 4, a flag byte
+ * 8 with CLEANUP $40, the beam line 12, the cleanup function 14): the function is called with the node in a1 and the
+ * chips in a0 when the blitter is free, again after each blit it starts until it answers 0, then the cleanup function.
+ * AmigaOS does so from the blitter's interrupt, beside the program; here it is done before the call returns, or, while
+ * somebody owns the blitter, when DisownBlitter gives it back. QBSBlit first waits for the beam to pass the line, at most
+ * a frame. A node queued meanwhile (by such a function, or an interrupt) comes after */
+static u8 *qb_first, *qb_last;
+static u8 qb_on;
+void zb_qblit_run(void)
+{
+    for (;;) {
+        u16 s = zt_dis();
+        u8 *n = qb_on || Z.blitter ? 0 : qb_first;
+        if (n) {
+            qb_first = *(u8 **)n;
+            qb_on = 1;
+        }
+        zt_en(s);
+        if (!n)
+            return;
+        u32 flag = n[8], clean = *(u32 *)(n + 14);
+        do
+            zb_waitblit();
+        while (zb_call(*(u32 *)(n + 4), (u32)n, 0));
+        zb_waitblit();
+        if ((flag & 0x40) && clean)
+            zb_call(clean, (u32)n, 0);
+        qb_on = 0;
+    }
+}
+void c_QBlit(u8 *n)
+{
+    u16 s = zt_dis();
+    *(u32 *)n = 0;
+    if (qb_first)
+        *(u8 **)qb_last = n;
+    else
+        qb_first = n;
+    qb_last = n;
+    zt_en(s);
+    zb_qblit_run();
+}
+void c_QBSBlit(u8 *n)
+{
+    s32 at = *(const s16 *)(n + 12), last = (s32)c_VBeamPos(), l = last;
+    for (u32 it = 0; it < 400000u && l < at && l >= last; it++)
+        last = l, l = (s32)c_VBeamPos();
+    c_QBlit(n);
+}
+
+/* intuition CurrentTime(seconds a0, micros a1) (-84), DoubleClick(s d0, m d1, s d2, m d3) (-102): half a second, the
+ * Preferences' usual time */
+void c_CurrentTime(u32 *s, u32 *m)
+{
+    u32 tv[2];
+    c_GetSysTime(tv);
+    *s = tv[0], *m = tv[1];
+}
+u32 c_DoubleClick(u32 s0, u32 m0, u32 s1, u32 m1)
+{
+    u32 d = s1 - s0;
+    return d < 2 && d * 1000000u + m1 - m0 <= 500000u;
+}

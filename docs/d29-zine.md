@@ -2878,6 +2878,17 @@ BitMap as if it were alone, so that the last plane's bit won in all of them and 
 
 **Checks:** `gcalls` "interleaved drawing" (both modes).
 
+### 16.50 queued blits, a chosen output, the time with its date (2027-01-01)
+Three of the next 27 demos stopped at a call ZINE lacked, and play now: Spalva (graphics `QBlit`), gRp's 0 Divide remix (dos `SelectOutput`) and Industry's Kindergarden (dos `WriteChars`). Added
+with them: `QBSBlit`, `SelectInput`, `SetVBuf` (nothing is buffered), intuition `CurrentTime`, `DoubleClick` (half a second) and `DisplayBeep` (nothing is shown or heard).
+
+**`QBlit` is done before it returns.** AmigaOS calls the node's function from the blitter's interrupt, beside the program; ZINE calls it at once, again after each blit until it answers 0, then the
+cleanup. While somebody owns the blitter the nodes wait for `DisownBlitter`, in their order. A program gains no time by queueing here, but its blits come in the order it counts on.
+
+**`GetSysTime` counted from the program's start;** it gives the date and time now (seconds since 1978, as `DateStamp`), and a timer request that waits until a time takes the same.
+
+**Checks:** `gcalls` "qblit", "selectoutput", "current time", "double click" (whole-machine mode).
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

@@ -833,6 +833,40 @@ static void check_interleaved(void)
     ok("interleaved drawing", how == (32u << 16 | 24) && apart == 8 && fl == 12 && !bad, how, bad << 8 | fl);
     C(Gfx, -924, _r[A0] = a), C(Gfx, -924, _r[A0] = f);
 }
+/* QBlit, whole-machine mode only (d29 16.50): the function called until it answers 0, here the third time, the chips in a0;
+ * then the cleanup; nothing while the blitter is owned. SelectOutput, WriteChars, CurrentTime and DoubleClick there too */
+asm(".text\n.globl qbfn\nqbfn: addq.l #1,20(%a1)\n cmp.l #0xDFF000,%a0\n beq.s 1f\n add.l #100,20(%a1)\n"
+    "1: cmp.l #3,20(%a1)\n sne %d0\n and.l #1,%d0\n rts\n.globl qbcl\nqbcl: addq.l #1,24(%a1)\n rts\n");
+static void check_qblit(void)
+{
+    extern void qbfn(void), qbcl(void);
+    static u8 n[2][28];
+    for (int i = 0; i < 2; i++)
+        *(u32 *)(n[i] + 4) = (u32)qbfn, n[i][8] = i ? 0 : 0x40, *(u16 *)(n[i] + 12) = 200, *(u32 *)(n[i] + 14) = (u32)qbcl;
+    C(Gfx, -456), C(Gfx, -276, _r[A1] = (u32)n[0]), C(Gfx, -276, _r[A1] = (u32)n[1]);
+    u32 held = *(u32 *)(n[0] + 20) + *(u32 *)(n[1] + 20);
+    C(Gfx, -462);
+    u32 a = *(u32 *)(n[0] + 20) << 16 | *(u32 *)(n[0] + 24) << 12 | *(u32 *)(n[1] + 20) << 4 | *(u32 *)(n[1] + 24);
+    *(u32 *)(n[1] + 20) = 0;
+    C(Gfx, -294, _r[A1] = (u32)n[1]);
+    ok("qblit", !held && a == 0x31030 && *(u32 *)(n[1] + 20) == 3, held, a);
+    u32 fh = open("T:gcalls.q", 1006), old = C(Dos, -300, _r[D1] = fh), w = C(Dos, -942, _r[D1] = (u32)"abcd", _r[D2] = 3);
+    C(Dos, -948, _r[D1] = (u32)"ef");
+    u32 back = C(Dos, -300, _r[D1] = old);
+    char b[8];
+    close(fh), fh = open("T:gcalls.q", 1005);
+    s32 k = get(fh, b, 8);
+    close(fh), C(Dos, -72, _r[D1] = (u32)"T:gcalls.q");
+    ok("selectoutput", old && back != old && w == 3 && k == 5 && !differ(b, "abcef", 5), w, (u32)k);
+    u32 s = 0, m = ~0u;
+    C(Int, -84, _r[A0] = (u32)&s, _r[A1] = (u32)&m);
+    static u32 ds[3];
+    C(Dos, -192, _r[D1] = (u32)ds);     /* DateStamp: the same time */
+    u32 dd = ds[0] * 86400 + ds[1] * 60 + ds[2] / 50 - s;
+    ok("current time", s && dd < 3, s, dd);
+    ok("double click", m < 1000000 && C(Int, -102, _r[D0] = 7, _r[D1] = 900000, _r[D2] = 8, _r[D3] = 300000) &&
+       !C(Int, -102, _r[D0] = 7, _r[D1] = 100000, _r[D2] = 7, _r[D3] = 700000), s, m);
+}
 /* DrawImage: PlanePick, PlaneOnOff, a width that is no whole word, and the RastPort left as it was (22.19) */
 static void check_image(void)
 {
@@ -2054,6 +2088,7 @@ int gmain(void)
         check_readargs();
         check_sprites();
         check_pot();
+        check_qblit();
         check_intserver();
         if (!drawing)
             check_cutcopy();

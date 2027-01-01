@@ -925,6 +925,14 @@ zs_AllocBitMap:
     CF  zs_FPuts, c_FPuts, 2, %d1, %d2
     CF  zs_FPutC, c_FPutC, 2, %d1, %d2
     CF  zs_Flush, c_Flush, 1, %d1
+    CFDD zs_SelectInput, c_SelectInput, 1, %d1
+    CFDD zs_SelectOutput, c_SelectOutput, 1, %d1
+    CF  zs_SetVBuf, c_SetVBuf, 0
+    CF  zs_WriteChars, c_WriteChars, 2, %d1, %d2
+    CFK zs_QBlit, %d0-%d1/%a0-%a1, c_QBlit, 1, %a1
+    CFK zs_QBSBlit, %d0-%d1/%a0-%a1, c_QBSBlit, 1, %a1
+    CF  zs_CurrentTime, c_CurrentTime, 2, %a0, %a1
+    CF  zs_DoubleClick, c_DoubleClick, 4, %d0, %d1, %d2, %d3
     CFDD zs_IoErr, c_IoErr, 0
     CFDD zs_SetIoErr, c_SetIoErr, 1, %d1
     CF  zs_Delay, c_Delay, 1, %d1
