@@ -255,6 +255,12 @@ static void test_hunk(void)
               "hunk: the cruncher's form loaded, its second hunk empty and relocated to");
         if (!r)
             free_all(s2, 2, &a);
+        memcpy(F, k2, dat);             /* what follows looks like a program that starts at hunk 0 (Zodiac): data all the same */
+        FL = dat;
+        L(HUNK_HEADER); L(0); L(1); L(0); L(0); L(1); L(HUNK_CODE); L(1); L(0x4e754e75); L(HUNK_END);
+        r = zh_check(F, FL, "zodiac", &inf, msg, sizeof msg);
+        CHECK(r == 0 && !msg[0] && inf.nhunks == 2 && inf.end == dat && inf.nodes == 0 && inf.node_max == 0,
+              "hunk: a program joined on after the cruncher's table is data (%s)", msg);
         memcpy(F, k2, dat);             /* ended by the file after its first hunk: the second, of size 0, is empty (Textra) */
         FL = dat - 12;
         r = zh_check(F, FL, "short", &inf, msg, sizeof msg);

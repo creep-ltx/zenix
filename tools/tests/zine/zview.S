@@ -260,6 +260,8 @@ ptab: .word 448, 200, 96, 28, 0x8000, 2, 448, 0, 0
     .long 0x008E40A1, 0x009008A1, 0x00920038, 0x009400B0, 0x010244BB, 0x01080018, 0
     .word 320, 200, 0, -20, 0, 4, 320, 0, 0
     .long 0x008E1D81, 0x0090E0C1, 0x00920038, 0x009400B0, 0x01020000, 0x01080000, 0
+    .word 320, 100, 0, 14, 8, 4, 320, 0, 0      /* a double scan: rows, place doubled; each row fetched twice (16.68) */
+    .long 0x008E4881, 0x009010C1, 0x00920038, 0x009400B0, 0x01020000, 0x0108FFD8, 0
     .word 0
     .balign 4
 V:   .space 32

@@ -1131,6 +1131,34 @@ static void check_colours(void)
         C(Gfx, -576, _r[A0] = cm);
     ok("default colours", cm && s && !bad, s, bad);
 }
+/* a new screen's pens and colours, as AmigaOS 3.1 makes them (d29 16.68) */
+static void check_newscreen(void)
+{
+    static const u32 c32[] = { 2 << 16 | 1, 0x44444444, 0x55555555, 0x66666666, 0x77777777, 0x88888888, 0x99999999, 0 };
+    static const s16 cs[] = { 1, 4, 5, 6, 2, 15, 14, 13, -1, 0, 0, 0 };
+    u32 bad = 0, rgb[6];
+    for (u32 k = 0; k < 2; k++) {
+        u32 tg[] = { 0x80000025, 4, 0x80000026, 5, 0x80000027, 6, k ? 0x80000043 : 0x80000029, k ? (u32)c32 : (u32)cs, 0 };
+        u32 s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)tg);
+        if (!s) {
+            bad |= 1;
+            continue;
+        }
+        const u8 *r = (const u8 *)s + 84;
+        C(Gfx, -900, _r[A0] = *(u32 *)(s + 48), _r[D0] = 1, _r[D1] = 2, _r[A1] = (u32)rgb);
+        if (!drawing && r[25] == 1)     /* (a window mode screen starts with pen 1) */
+            ;
+        else if (r[25] != 255 || r[27] != 255 || r[26] || r[28] != 1)
+            bad |= 2;
+        if (((u8 *)s)[330] != 5 || ((u8 *)s)[331] != 6)
+            bad |= 4;
+        if (rgb[0] >> 24 != 0x44 || rgb[1] >> 24 != 0x55 || rgb[2] >> 24 != 0x66 || rgb[3] >> 24 != (k ? 0x77 : 0xFF) ||
+            rgb[5] >> 24 != (k ? 0x99 : 0xDD))
+            bad |= 8;
+        C(Int, -66, _r[A0] = s);
+    }
+    ok("new screen", !bad, bad, 0);
+}
 /* a window that opens smaller than its own WA_MinWidth and WA_MinHeight keeps the size it opened with */
 static void check_small(void)
 {
@@ -2290,6 +2318,7 @@ int gmain(void)
         check_lines();
         check_image();
         check_interleaved();
+        check_newscreen();
         check_itext();
         check_hook();
         check_d1();
@@ -2417,6 +2446,7 @@ int gmain(void)
     check_oldprop();
     check_small();
     check_colours();
+    check_newscreen();
     check_insert(), check_onepic(), check_through(), check_super(), check_old_look(), check_box(), check_bar();
     check_registers();
     check_traps();

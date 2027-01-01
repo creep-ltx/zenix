@@ -2509,14 +2509,13 @@ void c_InitBitMap(u8 *bm, u8 depth, u16 width, u16 height)
 u32 c_AllocRaster(u16 w, u16 h) { return zx_AllocMem(RASSIZE(w, h), 2 | 1 << 16); }
 void c_FreeRaster(u32 p, u16 w, u16 h) { if (p) zx_FreeMem(p, RASSIZE(w, h)); }
 
-/* InitRastPort: the RKRM's defaults (all pens and pointers 0 but Mask 0xFF, FgPen and AOlPen 1, JAM2, a solid line
+/* InitRastPort: the RKRM's defaults (all pens and pointers 0 but Mask 0xFF, FgPen and AOlPen -1, JAM2, a solid line
  * pattern; RastPort 100 bytes: Mask 24, FgPen 25, AOlPen 27, DrawMode 28, linpatcnt 30, Flags 32, LinePtrn 34) */
 void c_InitRastPort(u8 *rp)
 {
     zmemset(rp, 0, 100);
     rp[24] = 0xFF;
-    rp[25] = 1;
-    rp[27] = 1;
+    rp[25] = rp[27] = 0xFF;             /* (measured on 3.1, a screen's own too: 16.68) */
     rp[28] = 1;
     rp[30] = 15;
     *(u16 *)(rp + 32) = 1;              /* FRST_DOT */
@@ -2599,6 +2598,7 @@ void c_FreeBitMap(u8 *bm)
 #define SC_ViewPort 44
 #define SC_RastPort 84
 #define SC_BitMap 184
+#define SC_DetailPen 330
 #define SC_SIZEOF 346
 #define VP_ColorMap 4
 #define VP_DWidth 24
@@ -2624,6 +2624,8 @@ static u16 vc_con2 = 0x0024, vc_con3 = 0x0C00, vc_con4 = 0x0011;   /* BPLCON2-4 
 static u8 vc_full;                      /* VTAG_FULLPALETTE */
 static u8 *vscr;                        /* the screen made for a View */
 static struct { s32 px, py, x0, x1, y0, y1; } win;     /* where the shown ViewPort lies: win_set */
+/* DOUBLESCAN (LORESSDBL_KEY and its kin, AGA): every row twice (16.68) */
+static int mode_dbl(u16 modes) { return Z.aga && (modes & 0x800C) == 0x0008; }
 static u32 shown_depth;                 /* plane pointers in the shown screen's Copper list */
 /* the screens in depth order (16.17), as intuition keeps them: IntuitionBase FirstScreen, each Screen's NextScreen
  * (0). Intuition's View's ViewPort stays 0 (with it set, Elude's demos ask GetDisplayInfoData). Ephidrena's J waits for its screen to be the FirstScreen; The
@@ -2781,7 +2783,7 @@ static u16 *ucop_emit(const u8 *vp, u16 *l, const u16 *end)
                 if (op == 0 && a >= 0x40 && a < 0x200) {    /* MOVE: the copper's own registers and below left out */
                     *l++ = a & 0x1FE, *l++ = b;
                 } else if (op == 1) {
-                    s32 y = win.py + (s16)a;
+                    s32 y = win.py + (s16)a * (1 << mode_dbl(zb_vp_modes(vp)));
                     if (y < 0)
                         y = 0;
                     if (y > 255 && !wrapped) {
@@ -2847,17 +2849,17 @@ static s16 view_dx = 0x81, view_dy = 0x2C;
 static void win_set(const u8 *sc, u16 modes, u32 bmrows)
 {
     const u8 *vp = sc + SC_ViewPort;
-    int sh = modes & 0x0020 ? 2 : modes & 0x8000 ? 1 : 0, lace = modes >> 2 & 1, own = sc == vscr;
+    int sh = modes & 0x0020 ? 2 : modes & 0x8000 ? 1 : 0, lace = modes >> 2 & 1, own = sc == vscr, dbl = mode_dbl(modes);
     s32 w = *(const u16 *)(vp + VP_DWidth), h = *(const u16 *)(sc + SC_Height), most = Z.pal ? 256 : 200;
     if (!w || (!own && w > 320 << sh))
         w = 320 << sh;
     if (!own && (!h || h > (s32)bmrows))
         h = (s32)bmrows;
-    h >>= lace;                         /* an interlaced screen: two fields of half the rows each */
+    h = h << dbl >> lace;               /* an interlaced screen: two fields of half the rows each */
     if (!h || (!own && h > most))
         h = most;
     win.px = (own ? view_dx : 0x81) + (*(const s16 *)(vp + 28) >> sh);
-    win.py = (own ? view_dy : 0x2C) + (*(const s16 *)(vp + 30) >> lace);
+    win.py = (own ? view_dy : 0x2C) + (*(const s16 *)(vp + 30) * (1 << dbl) >> lace);
     win.x0 = win.px < 0x5D ? 0x5D : win.px;
     win.x1 = win.px + (w >> sh);
     win.y0 = win.py < (Z.pal ? 0x1D : 0x15) ? (Z.pal ? 0x1D : 0x15) : win.py;
@@ -2915,7 +2917,7 @@ static void show_screen(u8 *sc)
     *l++ = 0x108, *l++ = 0;
     *l++ = 0x10A, *l++ = 0;
     if (Z.aga) {
-        *l++ = 0x1FC, *l++ = (u16)((f3 ? 3 : 0) | zg_sprfm);
+        *l++ = 0x1FC, *l++ = (u16)((f3 ? 3 : 0) | (mode_dbl(modes) ? 0x4000 : 0) | zg_sprfm);   /* BSCAN2 */
         *l++ = 0x106, *l++ = vc_con3;
         *l++ = 0x10C, *l++ = vc_con4;
         /* DIWHIGH only for a window the two registers alone cannot say (a program may change those two in the list) */
@@ -2940,15 +2942,19 @@ static void show_screen(u8 *sc)
     COP2LC = (u32)c;                    /* from the next frame on; a program's own list 1 stays (16.45) */
 }
 
+u32 c_VideoControl(u8 *cm, u32 *tags);
 u32 c_OpenScreenTagList(const u8 *ns, const u32 *tags)
 {
-    u32 w = 0, h = 0, depth = 1, custom = 0, modes = 0, behind = 0, id = ~0u, top = 0;
+    u32 w = 0, h = 0, depth = 1, custom = 0, modes = 0, behind = 0, id = ~0u, top = 0, *err = 0, *vct = 0, pens = 1;  /* DetailPen 0, BlockPen 1 */
+    const s16 *cols = 0;
+    const u32 *cols32 = 0;
     int il = 0;
     if (ns) {
         top = (u32)*(const s16 *)(ns + 2);
         if (*(const s16 *)(ns + 4) > 0) w = (u32)*(const s16 *)(ns + 4);
         if (*(const s16 *)(ns + 6) > 0) h = (u32)*(const s16 *)(ns + 6);
         depth = *(const u16 *)(ns + 8);
+        pens = *(const u16 *)(ns + 10);
         modes = *(const u16 *)(ns + 12);
         if (*(const u16 *)(ns + 14) & 0x0040)       /* CUSTOMBITMAP */
             custom = *(const u32 *)(ns + 28);
@@ -2971,13 +2977,19 @@ u32 c_OpenScreenTagList(const u8 *ns, const u32 *tags)
         if (tag == 0x80000023 && (s32)d > 0) w = d;
         if (tag == 0x80000024 && (s32)d > 0) h = d;
         if (tag == 0x80000025) depth = d;
+        if (tag == 0x80000026) pens = (pens & 0xFF) | (d & 0xFF) << 8;  /* SA_DetailPen, SA_BlockPen */
+        if (tag == 0x80000027) pens = (pens & 0xFF00) | (d & 0xFF);
+        if (tag == 0x80000029) cols = (const s16 *)d;       /* SA_Colors, SA_Colors32, SA_VideoControl (16.68) */
+        if (tag == 0x80000043) cols32 = (const u32 *)d;
+        if (tag == 0x80000044) vct = (u32 *)d;
+        if (tag == 0x8000002A) err = (u32 *)d;              /* SA_ErrorCode: written when there is no screen */
         if (tag == 0x8000002E) custom = d;
         if (tag == 0x80000032) modes = id = d;      /* SA_DisplayID: the mode bits ViewPort.Modes has too */
         if (tag == 0x80000037) behind = d;          /* SA_Behind */
         if (tag == 0x80000042) il = d != 0;         /* SA_Interleaved */
     }
     if (!w) w = modes & 0x8000 ? 640 : 320;         /* none, or STDSCREENWIDTH and -HEIGHT: the mode's own (16.47) */
-    if (!h) h = (Z.pal ? 256u : 200u) << (modes & 0x0004 ? 1 : 0);
+    if (!h) h = (Z.pal ? 256u : 200u) << (modes & 0x0004 ? 1 : 0) >> mode_dbl((u16)modes);
     extern u32 zb_tracing;
     if (zb_tracing) {                   /* the trace build: what was asked, in the program's output */
         char t[64];
@@ -2997,8 +3009,11 @@ u32 c_OpenScreenTagList(const u8 *ns, const u32 *tags)
     if (depth < 1 || depth > 8)
         depth = depth > 8 ? 8 : 1;
     u8 *sc = (u8 *)zx_AllocMem(SC_SIZEOF + ZSCR_EXTRA, 1 << 16);
-    if (!sc)
+    if (!sc) {
+        if (err && c_TypeOfMem((u32)err))
+            *err = 3;                   /* OSERR_NOMEM */
         return 0;
+    }
     u8 *bm = sc + SC_BitMap;
     if (custom) {
         zmemcpy(bm, (const void *)custom, ZO_BitMap_SIZEOF);
@@ -3007,6 +3022,8 @@ u32 c_OpenScreenTagList(const u8 *ns, const u32 *tags)
     else {
         if (!planes_new(bm, w, h, depth, 1, il)) {
             zx_FreeMem((u32)sc, SC_SIZEOF + ZSCR_EXTRA);
+            if (err && c_TypeOfMem((u32)err))
+                *err = 4;               /* OSERR_NOCHIPMEM */
             return 0;
         }
     }
@@ -3036,12 +3053,19 @@ u32 c_OpenScreenTagList(const u8 *ns, const u32 *tags)
     *(u32 *)(sc + SC_RastPort + RP_BitMap) = (u32)bm;
     sc[SC_RastPort + RP_Mask] = 0xFF;
     *(u16 *)(sc + SC_RastPort + 34) = 0xFFFF;   /* LinePtrn: a solid line */
-    sc[SC_RastPort + RP_FgPen] = 1;
+    sc[SC_RastPort + RP_FgPen] = sc[SC_RastPort + 27] = 0xFF;       /* and AOlPen (16.68) */
+    *(u16 *)(sc + SC_DetailPen) = (u16)pens;
     sc[SC_RastPort + RP_DrawMode] = 1;  /* JAM2 */
     zb_rp_font(sc + SC_RastPort);
     sc[SC_SIZEOF] = custom ? 1 : 0;     /* CloseScreen frees only planes it allocated */
     *(u16 *)(sc + SC_ViewPort + VP_Modes) = (u16)modes;
-    scr_place(sc, !behind);
+    scr_place(sc, !behind);             /* (in the list and not shown yet: the colours go into its ColorMap) */
+    for (u32 i = 0; cols && c_TypeOfMem((u32)cols) && cols[0] >= 0 && i < 256; i++, cols += 4)
+        c_SetRGB4(sc + SC_ViewPort, (u16)cols[0], (u8)(cols[1] & 15), (u8)(cols[2] & 15), (u8)(cols[3] & 15));
+    if (cols32 && c_TypeOfMem((u32)cols32))
+        c_LoadRGB32(sc + SC_ViewPort, cols32);
+    if (vct && c_TypeOfMem((u32)vct))
+        c_VideoControl(cm, vct);
     if (!behind && scr_top() == (u32)sc)
         show_screen(sc);
     return (u32)sc;
@@ -3592,10 +3616,13 @@ void zb_screen_frame(void)
         c[37] = (u16)ddf;
         c[39] = (u16)(ddf + ((n - 1) << cs) - (cs > 3 && n > 1 ? 8 : 0));
         c[43] = (u16)(con1 | con1 << 4);
-        off = (ry + ((win.y0 - win.py) << (lace ? 1 : 0))) * bpr + m * (1 << (ds - 3));
+        int dbl = c[50] == 0x1FC && (c[51] & 0x4000);
+        off = (ry + ((win.y0 - win.py) * (lace ? 2 : 1) >> (dbl ? 1 : 0))) * bpr + m * (1 << (ds - 3));
         /* interlaced (16.47): each field skips the other's rows; the list changed now is the next field's, and after
          * a long one (VPOSR's LOF, now) comes a short one, which shows rows 1, 3, 5... (HRM figure 2-1) */
         c[47] = c[49] = (u16)(bpr - (n << (fs - 3)) + (lace ? bpr : 0));
+        if (dbl)                        /* BSCAN2: the first modulo after a row's first line, back to its start */
+            c[47] = (u16)-(n << (fs - 3));
         if (lace && (VPOSR & 0x8000))
             off += bpr;
     }

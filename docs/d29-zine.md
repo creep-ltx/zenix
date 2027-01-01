@@ -3081,6 +3081,32 @@ far left of the display, where up to 35 pixels at the left edge stay empty.
 A screen (intuition's) is as before at most the standard size from the standard corner; its ViewPort's own offsets
 count now. Sprites follow the ViewPort's place in its own pixels. `zview` has three of the cases.
 
+### 16.67 a program joined on after a cruncher's table (2027-01-01)
+
+Dusk's Zodiac was refused as damaged. It has the cruncher's form of 16.12 (two hunks, `HUNK_OVERLAY` with a table of one longword), and what
+follows is a row of whole programs that each start at hunk 0. The first hunk reads them by `Seek` and `Read` through its overlay file and
+relocates them itself; `LoadSeg` never sees them, so AmigaOS does not look at them either. After a table of one longword `zh_check` now takes
+what it cannot read as overlay parts for data (hunk.c; a real overlay table's parts are checked as before). Checked by
+`zine-core-test`; Zodiac plays in FS-UAE at normal speed (in the emulator's fast forward it frees memory twice; on AmigaOS it stands still there).
+
+### 16.68 a new screen's colours and pens; double scan (2027-01-01)
+
+The demo pukamat gives its colours in `OpenScreenTags`' tags and uses a double-scan screen. In ZINE it drew in the wrong colours at half the height. Measured on AmigaOS 3.1 (small programs that print the
+structures and the Copper list), then built:
+
+- **Colours:** `OpenScreenTagList` takes `SA_Colors`, `SA_Colors32` and `SA_VideoControl` and sets them before the
+  screen is first shown. `SA_ErrorCode` gets 3 (no memory) or 4 (no chip memory). AmigaOS also refuses a depth over 8
+  (error 7) and an unknown display mode (6); ZINE still opens those as the nearest it has.
+- **Pens:** `InitRastPort` and a new screen's RastPort have FgPen and AOlPen 255 (ZINE had 1), so what a program draws
+  before its first `SetAPen` is in the screen's last colour. DetailPen and BlockPen are kept in the Screen (0 and 1
+  when not given). Window mode keeps pen 1: on a desktop of 256 colours 255 is a colour nobody chose.
+- **Double scan** (mode bit 8 without interlace or hires, AGA): every row is shown twice by FMODE's BSCAN2, whose first
+  modulo goes back to the row's start and whose second goes on to the next row. The ViewPort's height and place count
+  rows, so both are doubled on the display; so are its user Copper list's waits. AmigaOS fetches 48 bytes a row where
+  ZINE fetches the 40 shown; the picture is the same. A sprite's place is doubled too (not measured).
+
+Checked by `gcalls` ("new screen", both modes) and `zview`'s table of Views.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

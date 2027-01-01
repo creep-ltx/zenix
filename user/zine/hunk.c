@@ -470,6 +470,13 @@ int zh_check_rd(const zu8 *f, zu32 hlen, zu32 len, const struct zh_rd *rd, const
     while (len - p >= 4 && (hp = at(&w, p, 4)) && zbe32(hp) == HUNK_HEADER) {
         struct zh_info ni;
         e = node_rd(f, hlen, len, rd, p, name, &ni, msg, cap);
+        /* a cruncher's table of one longword: the program reads what follows by Seek and Read, not by LoadSeg (Zodiac's parts
+         * start at hunk 0): no part, no fault, as for AmigaOS, which looks at none before it is asked for */
+        if (inf->ovl_words == 1 && (e || ni.last >= inf->tabsize || ni.end <= p)) {
+            if (cap)
+                msg[0] = 0;
+            return 0;
+        }
         if (e)
             return e;
         if (ni.last >= inf->tabsize || ni.end <= p) {

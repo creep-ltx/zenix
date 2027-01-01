@@ -244,8 +244,8 @@ LumberjackPlatform ends with its engine's own error, as in the trial. Dust Digge
 Such a disk has a small program in its first two sectors, the boot block. The Amiga's ROM loads it and runs it, and it loads the rest, by sector
 numbers and not by files. ZINE does the ROM's part, and gives the program a `trackdisk.device` that reads and writes the disk's image in memory.
 Disks that go past `trackdisk.device` to the drive's hardware still do not work (section 2: about two thirds of the popular demos); ZINE cannot see
-that beforehand, so it is said at the install, and Ctrl-Amiga-Amiga comes back as for every program. Most games of this kind never end by themselves,
-and then what they wrote is lost with the restart (9.7).
+that beforehand, so it is said at the install. Most games of this kind never end by themselves: Ctrl+Esc (d29 16.38) brings Zenix back with what they
+wrote kept; after Ctrl-Amiga-Amiga it is lost (9.7).
 
 ### 9.2 Which images are kept
 As in 8.2, and: when disk 1 has boot code of its own or no files, **every** disk's image is kept (`files,adf`), since such a program reads disk 2 by

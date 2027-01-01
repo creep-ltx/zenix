@@ -373,6 +373,8 @@ static void spr_pos(const u8 *vp, u8 *ss, s32 x, s32 y, int ext, u32 ww, int att
         x = modes & 0x0020 ? x >> 2 : modes & 0x8000 ? x >> 1 : x;     /* superhires, hires */
         if (modes & 0x0004)
             y >>= 1;                    /* interlaced */
+        else if (Z.aga && (modes & 0x8008) == 0x0008)
+            y *= 2;                     /* every row twice (16.68) */
     }
     s32 v0 = 0x2C + y, h = 0x80 + ext + x, v1 = v0 + *(const u16 *)(ss + 4);
     if (v0 < 0) v0 = 0;
