@@ -325,10 +325,11 @@ void zb_blank_view(void)
         SPRCTL(i) = 0;
 }
 
+u8 zb_load_high;                        /* blibload.c: a library's hunks go to the top of memory (16.72) */
 int zb_hunk_alloc(void *u, zu32 size, zu32 memf, struct zh_seg *out)
 {
     (void)u;
-    u32 m = zx_AllocMem(size, (memf & (MEMF_CHIP | MEMF_FAST)) | MEMF_PUBLIC);
+    u32 m = zx_AllocMem(size, (memf & (MEMF_CHIP | MEMF_FAST)) | MEMF_PUBLIC | (zb_load_high ? MEMF_REVERSE : 0));
     if (!m)
         return -ZE_NOMEM;
     out->p = (zu8 *)m;

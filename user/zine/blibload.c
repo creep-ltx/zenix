@@ -58,7 +58,10 @@ static int on_list(u32 lib)
 /* the library's file loaded and initialised: its base, or 0 with the reason in the output */
 static u32 lib_load(const char *name, const char *path)
 {
+    extern u8 zb_load_high;             /* away from the program's own blocks: most of these are in AmigaOS's ROM, and a */
+    zb_load_high = 1;                   /* program that writes past one of its blocks does no harm there (16.72) */
     u32 seg = c_LoadSeg(path, 0, 0);
+    zb_load_high = 0;
     if (!seg)
         return 0;                       /* LoadSeg said why */
     const u8 *rt = zr_romtag(seg);

@@ -15,6 +15,8 @@
 #define LVO_Read        -42
 #define LVO_LoadSeg     -150
 #define LVO_UnLoadSeg   -156
+#define LVO_AllocMem    -198
+#define LVO_FreeMem     -210
 #define MODE_OLDFILE    1005
 #define MODE_NEWFILE    1006
 #define V_dos   0
@@ -77,13 +79,25 @@ main:
     /* 9: OpenLibrary from LIBS:, the folder's LIBS/ZT.Library */
     moveq   #9,%d6
     move.l  4.w,%a6
+    move.l  #256,%d0                /* (16.72: its code lies far from a block of ours: what is written past one misses it) */
+    moveq   #0,%d1
+    jsr     LVO_AllocMem(%a6)
+    move.l  %d0,%d5
+    beq     fail
     lea     libname(%pc),%a1
     moveq   #0,%d0
     jsr     LVO_OpenLibrary(%a6)
     tst.l   %d0
     beq     fail
     move.l  %d0,%a1
+    move.l  -4(%a1),%d4             /* its Open's address, in its hunk */
+    sub.l   %d5,%d4
     jsr     LVO_CloseLibrary(%a6)
+    move.l  %d5,%a1
+    move.l  #256,%d0
+    jsr     LVO_FreeMem(%a6)
+    cmp.l   #0x10000,%d4
+    blo     fail
     move.l  V_dos(%a4),%a6
     lea     m_load(%pc),%a0
     bsr     puts

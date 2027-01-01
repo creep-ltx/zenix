@@ -282,6 +282,11 @@ u32 c_SetFunction(u8 *lib, s32 off, u32 fn)
 {
     u8 *slot = lib + (s16)off;
     u32 old = *(u32 *)(slot + 2);
+    extern u32 zb_tracing, ztr_n, ztr_tab[];
+    if (zb_tracing && *(u16 *)slot == 0x4EB9)           /* the trace build's slot calls the tracer, which wants the slot */
+        for (u32 i = 0; i < ztr_n; i++)                 /* as its return address: the function itself is the old one */
+            if (ztr_tab[2 * i] == (u32)slot)
+                old = ztr_tab[2 * i + 1];
     *(u16 *)slot = 0x4EF9;
     *(u32 *)(slot + 2) = fn;
     extern void zx_CacheClearU(void);

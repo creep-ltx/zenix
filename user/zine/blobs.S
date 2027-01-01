@@ -1384,6 +1384,9 @@ zb_irq_pc:
     .long   0
 #ifndef ZINE_TRACE
     .globl  ztr_ring, ztr_ri        /* the trace build's ring of calls (below); read only when zb_tracing is 1 */
+    .globl  ztr_n, ztr_tab          /* its slots' functions, for c_SetFunction */
+ztr_n:
+ztr_tab:
     .globl  ztr_fn, ztr_fstub, ztr_fvec, ztr_ftgt, ztr_fcnt, ztr_fring, ztr_fri    /* and its FPSP counts (below) */
 ztr_ring:
 ztr_ri:
@@ -1409,6 +1412,7 @@ zb_tracing:
  * as "Z" and the slot's address in hex, then the function runs with every register as the caller left it */
     .bss
     .even
+    .globl  ztr_n, ztr_tab
 ztr_n:   .space 4
 ztr_tab: .space 8 * ZTR_MAX
     .globl  ztr_ring, ztr_ri

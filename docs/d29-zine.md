@@ -3157,6 +3157,19 @@ The rest of the 31: Invasion, NAH's Blow, Gom Jabbar and Noxzema go dark, and Ca
 on AmigaOS 3.2.1 as well (the same memory, the emulator running ahead in both). Hotstyle Takeover says it wants a 68060.
 Amsterdam Blessings stops after `ahi.device` is not there. The other 21 played or ended by themselves.
 
+### 16.72 libraries loaded at the top of memory (2027-01-01)
+
+Void's Gummy Bear (an AMOS program) writes one address about 4 KB past the end of its own data block. On AmigaOS nothing
+is hurt. In ZINE `layers.library`, loaded from a file while the program started, lay just there, and the next
+RectFill jumped into chip RAM. A library that `OpenLibrary` loads (`lib_load`, blibload.c) now gets its hunks with
+MEMF_REVERSE, from the top of memory; most of these libraries are in the ROM on AmigaOS. Test: zcase step 9.
+
+The trace build: SetFunction gives the function itself as the old one, not the tracer's entry, which wants the slot
+as its return address (a program that patches a call and goes on to the old one stopped there).
+
+Nineteen more Aminet demos were run (2027-01-01, FS-UAE). Black or garbled on AmigaOS 3.2.1 too: the_beginning, hjb-signals,
+Tjo. PartyMassacre shows its text in ZINE and nothing on AmigaOS.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts
