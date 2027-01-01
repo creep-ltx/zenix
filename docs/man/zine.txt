@@ -231,25 +231,23 @@ DESCRIPTION
 
     Guest mode: zine -g runs PROGRAM as a guest instead (DESIGN D57):
     inside an ordinary Zenix process, next to the other programs, the way
-    Wine runs
-    Windows programs. Nothing pauses; any user may run it; zine gives up
-    its root first, so the guest runs as the user who started it. The
-    runtime is /lib/zine/guest. The program's windows are windows on the
-    desktop (zdesk), with their own Amiga frames: the close gadget, keys
-    and the mouse reach the program as IntuiMessages. Its files are real
-    Zenix files through a prefix, ~/.zine/default ($ZINE_PREFIX names
-    another), made at the first run: SYS: and C: S: L: LIBS: DEVS:
-    FONTS: ENVARC: are its SYS folders, ENV:, Work:, PROGDIR: the
-    program's folder, Home: $HOME, RAM: and T: /tmp/zine-UID
-    (~/.zine/tmp if that one is not the user's own), Zenix: /.
-    The prefix's file assigns adds NAME: FOLDER [FOLDER...] lines, a
-    folder with blanks in "quotes"; zine assign lists them, zine assign
-    NAME: FOLDER... writes one (at most 12 names, 12 folders each; SYS: and
-    PROGDIR: are ZINE's own) and zine assign NAME: none takes it out. The
-    Assign lines of S:User-Startup count too, for names not there yet
-    (ADD adds a folder); nothing else in that file is run.
-    Ctrl-C reaches the program as SIGBREAKF_CTRL_C. Ending zine with
-    kill ends the program and its windows (status 143).
+    Wine runs Windows programs. Nothing pauses; any user may run it; zine
+    gives up its root first, so the guest runs as the user who started it.
+    The runtime is /lib/zine/guest. The program's windows are windows on
+    the desktop (zdesk), with their own Amiga frames: the close gadget,
+    keys and the mouse reach the program as IntuiMessages. Its files are
+    real Zenix files through a prefix, ~/.zine/default ($ZINE_PREFIX names
+    another), made at the first run: SYS: and C: S: L: LIBS: DEVS: FONTS:
+    ENVARC: are its SYS folders, ENV:, Work:, PROGDIR: the program's
+    folder, Home: $HOME, RAM: and T: /tmp/zine-UID (~/.zine/tmp if that
+    one is not the user's own), Zenix: /. The prefix's file assigns adds
+    NAME: FOLDER [FOLDER...] lines, a folder with blanks in "quotes"; zine
+    assign lists them, zine assign NAME: FOLDER... writes one (at most 12
+    names, 12 folders each; SYS: and PROGDIR: are ZINE's own) and zine
+    assign NAME: none takes it out. The Assign lines of S:User-Startup
+    count too, for names not there yet (ADD adds a folder); nothing else
+    in that file is run. Ctrl-C reaches the program as SIGBREAKF_CTRL_C.
+    Ending zine with kill ends the program and its windows (status 143).
 
     zine -w starts PROGRAM as the Workbench starts a tool: no CLI, a
     Workbench message naming it and each FILE, its icon's stack size
@@ -351,15 +349,16 @@ DESCRIPTION
     themselves: those cannot work, the screen stays black or the program
     gives up. A set that does not fit in memory is not started; an image
     that does not fit is read from an IDE disk, and is write-protected.
-    What a program writes on its disks is kept: when it has ended (or
-    asked for a restart, which brings Zenix back), its new and changed
-    files are put into the set's folders and named; deleted ones go.
-    An image a disk's own program wrote on is put back whole.
-    Nothing is kept after a crash, or a restart by the keyboard (the only
-    way out of most games that start themselves), and at
-    most 64 KB more than the disks' own size. What one command starts
-    with Run is run to its end before the script goes on. zine uninstall
-    NAME takes the saved files too.
+    What a program writes on its disks is kept: when it has ended, was
+    stopped with Ctrl+Esc or the mouse buttons (the way out of most games
+    that start themselves), or asked for a restart, which brings Zenix
+    back, its new and changed files are put into the set's folders and
+    named; deleted ones go. An image a disk's own program wrote on is put
+    back whole. Files still open at a stop are not kept, and nothing is
+    after a crash or a restart by the keyboard; at most 64 KB more than
+    the disks' own size. What one command starts with Run is run to its
+    end before the script goes on. zine uninstall NAME takes the saved
+    files too.
     zine DISK.adf... runs such disks without installing them, the one that
     starts first: they are unpacked into the prefix, their program has the
     machine, and they are removed when it ends, with what it wrote on them.
