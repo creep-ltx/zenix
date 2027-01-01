@@ -147,7 +147,7 @@ static void conf_line(char *l)
     e->clean = 0;
     if (startswith(a, "partition")) {
         e->action = A_PARTITION;
-        for (char *w = (char *)a + 9; *w; w++) {        /* "NAME kickstart FILE", "NAME clean" */
+        for (char *w = (char *)skipsp(a + 9); *w; w++) {    /* "NAME kickstart FILE", "NAME clean"; NAME may be "clean" */
             if (*w != ' ' && *w != '\t') continue;
             if (startswith(w + 1, "kickstart")) { copytrim(e->kick, w + 10, LINEMAX); e->clean = 1; *w = 0; break; }
             if (startswith(w + 1, "clean") && !*skipsp(w + 6)) { e->clean = 1; *w = 0; break; }
