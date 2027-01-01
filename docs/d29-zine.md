@@ -387,7 +387,8 @@ revision 2's FFS image and device: AmigaOS's own filesystem is not running, so Z
   `LIBS:68060.library`.
 - **Limits:** as built since 16.12: at most 2,000 entries (500 until 16.15; more: only the program goes in, said), 48 MB, and half the fast
   RAM the program leaves free; over that, archives and disk images and then the largest files are left out, each
-  named (16.12). Since 16.23 a data file of 256 KB or more on the IDE drive's ext2 volume stays on the disk and is
+  named (16.12). Since 16.23 a data file of 256 KB or more (64 KB since 16.24; since 16.62 a program file too, when the
+  folder does not fit in memory) on the IDE drive's ext2 volume stays on the disk and is
   read from there during the session (it counts in none of these limits).
 - **Writes** (owner answer 3, and 2026-11-04 "not all demos write to the same location"): as built (16.9), a file
   written on any path (`RAM:`, `T:`, `ENV:`, the program's own folder, `SYS:`, `DH0:`) lives in the program's own
@@ -2477,7 +2478,8 @@ one of Zenix's fonts (`/usr/share/fonts/amiga`) stays on the disk. `zine` asks w
   5), so the sectors are the file's. A file changed between `zine`'s question and the hand-over (another user's
   program in those milliseconds) would be read as it was asked: a member of the group zine can do anything to the
   machine during a session anyway (owner answer 1).
-- *What stays in memory.* Program files (LoadSeg, Execute and the overlays read from memory), Zenix's fonts, files
+- *What stays in memory.* Program files (LoadSeg, Execute and the overlays read from memory; since 16.62 not when the
+  folder is over the budget), Zenix's fonts, files
   under 256 KB, a file whose server cannot say, more than 65,536 runs. `LoadSeg`, `Execute`, `OpenLibrary` or
   diskfont of a big non-program file left on the disk (one that could never load) is refused and said; `MODE_READWRITE`
   copies it into a memory file 2 KB at a time. `zine -m` keeps every file in memory, as before. A block number out of
@@ -2983,6 +2985,21 @@ supervisor mode can then still be stopped; after such a copy the stop does not w
 
 Underground's second part shows a picture it has not cleared: the console's text was seen in it (on AmigaOS 3.1 after a start that
 memory is black). The chip memory Zenix used itself is now cleared once it is saved (the pieces only, not the free memory).
+
+### 16.62 program files that stay on the disk (2027-01-01)
+
+The Black Lotus's Tint and TBL-CD are a small program that runs its parts one after another with Execute, each a program file
+of up to 3.65 MB. Program files always went into the volume, so on a machine with 8 MB fast RAM the largest parts were left
+out. Now, when the folder is over the volume's budget, program files can stay on the disk as data files do:
+- When every file of 64 KB or more can stay on the disk and the smaller ones fit, all of those stay there, so the memory is
+  the program's. Otherwise, as before, only as many of the largest as needed (a program file among them now).
+- LoadSeg, Execute, OpenLibrary (by LoadSeg) and an overlay's loader read such a file whole into the program's own memory, at its far end, and free it
+  once the hunks are loaded. It needs room for the file and its hunks at the same time; when there is none, "not enough memory
+  to read N bytes of NAME from the disk" and `ERROR_NO_FREE_STORE`.
+- The program ZINE was started with is in memory as before, and so is every program file of a folder that fits.
+
+*Measured:* Tint (781 s) and TBL-CD (461 s) play to their end on the emulated 68030 with 8 MB. *Checked* by zbig (a 70 KB
+program on the disk, the memory the same after UnLoadSeg); no test covers the first rule by itself, the two demos did.
 
 ## 17. Questions for the owner (what ZINE should be)
 

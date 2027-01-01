@@ -242,7 +242,7 @@ static const char *fpu_missing(u32 w)
 /* d29 16.23, 16.24: a data file of ZV_DISKMIN bytes or more stays on the disk, and ZINE's dos reads it from there during the
  * session, when the kernel has a reader for the session (the IDE drive) and the file's filesystem says where it lies
  * (FS_BMAP, the built-in ext2 server). Not a program file (hunks: LoadSeg, Execute and the overlays read those from
- * memory), not a font. The runs are sectors of the whole drive: the partition's start (diskd) added here. */
+ * memory) unless the volume has no room for it (16.62: read when it is loaded), not a font. The runs are sectors of the whole drive: the partition's start (diskd) added here. */
 #define ZV_DISKMIN (64u << 10)        /* 256 KB until round 15 (d29 16.24) */
 static struct { u32 dev, start; int ok; } DV[4];        /* the devices seen: ok 1 on the IDE drive, -1 not */
 static int dv_n, dv_off;                                /* devices known; 1: reading from the disk is not possible */
@@ -291,7 +291,7 @@ static u32 disk_runs(const char *path, u32 size, struct zv_run *out, u32 room)
     int fd = sys_open(path, 0);
     struct ustat2 s2;
     u32 start, n = 0, first = 0, magic = 0;
-    if (fd < 0 || sys_fstat2(fd, &s2) || sys_read(fd, &magic, 4) != 4 || magic == 0x3F3 || dev_start(s2.dev, &start)) {
+    if (fd < 0 || sys_fstat2(fd, &s2) || sys_read(fd, &magic, 4) != 4 || (magic == 0x3F3 && dmin > 1) || dev_start(s2.dev, &start)) {
         if (fd >= 0)
             sys_close(fd);
         return 0;
@@ -337,6 +337,9 @@ static struct {
     u32 left, leftbytes;                /* pass 2: files left out by the two rules above */
     u32 dn, druns, dbytes;              /* 16.23: files read from the disk (pass 1: planned, pass 2: done), their runs
                                          * (pass 1) and bytes */
+    u32 pn, pruns;                      /* 16.62, pass 1: files of ZV_DISKMIN or more that go into memory but could stay on
+                                         * the disk (program files), their runs */
+    int solid;                          /* pass 1: such a file that could not */
     int fonts;                          /* the walk of Zenix's Amiga fonts (16.13): at the top only NAME.font files and
                                          * folders; merged into the volume's FONTS, the program's own files first */
 } W;
@@ -615,6 +618,15 @@ static void walk(u32 plen, u32 parent, int depth)
             if (nx) {                   /* 16.23: on the disk, not in the budget */
                 W.dn++, W.druns += nx, W.dbytes += st.size;
             } else if (!dir) {
+                if (!W.fonts && st.size >= ZV_DISKMIN && !W.solid && !is_archive(de.name)) {
+                    dmin = 1;
+                    u32 pr = disk_runs(W.path, st.size, 0, 0);
+                    dmin = ZV_DISKMIN;
+                    if (pr)
+                        W.pn++, W.pruns += pr;
+                    else
+                        W.solid = 1;
+                }
                 W.bytes = st.size > 0xFFFFFFFFu - W.bytes ? 0xFFFFFFFFu : W.bytes + st.size;
                 if (W.sz && W.nsz < ZV_MAXFILES)
                     W.sz[W.nsz++] = (st.size < ZA_ARCH ? st.size : ZA_ARCH - 1) | (is_archive(de.name) ? ZA_ARCH : 0);
@@ -1125,7 +1137,15 @@ int main(int argc, char **argv)
                     (vbytes + 1023) >> 10, budget >> 10);
         return 1;
     }
-    if (!W.over && W.sz && !zv_fits(nent + 1, vbytes, budget)) {
+    u32 small = 0;                      /* 16.62: the files that cannot fill the memory */
+    for (u32 i = 0; !W.over && W.sz && i < W.nsz; i++)
+        if ((W.sz[i] & ~ZA_ARCH) < ZV_DISKMIN)
+            small += W.sz[i] & ~ZA_ARCH;
+    if (!W.over && W.sz && W.pn && !W.solid && !zv_fits(nent + 1, vbytes, budget) && zv_fits(nent + 1, small, budget)) {
+        W.thr = ZV_DISKMIN - 1;         /* every larger file stays on the disk, its programs too: the memory is the program's */
+        vbytes = small;
+        W.druns += W.pruns + 8 * W.pn;
+    } else if (!W.over && W.sz && !zv_fits(nent + 1, vbytes, budget)) {
         u32 na = 0;                     /* without the archives and disk images */
         for (u32 i = 0; i < W.nsz; i++)
             if (!(W.sz[i] & ZA_ARCH))
@@ -1156,7 +1176,7 @@ int main(int argc, char **argv)
                 "half the fast RAM the program leaves free); %s are left out, a program that loads them will not "
                 "find them\n", name, (W.bytes + 1023) >> 10, budget >> 10,
                 W.thr == 0xFFFFFFFFu ? "its archives and disk images" : !inmem && !dv_off ?
-                "its archives and disk images (and its largest files that cannot stay on the disk, d29 16.23)" :
+                "its archives and disk images (and its largest files that cannot stay on the disk)" :
                 "its archives, disk images and largest files");
     }
     if (W.over) {

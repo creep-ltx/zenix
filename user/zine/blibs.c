@@ -872,6 +872,49 @@ static int file_bytes(const char *name, const zu8 **f, u32 *size, u32 *ent)
     return -ZE_NOENT;
 }
 
+/* 16.62: a program file that stayed on the disk (the volume had no room for it), whole in the program's memory while it is
+ * loaded, at the far end of it so that no hole is left between its hunks; c_LoadSeg frees it (prog_done) */
+static void say_at(const char *a, u32 v, const char *c);
+static u8 *ld_buf;
+static u32 ld_size, ld_ent;
+static void prog_done(void)
+{
+    if (ld_buf)
+        zx_FreeMem((u32)ld_buf, ld_size);
+    ld_buf = 0;
+}
+static int prog_read(u32 ent, const zu8 **f)
+{
+    const struct zv_ent *e = zv_ent((const void *)Z.a.vol, ent);
+    if (!ld_buf || ld_ent != ent) {
+        prog_done();
+        ld_buf = (u8 *)zx_AllocMem(ld_size = e->size, MEMF_PUBLIC | MEMF_REVERSE);
+        ld_ent = ent;
+        if (!ld_buf) {
+            say_at("ZINE: not enough memory to read ", e->size, " bytes of ");
+            say3(e->name, " from the disk\n", "");
+            return -ZE_NOMEM;
+        }
+        if (disk_bytes(e, 0, ld_buf, e->size)) {
+            prog_done();
+            return -ZE_NOENT;
+        }
+    }
+    *f = ld_buf;
+    return 0;
+}
+/* as file_bytes, and a program file on the disk is read */
+static int prog_bytes(const char *name, const zu8 **f, u32 *size, u32 *ent)
+{
+    u32 magic;
+    if (!file_bytes(name, &probe, size, ent) && *ent != ~0u) {
+        const struct zv_ent *e = zv_ent((const void *)Z.a.vol, *ent);
+        if (e->nx && e->size >= 4 && !disk_bytes(e, 0, (u8 *)&magic, 4) && magic == 0x3F3)
+            return prog_read(*ent, f);
+    }
+    return file_bytes(name, f, size, ent);
+}
+
 /* (bfont.c, 16.13) a file's bytes by its name, assigns and the current directory followed: 0, or -ZE_NOENT */
 int zb_file_bytes(const char *name, const u8 **f, u32 *size)
 {
@@ -1809,16 +1852,18 @@ int zb_ovl_root(u32 ent, const u8 *f, const struct zh_info *inf, const struct zh
     return 0;
 }
 
-u32 c_LoadSeg(const char *name, u32 tab, u32 fh)
+static u32 load_seg(const char *name, u32 tab, u32 fh)
 {
     const void *vol = (const void *)Z.a.vol;
     u32 ent = 0, start = 0, fsize = 0;
     const zu8 *f = 0;
     int i = -1, k = 0;
     if (name) {                         /* a file of the volume or of RAM: (16.8), assigns followed */
-        if (file_bytes(name, &f, &fsize, &ent)) {
-            say3("ZINE: no file ", name, "\n");
-            Z.ioerr = 205;              /* ERROR_OBJECT_NOT_FOUND */
+        int e = prog_bytes(name, &f, &fsize, &ent);
+        if (e) {
+            if (e != -ZE_NOMEM)         /* (else said) */
+                say3("ZINE: no file ", name, "\n");
+            Z.ioerr = e == -ZE_NOMEM ? 103 : 205;       /* ERROR_OBJECT_NOT_FOUND */
             return 0;
         }
     } else {
@@ -1833,8 +1878,8 @@ u32 c_LoadSeg(const char *name, u32 tab, u32 fh)
         ent = files[i].ent, start = files[i].pos;
         const struct zv_ent *e = zv_ent(vol, ent);
         f = (const zu8 *)vol + e->off, fsize = e->size;
-        if (e->nx) {                    /* (16.23: zine keeps program files in memory) */
-            Z.ioerr = ERROR_BAD_HUNK;
+        if (e->nx && prog_read(ent, &f)) {      /* (16.62: a part of a program that stayed on the disk) */
+            Z.ioerr = 103;
             return 0;
         }
     }
@@ -1887,6 +1932,13 @@ u32 c_LoadSeg(const char *name, u32 tab, u32 fh)
         files[i].pos = inf.end;
     extern void zx_CacheClearU(void);
     zx_CacheClearU();                   /* code was written (CLAUDE.md) */
+    return seg;
+}
+
+u32 c_LoadSeg(const char *name, u32 tab, u32 fh)
+{
+    u32 seg = load_seg(name, tab, fh);
+    prog_done();
     return seg;
 }
 
@@ -1999,7 +2051,7 @@ static u32 run_file(const struct zx_cmd *c, const char *line, const char *where,
     u32 fsize, ent;
     u8 *pr = (u8 *)Z.proc;
     u32 cli = *(u32 *)(pr + ZO_Process_pr_CLI) << 2;
-    u32 size = file_bytes(where, &f, &fsize, &ent) ? 0 : stack_cookie(f, fsize);
+    u32 size = prog_bytes(where, &f, &fsize, &ent) ? 0 : stack_cookie(f, fsize);
     if (!size)
         size = *(u32 *)(cli + ZO_CommandLineInterface_cli_DefaultStack) * 4;
     size = size < ZX_STACKMIN ? ZX_STACKMIN : size > ZX_STACKMAX ? ZX_STACKMAX : (size + 3) & ~3u;

@@ -7,13 +7,16 @@
  * last 8 bytes, then the end), zbig.mid1-20 (60 KB each, more than the volume's budget together) on the disk or in
  * the volume, read right, and the archive zbig-pack.lha left out (archives go first); with the argument m (zine -m: every
  * file in memory), too big for ZINE's volume as before 16.23, zbig.huge and zbig-pack.lha are left out and not found.
- * Exit 0 when everything held, else the step. PC-relative code. */
+ * zbig.part (16.62), a program of 70 KB that stays on the disk too: LoadSeg reads it from there, its data hunk right, and
+ * after UnLoadSeg the memory is as before. Exit 0 when everything held, else the step. PC-relative code. */
 #include "zt.i"
 #define LVO_TypeOfMem -534
 #define LVO_Open -30
 #define LVO_Close -36
 #define LVO_Read -42
 #define LVO_Seek -66
+#define LVO_LoadSeg -150
+#define LVO_UnLoadSeg -156
 #define MODE_OLDFILE 1005
     .text
 start:
@@ -224,12 +227,46 @@ main:
     bne     9f
     lea     m_disk(%pc),%a0
     bsr     puts
+    moveq   #16,%d7             /* 16.62: a program file on the disk, loaded */
+    bsr     avail
+    move.l  %d0,%d6
+    lea     f_part(%pc),%a0
+    move.l  %a0,%d1
+    jsr     LVO_LoadSeg(%a6)
+    move.l  %d0,%d4
+    beq     9f
+    lsl.l   #2,%d0
+    move.l  %d0,%a0
+    move.l  (%a0),%d0           /* its data hunk, the second segment */
+    lsl.l   #2,%d0
+    move.l  %d0,%a0
+    moveq   #17,%d7
+    cmp.l   #0xFB000000,4(%a0)
+    bne     9f
+    cmp.l   #0xFB000000+17919,4+4*17919(%a0)
+    bne     9f
+    move.l  %d4,%d1
+    jsr     LVO_UnLoadSeg(%a6)
+    moveq   #18,%d7             /* nothing of it left in memory */
+    bsr     avail
+    cmp.l   %d6,%d0
+    bne     9f
+    lea     m_part(%pc),%a0
+    bsr     puts
     moveq   #0,%d7
-    bra.s   9f
+    bra     9f
 8:  move.l  %d4,%d1
     jsr     LVO_Close(%a6)
 9:  move.l  %d7,%d0
     movem.l (%sp)+,%d2-%d7/%a2-%a6
+    rts
+/* avail: d0 the free memory; a6 dos, kept */
+avail:
+    move.l  %a6,%a5
+    move.l  4.w,%a6
+    moveq   #0,%d1
+    jsr     LVO_AvailMem(%a6)
+    move.l  %a5,%a6
     rts
 /* rd: d3 bytes of d4 into a2, all of them or d0 -1 (then the caller's compare fails: a2 is checked); rd0: d0 the
  * bytes read. seek: d4 to d2 from d3 (-1 the start, 1 the end). a6 dos */
@@ -288,11 +325,13 @@ dosname: .asciz "dos.library"
 f_small: .asciz "zbig.small"
 f_huge:  .asciz "zbig.huge"
 f_lha:   .asciz "zbig-pack.lha"
+f_part:  .asciz "zbig.part"
 f_mid1:  .asciz "zbig.mid1"
 f_mid6:  .asciz "zbig.mid6"
 m_load:  .asciz "zbig: loaded from its file before the hand-over: its chip, fast and BSS hunks right\n"
 m_free:  .asciz "zbig: its fast hunk freed by itself, the memory there again\n"
 m_vol:   .asciz "zbig: zbig.small found; zbig.huge and zbig-pack.lha left out of the volume\n"
+m_part:  .asciz "zbig: zbig.part, a program on the disk, loaded from there and its memory given back\n"
 m_disk:  .asciz "zbig: zbig.small found; zbig.huge read from the disk (its first longword, 1 KB, across sectors, the last bytes, the end, 100 KB across runs) right; zbig.mid1 and .mid6 right; zbig-pack.lha left out\n"
     .even
 buf:     .long 0, 0

@@ -159,8 +159,10 @@ DESCRIPTION
     A data file of 64 KB or more stays on the disk and is read from
     there while the program runs (zine says how many), when the
     folder is on an ext2 volume of the IDE drive: it takes no memory
-    and counts in none of these limits. Program files and fonts are
-    always copied; on other disks and filesystems every file is. Names
+    and counts in none of these limits. Fonts are always
+    copied, program files while the folder fits (else they stay on
+    the disk too, read when the program loads them); on other disks
+    and filesystems every file is copied. Names
     are found without case, as on AmigaOS (data/xyl.tp3 finds
     Data/XYL.TP3; the Latin-1 letters too). Two names in one folder that
     differ only in case (AmigaOS has no such pair) are both kept: a name
