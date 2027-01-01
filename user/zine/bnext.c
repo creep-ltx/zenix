@@ -21,10 +21,18 @@ u32 c_SumKickData(void) { return 0; }
 
 /* ---- graphics ---- */
 
+#define VP_KEYS (0x8000 | 0x0800 | 0x0400 | 0x0080 | 0x0020 | 0x0004)   /* HIRES, HAM, DUALPF, EHB, SUPERHIRES, LACE */
+static u32 dhandle[16];                 /* FindDisplayInfo's handles (below) */
+static u32 dnext;
+static const u32 *cm_dinfo(const u8 *cm)        /* a V39 ColorMap's NormalDisplayInfo, when it is one of those */
+{
+    const u32 *h = *(const u32 *const *)(cm + 24);
+    return h >= dhandle && h < dhandle + 16 && !((u32)h & 3) ? h : 0;
+}
 /* the display ID a ViewPort's mode bits stand for (graphics/modeid.h): the PAL or NTSC monitor and the mode keys */
 u32 zb_mode_id(u32 modes)
 {
-    return (Z.pal ? 0x00021000u : 0x00011000u) | (modes & (0x8000 | 0x0800 | 0x0400 | 0x0080 | 0x0020 | 0x0004));
+    return (Z.pal ? 0x00021000u : 0x00011000u) | (modes & VP_KEYS);
 }
 
 /* GetVPModeID(vp a0) (-792, V36): the ViewPort's display ID; a V39 ColorMap (cm_Type 2) holds it in cm_VPModeID
@@ -35,8 +43,17 @@ u32 c_GetVPModeID(const u8 *vp)
         return ~0u;
     const u8 *cm = *(const u8 *const *)(vp + 4);
     if (cm && c_TypeOfMem((u32)cm) && cm[1] == 2)
-        return *(const u32 *)(cm + 36);
+        return *(const u32 *)(cm + 36) == ~0u && cm_dinfo(cm) ? *cm_dinfo(cm) : *(const u32 *)(cm + 36);
     return zb_mode_id(*(const u16 *)(vp + 32));
+}
+/* 16.63: the mode bits a ViewPort is shown in: those of its ColorMap's NormalDisplayInfo (VTAG_NORMAL_DISP_SET, the RKRM's
+ * way since V36; AmigaOS leaves vp_Modes at 0 then, measured on 3.1), else vp_Modes */
+u16 zb_vp_modes(const u8 *vp)
+{
+    u16 m = *(const u16 *)(vp + 32);
+    const u8 *cm = *(const u8 *const *)(vp + 4);
+    const u32 *h = cm && c_TypeOfMem((u32)cm) && cm[1] == 2 ? cm_dinfo(cm) : 0;
+    return h ? (u16)((m & ~VP_KEYS) | (*h & VP_KEYS)) : m;
 }
 
 /* ModeNotAvailable(id d0) (-798, V36): 0 for the native PAL and NTSC modes (any monitor ZINE shows); other monitors
@@ -152,14 +169,15 @@ u32 c_CloseMonitor(u32 m)
  * rectangle), DTAG_MNTR (rows and colour clocks of a frame: 312/313 x 227 PAL, 262/263 x 227 NTSC), DTAG_NAME ("PAL:
  * LowRes" ...). The bytes given (at most size), 0 for another tag. Elude's 14bit sound driver asks DTAG_MNTR of the
  * front screen's mode. */
-static u32 dhandle[8];
-static u32 dnext;
 u32 c_FindDisplayInfo(u32 id)
 {
     if (c_ModeNotAvailable(id))
         return 0;
-    dhandle[dnext & 7] = id;
-    return (u32)&dhandle[dnext++ & 7];
+    for (u32 i = 0; i < 16 && i < dnext; i++)   /* (one handle a mode, as AmigaOS: a ColorMap may keep it) */
+        if (dhandle[i] == id)
+            return (u32)&dhandle[i];
+    dhandle[dnext & 15] = id;
+    return (u32)&dhandle[dnext++ & 15];
 }
 
 u32 c_NextDisplayInfo(u32 last)
@@ -350,7 +368,7 @@ static void spr_pos(const u8 *vp, u8 *ss, s32 x, s32 y, int ext, u32 ww, int att
     if (!d || ((u32)d & 1) || !c_TypeOfMem((u32)d) || !c_TypeOfMem((u32)d + 2 * ww + 1))
         return;
     if (vp && c_TypeOfMem((u32)vp)) {
-        u16 modes = *(const u16 *)(vp + 32);
+        u16 modes = zb_vp_modes(vp);
         x = modes & 0x0020 ? x >> 2 : modes & 0x8000 ? x >> 1 : x;     /* superhires, hires */
         if (modes & 0x0004)
             y >>= 1;                    /* interlaced */
@@ -360,6 +378,9 @@ static void spr_pos(const u8 *vp, u8 *ss, s32 x, s32 y, int ext, u32 ww, int att
     s32 v0 = 0x2C + y, h = 0x80 + ext + x, v1 = v0 + *(const u16 *)(ss + 4);
     if (v0 < 0) v0 = 0;
     if (v1 < v0) v1 = v0;
+    if (v0 > 511) v0 = 511;             /* (9 bits: an end that wrapped came early in the frame, and the chip then read the
+                                         * picture's words as a position: Dreamscape's sprites below the screen, 16.63) */
+    if (v1 > 511) v1 = 511;
     if (h < 0) h = 0;
     d[0] = (u16)((v0 & 0xFF) << 8 | (h >> 1 & 0xFF));
     d[ww] = (u16)((v1 & 0xFF) << 8 | ((d[ww] & 0x80) | (att ? 0x80 : 0)) | (v0 >> 8 & 1) << 2 | (v1 >> 8 & 1) << 1 |

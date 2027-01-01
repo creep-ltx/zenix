@@ -3001,6 +3001,23 @@ out. Now, when the folder is over the volume's budget, program files can stay on
 *Measured:* Tint (781 s) and TBL-CD (461 s) play to their end on the emulated 68030 with 8 MB. *Checked* by zbig (a 70 KB
 program on the disk, the memory the same after UnLoadSeg); no test covers the first rule by itself, the two demos did.
 
+### 16.63 a View's mode by VideoControl, HAM with 8 planes (2027-01-01)
+
+Triumph's Dreamscape (The Gathering 1996) showed noise in strips, and stopped at its end. Four faults, each of them general:
+- **The mode.** It opens Views of its own and sets their mode as the RKRM says since V36: VideoControl's
+  `VTAG_NORMAL_DISP_SET` with FindDisplayInfo's handle. ZINE looked at `vp_Modes` alone, so its hires HAM picture was shown
+  lowres. *Measured on AmigaOS 3.1:* `vp_Modes` stays 0 after VideoControl and MakeVPort, `cm_VPModeID` stays INVALID_ID,
+  GetVPModeID answers the handle's mode, and FindDisplayInfo gives the same handle each time. ZINE does the same
+  (`zb_vp_modes`), and keeps the COERCE_DISP and VIEWPORTEXTRA tags' values.
+- **The planes.** The chips take HAM8's two control bits from planes 1 and 2; in a BitMap they are the last two. AmigaOS's
+  Copper list has the planes in the order 6, 7, 0 ... 5 (*measured*), ZINE's had 0 ... 7. So every 8-plane HAM screen
+  opened through the system was noise (`plane_at`).
+- **A sprite below the screen.** The end of a sprite 240 rows high at row 256 is line 540. Its 9 bits came round to line 28,
+  where the chip took the next words, the picture's, for a position. An end past line 511 is now 511.
+- **StripFont and ExtendFont** were missing in `-t` (a window had them): nothing to do, and yes.
+
+*Checked* by zview, which passes on AmigaOS 3.1 as well, and zcalls (the two font calls).
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

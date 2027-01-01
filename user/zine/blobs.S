@@ -441,6 +441,10 @@ zs_setsr:
 zs_rts:
 zx_chain:                               /* the server chains' handler in IntVects (blob.c runs the chain itself) */
     rts
+    .globl  zs_one
+zs_one:                                 /* yes, nothing to do (ExtendFont) */
+    moveq   #1,%d0
+    rts
 zs_goon:                                /* a server that leaves the interrupt to the next one (Z set): the CIA
                                          * resources' own nodes in the PORTS and EXTER chains (round 10) */
     moveq   #0,%d0

@@ -347,6 +347,13 @@ main:
     jsr     LVO_TextLength(%a6)
     cmp.l   #16,%d0
     bne     fail
+    move.l  %d5,%a0             /* the font has its extension, and may lose it (16.63) */
+    sub.l   %a1,%a1
+    jsr     -816(%a6)           /* ExtendFont */
+    tst.l   %d0
+    beq     fail
+    move.l  %d5,%a0
+    jsr     -822(%a6)           /* StripFont */
     move.l  %d5,%a1
     jsr     LVO_CloseFont(%a6)
     STEP    12                  /* GetBitMapAttr: width 64, depth 1, height 16 */

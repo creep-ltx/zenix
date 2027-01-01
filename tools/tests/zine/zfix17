@@ -1,3 +1,5 @@
 # ZINE's third Top 100 round (docs/d29-zine.md 16.13), run from zfix16 (no line typed more): znext in /tmp/zn, which
 # zprep17 made before the memory mark
 zine /tmp/zn/znext; echo znext-rc=$?
+# d29 16.63: the planes of an 8-plane HAM screen, and a View's mode by VideoControl
+zine /tests/zine/zview; echo zview-rc=$?

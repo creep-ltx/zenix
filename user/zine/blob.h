@@ -124,6 +124,7 @@ int zb_say_text(const char *pre, u32 p, const char *post);
 void zb_say(const char *s);             /* a line of ZINE's own into the program's output */
 u32 zb_ticks50(void);                   /* 1/50 s since the program started */
 u32 zb_mode_id(u32 modes);              /* bnext.c: the display ID of a ViewPort's mode bits */
+u16 zb_vp_modes(const u8 *vp);          /* bnext.c: the mode bits a ViewPort is shown in (16.63) */
 extern u32 zg_spr[8];                   /* bnext.c (16.19): each hardware sprite's data, 0 the null sprite */
 extern u16 zg_sprfm;                    /* bnext.c: FMODE's sprite width bits */
 void zg_spr_ptrs(u16 *l);               /* blibs.c: the eight SPRxPT MOVEs (32 words) at l */

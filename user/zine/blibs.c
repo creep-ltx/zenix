@@ -2793,10 +2793,16 @@ static void lof_set(u32 c)
     lof_ours = c;
 }
 
+/* hardware plane i's plane in the BitMap: HAM with 8 planes has its two control bits in the chips' planes 1 and 2 and in the
+ * BitMap's last two, as AmigaOS shows it (16.63, measured on 3.1) */
+static u32 plane_at(const u8 *bm, u32 i, u32 con0)
+{
+    return *(const u32 *)(bm + ZO_BitMap_Planes + 4 * ((con0 & 0x0810) == 0x0810 ? (i + 6) & 7 : i));
+}
 static void show_screen(u8 *sc)
 {
     u8 *bm = *(u8 **)(sc + SC_SIZEOF + 76) ? *(u8 **)(sc + SC_SIZEOF + 76) : sc + SC_BitMap;
-    u16 modes = *(u16 *)(sc + SC_ViewPort + VP_Modes);
+    u16 modes = zb_vp_modes(sc + SC_ViewPort);
     u32 depth = bm[ZO_BitMap_Depth], bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow);
     int hires = (modes & 0x8000) != 0;
     u32 shown = hires ? 80 : 40;
@@ -2856,7 +2862,7 @@ static void show_screen(u8 *sc)
     *(u16 **)(sc + SC_SIZEOF + 72) = l;  /* where the plane pointers are: zb_screen_frame renews them */
     shown_depth = depth < 8 ? depth : 8;
     for (u32 i = 0; i < depth && i < 8; i++) {
-        u32 p = *(u32 *)(bm + ZO_BitMap_Planes + 4 * i);
+        u32 p = plane_at(bm, i, con0);
         *l++ = (u16)(0xE0 + 4 * i), *l++ = (u16)(p >> 16);
         *l++ = (u16)(0xE2 + 4 * i), *l++ = (u16)p;
     }
@@ -3328,6 +3334,13 @@ u32 c_VideoControl(u8 *cm, u32 *tags)
         case 0x8000002D: vc_con4 = (u16)((vc_con4 & ~0x0F) | (d >> 4 & 15)); break;         /* SPODD_BASE */
         case 0x80000028: ti[1] = (u32)(vc_con4 >> 4 & 15) << 4; break;
         case 0x80000029: ti[1] = (u32)(vc_con4 & 15) << 4; break;
+        /* 16.63: VTAG_NORMAL_DISP_, COERCE_DISP_, VIEWPORTEXTRA_ GET and SET (the mode a View is shown in: zb_vp_modes) */
+        case 0x8000000F: ti[1] = ok ? *(u32 *)(cm + 24) : 0; break;
+        case 0x80000010: if (ok && cm[1] == 2) *(u32 *)(cm + 24) = d; break;
+        case 0x80000011: ti[1] = ok ? *(u32 *)(cm + 28) : 0; break;
+        case 0x80000012: if (ok && cm[1] == 2) *(u32 *)(cm + 28) = d; break;
+        case 0x80000013: ti[1] = ok ? *(u32 *)(cm + 8) : 0; break;
+        case 0x80000014: if (ok && cm[1] == 2) *(u32 *)(cm + 8) = d; break;
         case 0x8000000B: if (ok) *(u32 *)(cm + 20) = d; break;          /* VTAG_ATTACH_CM_SET */
         case 0x8000001B: ti[1] = ok ? *(u32 *)(cm + 20) : 0; break;
         case 0x80000021: if (ok && cm[1] == 2) *(u32 *)(cm + 36) = d; break;    /* VTAG_VPMODEID_SET */
@@ -3510,7 +3523,7 @@ void zb_screen_frame(void)
             off += bpr;
     }
     for (u32 i = 0; i < bm[ZO_BitMap_Depth] && i < shown_depth; i++, l += 4) {
-        u32 p = *(u32 *)(bm + ZO_BitMap_Planes + 4 * i) + off;
+        u32 p = plane_at(bm, i, c ? c[41] : 0) + off;
         l[1] = (u16)(p >> 16);
         l[3] = (u16)p;
     }
@@ -4055,7 +4068,7 @@ F(ScreenToBack); F(ShowTitle); F(FreeCprList); F(UCopperListInit); F(CMove); F(C
 F(LoadRGB32); F(SetRGB32); F(OpenScreenTagList); F(OpenScreen); F(CloseScreen); F(ScreenToFront);
 F(LoadView); F(WaitTOF); F(WaitBlit); F(OwnBlitter); F(DisownBlitter); F(VBeamPos); F(SetRGB4); F(LoadRGB4);
 F(Output); F(Input); F(Write); F(Read); F(PutStr); F(VPrintf); F(VFPrintf); F(FPuts); F(FPutC); F(Flush); F(IoErr);
-F(SetIoErr); F(CompareDates); F(LockDosList); F(UnLockDosList); F(NextDosEntry); F(FindDosEntry); F(GetDeviceProc); F(FreeDeviceProc); F(DeviceProc); F(Delay); F(Execute); F(SystemTagList); F(CloseWorkBench); F(OpenWorkBench); F(rts);
+F(SetIoErr); F(CompareDates); F(LockDosList); F(UnLockDosList); F(NextDosEntry); F(FindDosEntry); F(GetDeviceProc); F(FreeDeviceProc); F(DeviceProc); F(Delay); F(Execute); F(SystemTagList); F(CloseWorkBench); F(OpenWorkBench); F(rts); F(one);
 F(InitStruct); F(MakeLibrary); F(MakeFunctions); F(FindResident); F(InitResident); F(AddLibrary); F(RemLibrary);
 F(SumLibrary); F(AddResource); F(InitSemaphore); F(ObtainSemaphore); F(ReleaseSemaphore); F(AttemptSemaphore);
 F(DeleteFile); F(Rename); F(AudioBeginIO); F(AudioAbortIO); F(ConBeginIO); F(ConAbortIO); F(ViewAddress); F(InpBeginIO); F(ZiBeginIO); F(ZiAbortIO); F(TdBeginIO); F(TdAbortIO); F(RawKeyConvert); F(PeekQualifier); F(RetA0);
@@ -4109,7 +4122,7 @@ static const u16 gfx_lvo[] = { 192, 222, 228, 270, 288, 384, 456, 462, 390, 492,
     72, 78, 66, 474, 54, 60, 240, 342, 348, 354, 306, 234, 888, 960, 1050,
     792, 798, 300, 408, 414, 246, 336, 708, 588, 216, 210, 966, 972, 942,
     570, 576, 582, 630, 996, 900, 204, 360, 402, 324, 318, 564, 726, 732, 756, 594, 372, 378, 366, 546, 540,
-    420, 426, 930, 1020, 1026, 1032, 660, 666, 672, 702, 714, 720, 276, 294 };
+    420, 426, 930, 1020, 1026, 1032, 660, 666, 672, 702, 714, 720, 276, 294, 816, 822 };
 static void (*const gfx_fn[])(void) = { zs_LoadRGB4, zs_LoadView, zs_WaitBlit, zs_WaitTOF, zs_SetRGB4, zs_VBeamPos,
     zs_OwnBlitter, zs_DisownBlitter, zs_InitBitMap, zs_AllocRaster, zs_FreeRaster, zs_AllocBitMap, zs_FreeBitMap,
     zs_LoadRGB32, zs_SetRGB32, zs_InitRastPort,
@@ -4122,7 +4135,7 @@ static void (*const gfx_fn[])(void) = { zs_LoadRGB4, zs_LoadView, zs_WaitBlit, z
     zs_GetDisplayInfoData, zs_UCopperListInit, zs_CMove, zs_CWait, zs_CBump, zs_FreeCopList, zs_FreeVPortCopLists,
     zs_ChangeSprite, zs_MoveSprite, zs_GetExtSpriteA, zs_AllocSpriteDataA, zs_ChangeExtSpriteA, zs_FreeSpriteData,
     zs_GfxNew, zs_GfxFree, zs_GfxAssociate, zs_GfxLookUp, zs_OpenMonitor, zs_CloseMonitor,
-    zs_QBlit, zs_QBSBlit };
+    zs_QBlit, zs_QBSBlit, zs_one, zs_rts /* (ExtendFont, StripFont: our fonts have no extension of their own) */ };
 static const u16 dos_lvo[] = { 78, 42, 48, 54, 60, 132, 144, 198, 312, 342, 354, 360, 462, 948, 954, 30, 36, 66, 150,
     156, 222, 72, 216, 324, 330, 576, 534, 798, 858, 228, 234,
     84, 90, 96, 102, 108, 114, 126, 210, 192, 372, 378, 384, 390, 402, 420, 870, 876, 882, 468, 474, 498, 138,
