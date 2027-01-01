@@ -262,7 +262,8 @@ static void cpu_write(void)
     if (cpu_can & CAN_PPC) bm_super(ew_ppc, cpu_want.ppc);
     if (cpu_can & CAN_FAST) bm_super(ew_fast, cpu_want.fast ? cpu_want.fast | 0x8000u : 0);
     bm_super(ew_clock, cpu_want.clock);
-    if (cpu_want.mmu || !(bm_super(er_tc, 0) & 0x8000)) {               /* one that is in use stays */
+    /* an MMU in use stays on. Only a 68040 and a 68060 have TC as a MOVEC register: an illegal instruction on the others */
+    if (cpu_want.mmu || (cpu_now.type & 0xFF) < 0x40 || !(bm_super(er_tc, 0) & 0x8000)) {
         u32 c = bm_super(er_ctrl, 0) & 0x1FFFFFFFu;                     /* the top three do something when written */
         bm_super(ew_ctrl, cpu_want.mmu ? c | CTRL_MMU : c & ~CTRL_MMU);
     }
