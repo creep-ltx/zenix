@@ -58,8 +58,9 @@ static unsigned cuid, cgid, cng;
 static unsigned short cgs[NGROUPS];
 static int stoplinks, quitting, links_left;
 
-static u32 g16(const u8 *p) { return (u32)p[0] << 8 | p[1]; }
-static u32 g32(const u8 *p) { return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3]; }
+#include "bytes.h"
+#define g16(p) ((u32)be16(p))
+#define g32(p) ((u32)be32(p))
 
 /* ---- the disc: reads only, whole blocks ---- */
 static int dread(u32 b, u32 n, void *buf)

@@ -34,12 +34,27 @@ typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t
 #define KIND_TREE 0
 #define KIND_DATA 1
 
+#ifdef __mc68020__
+/* the format's byte order is the 68k's own, and a 68020 and up reads a word at any address: plain loads and stores
+ * (the ones below are for every other CPU; of those gcc makes calls of 15 instructions). The types say aligned
+ * to 2: with 1, gcc for the m68k puts the bytes together by hand */
+typedef u16 __attribute__((may_alias, aligned(2))) un16;
+typedef u32 __attribute__((may_alias, aligned(2))) un32;
+typedef u64 __attribute__((may_alias, aligned(2))) un64;
+#define rd16(p) (*(const un16 *)(p))
+#define rd32(p) (*(const un32 *)(p))
+#define rd64(p) (*(const un64 *)(p))
+#define wr16(p, v) ((void)(*(un16 *)(p) = (u16)(v)))
+#define wr32(p, v) ((void)(*(un32 *)(p) = (u32)(v)))
+#define wr64(p, v) ((void)(*(un64 *)(p) = (u64)(v)))
+#else
 static inline u16 rd16(const u8 *p) { return (u16)(p[0] << 8 | p[1]); }
 static inline u32 rd32(const u8 *p) { return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3]; }
 static inline u64 rd64(const u8 *p) { return (u64)rd32(p) << 32 | rd32(p + 4); }
 static inline void wr16(u8 *p, u16 v) { p[0] = v >> 8; p[1] = v; }
 static inline void wr32(u8 *p, u32 v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
 static inline void wr64(u8 *p, u64 v) { wr32(p, v >> 32); wr32(p + 4, (u32)v); }
+#endif
 
 struct cb { u32 blk; u8 *data; u8 valid, dirty, kind, pin, fresh; u32 lru; struct cb *next; };   /* fresh: allocated in this transaction */
 struct bmpage { u32 idx; u8 valid, dirty; u32 lru; u8 *data; };   /* one page of the free-space bitmap (B - HDR bytes) */
@@ -79,7 +94,7 @@ struct zenixfs {
 static u32 csum_of(const u8 *b, u32 n)
 {
     u32 s = SBMAGIC;
-    for (u32 i = 4; i < n; i += 4) { u32 w = rd32(b + i); s = ((s << 1) | (s >> 31)) + w; }
+    for (const u8 *p = b + 4, *e = b + n; p < e; p += 4) s = ((s << 1) | (s >> 31)) + rd32(p);
     return s;
 }
 static void hdr_set(u8 *b, u8 type, u8 level, u32 self)
@@ -322,7 +337,20 @@ static void mkkey(u8 *k, u32 obj, u8 kind, u32 off)
 {
     wr32(k, obj); k[4] = kind; k[5] = k[6] = k[7] = 0; wr32(k + 8, off);
 }
+#ifdef __mc68020__
+/* three unsigned words, as memcmp orders 12 bytes; most keys of a block differ in the first or the last */
+static inline __attribute__((always_inline)) int kcmp(const u8 *a, const u8 *b)
+{
+    u32 x = rd32(a), y = rd32(b);
+    if (x == y && (x = rd32(a + 4), y = rd32(b + 4), x == y))
+        x = rd32(a + 8), y = rd32(b + 8);
+    return x < y ? -1 : x != y;
+}
+static inline void kcpy(u8 *d, const u8 *k) { wr32(d, rd32(k)); wr32(d + 4, rd32(k + 4)); wr32(d + 8, rd32(k + 8)); }
+#else
 static inline int kcmp(const u8 *a, const u8 *b) { return memcmp(a, b, KEYLEN); }
+static inline void kcpy(u8 *d, const u8 *k) { memcpy(d, k, KEYLEN); }
+#endif
 static int kdec(u8 *k)
 {
     for (int i = KEYLEN - 1; i >= 0; i--) { if (k[i]) { k[i]--; return 1; } k[i] = 0xFF; }
@@ -390,7 +418,7 @@ static void leaf_insert(u8 *b, u32 idx, const u8 *key, const u8 *val, u32 len)
     memmove(IH(b, idx + 1), IH(b, idx), 16 * (n - idx));
     u32 off = DATAOFF(b) - len;
     memcpy(b + off, val, len);
-    memcpy(IH(b, idx), key, KEYLEN); wr16(IH(b, idx) + 12, off); wr16(IH(b, idx) + 14, len);
+    kcpy(IH(b, idx), key); wr16(IH(b, idx) + 12, off); wr16(IH(b, idx) + 14, len);
     SETDO(b, off); SETN(b, n + 1);
 }
 static void leaf_remove(u8 *b, u32 idx)
@@ -415,7 +443,7 @@ static void node_insert(u8 *b, u32 pos, const u8 *key, u32 child)
 {
     u32 n = NITEMS(b);
     memmove(IH(b, pos + 1), IH(b, pos), 16 * (n - pos));
-    memcpy(IH(b, pos), key, KEYLEN); wr32(IH(b, pos) + 12, child); SETN(b, n + 1);
+    kcpy(IH(b, pos), key); wr32(IH(b, pos) + 12, child); SETN(b, n + 1);
 }
 static void node_remove(u8 *b, u32 pos)
 {
@@ -456,7 +484,7 @@ static int cow(struct zenixfs *fs, u32 blk, struct cb **out)
 static int t_search(struct zenixfs *fs, const u8 *key0, int mode, u8 *okey, u8 *oval, int *olen)
 {
     u8 key[KEYLEN];
-    memcpy(key, key0, KEYLEN);
+    kcpy(key, key0);
     for (;;) {
         u32 blk = fs->root;
         u8 lower[KEYLEN], upper[KEYLEN]; int lv = 0, uv = 0;
@@ -466,8 +494,8 @@ static int t_search(struct zenixfs *fs, const u8 *key0, int mode, u8 *okey, u8 *
             u8 *b = c->data;
             if (level > 0) {
                 u32 idx = node_slot(b, key), n = NITEMS(b);
-                if (idx > 0) { memcpy(lower, IH(b, idx), KEYLEN); lv = 1; }
-                if (idx + 1 < n) { memcpy(upper, IH(b, idx + 1), KEYLEN); uv = 1; }
+                if (idx > 0) { kcpy(lower, IH(b, idx)); lv = 1; }
+                if (idx + 1 < n) { kcpy(upper, IH(b, idx + 1)); uv = 1; }
                 blk = rd32(IH(b, idx) + 12);
                 cb_put(c);
                 continue;
@@ -479,15 +507,15 @@ static int t_search(struct zenixfs *fs, const u8 *key0, int mode, u8 *okey, u8 *
             else if (mode == S_FLOOR && lo > 0) { hit = lo - 1; found = 1; }
             if (found) {
                 u32 off = rd16(IH(b, hit) + 12), sz = rd16(IH(b, hit) + 14);
-                if (okey) memcpy(okey, IH(b, hit), KEYLEN);
+                if (okey) kcpy(okey, IH(b, hit));
                 if (oval) memcpy(oval, b + off, sz);
                 if (olen) *olen = sz;
                 cb_put(c);
                 return 0;
             }
             cb_put(c);
-            if (mode == S_CEIL && uv) { memcpy(key, upper, KEYLEN); break; }
-            if (mode == S_FLOOR && lv) { memcpy(key, lower, KEYLEN); if (!kdec(key)) return ZENIXFS_ENOENT; break; }
+            if (mode == S_CEIL && uv) { kcpy(key, upper); break; }
+            if (mode == S_FLOOR && lv) { kcpy(key, lower); if (!kdec(key)) return ZENIXFS_ENOENT; break; }
             return ZENIXFS_ENOENT;
         }
     }
@@ -526,7 +554,7 @@ static int t_ins(struct zenixfs *fs, u32 blk, int level, const u8 *key, const u8
                 SETN(b, mid);
                 if (idx + 1 <= mid) node_insert(b, idx + 1, cr.skey, cr.sblk);
                 else node_insert(s->data, idx + 1 - mid, cr.skey, cr.sblk);
-                r->sblk = sb; memcpy(r->skey, IH(s->data, 0), KEYLEN);
+                r->sblk = sb; kcpy(r->skey, IH(s->data, 0));
                 cb_put(s);
             }
         }
@@ -562,12 +590,12 @@ static int t_ins(struct zenixfs *fs, u32 blk, int level, const u8 *key, const u8
         leaf_insert(s->data, i - mid, IH(b, i), b + off, sz);
     }
     for (u32 i = n; i > mid; i--) leaf_remove(b, i - 1);
-    u8 skey[KEYLEN]; memcpy(skey, IH(s->data, 0), KEYLEN);
+    u8 skey[KEYLEN]; kcpy(skey, IH(s->data, 0));
     u8 *tb = kcmp(key, skey) < 0 ? b : s->data;
     u32 tidx = lower_bound(tb, key);
     if (leaf_free(tb) < 16 + len) { cb_put(s); cb_put(c); return ZENIXFS_EIO; }
     leaf_insert(tb, tidx, key, val, len);
-    r->sblk = sb; memcpy(r->skey, skey, KEYLEN);
+    r->sblk = sb; kcpy(r->skey, skey);
     cb_put(s); cb_put(c);
     return 0;
 }
@@ -1844,7 +1872,7 @@ static void fwalk(struct fctx *c, u32 blk, int level, u64 maxgen)
         u8 *ih = IH(b, i); u32 off = rd16(ih + 12), sz = rd16(ih + 14);
         if (off < d || off + sz > fs->B) { fprob(c, "leaf # item % bad offset", blk, i); continue; }
         if (c->have_prev && kcmp(c->prev, ih) >= 0) fprob(c, "leaf # key order broken at item %", blk, i);
-        memcpy(c->prev, ih, KEYLEN); c->have_prev = 1;
+        kcpy(c->prev, ih); c->have_prev = 1;
         u32 obj = rd32(ih); u8 kind = ih[4]; u32 koff = rd32(ih + 8); const u8 *v = b + off;
         if (kind == K_INODE) {
             if (sz != INODE_LEN) { fprob(c, "inode # has bad size", obj, 0); continue; }
@@ -2030,7 +2058,7 @@ static int rebuild_tree(struct zenixfs *fs, const u32 *bad, u32 nbad, struct zen
                 if (!m) { e = ZENIXFS_EIO; goto out; }
                 memcpy(m, lf, sizeof(struct lfent) * n); ZENIXFS_FREE(lf); lf = m; cap *= 2;
             }
-            lf[n].blk = b; memcpy(lf[n].lo, IH(buf, 0), KEYLEN); memcpy(lf[n].hi, IH(buf, NITEMS(buf) - 1), KEYLEN); n++;
+            lf[n].blk = b; kcpy(lf[n].lo, IH(buf, 0)); kcpy(lf[n].hi, IH(buf, NITEMS(buf) - 1)); n++;
         }
     }
     if (!n) { e = ZENIXFS_ECORRUPT; goto out; }
@@ -2070,11 +2098,11 @@ static int rebuild_tree(struct zenixfs *fs, const u32 *bad, u32 nbad, struct zen
             if (!nb) goto out;
             memset(buf, 0, fs->B);
             hdr_set(buf, T_NODE, (u8)height, nb);
-            for (u32 k = 0; k < take; k++) { memcpy(IH(buf, k), lf[i + k].lo, KEYLEN); wr32(IH(buf, k) + 12, lf[i + k].blk); }
+            for (u32 k = 0; k < take; k++) { kcpy(IH(buf, k), lf[i + k].lo); wr32(IH(buf, k) + 12, lf[i + k].blk); }
             SETN(buf, take);
             seal(buf, fs->B, fs->gen);
             if (dev_write(fs, nb, buf) < 0) { e = ZENIXFS_EIO; goto out; }
-            lf[out].blk = nb; memcpy(lf[out].lo, lf[i].lo, KEYLEN); out++; nodes++;
+            lf[out].blk = nb; kcpy(lf[out].lo, lf[i].lo); out++; nodes++;
             i += take;
         }
         count = out; height++;

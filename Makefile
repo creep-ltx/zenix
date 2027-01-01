@@ -692,7 +692,7 @@ $(BUILD)/nfscd.uelf: $(BUILD)/nfscd.uo $(NFSOBJS) $(BUILD)/crt0.o $(BUILD)/libz.
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/nfscd.uo $(NFSOBJS) $(BUILD)/libz.uo $(LIBGCC) -o $@
 STACK_nfscd := 8192
 # fatd (DESIGN D30, docs/d30-fat.md): the server of a FAT mount, /sbin/fatd, one file. Cold code: -Os
-$(BUILD)/fatd.uo: user/fatd.c user/utf16name.h user/volid.h user/diskcall.h kernel/fsperm.h kernel/fsproto.h kernel/diskproto.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/fatd.uo: user/fatd.c user/bytes.h user/utf16name.h user/volid.h user/diskcall.h kernel/fsperm.h kernel/fsproto.h kernel/diskproto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 STACK_fatd := 8192
 # ffsd (DESIGN D31, docs/d31-ffs.md): the server of an OFS or FFS mount, /sbin/ffsd, one file. Cold code: -Os
@@ -700,15 +700,15 @@ $(BUILD)/ffsd.uo: user/ffsd.c user/amigatext.h user/volid.h user/diskcall.h user
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 STACK_ffsd := 8192
 # pfs3d (DESIGN D32, docs/d32-pfs3.md): the server of a PFS3 mount, read-only, /sbin/pfs3d, one file. Cold code: -Os
-$(BUILD)/pfs3d.uo: user/pfs3d.c user/amigatext.h user/volid.h user/diskcall.h kernel/fsperm.h kernel/fsproto.h kernel/diskproto.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/pfs3d.uo: user/pfs3d.c user/bytes.h user/amigatext.h user/volid.h user/diskcall.h kernel/fsperm.h kernel/fsproto.h kernel/diskproto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 STACK_pfs3d := 8192
 # iso9660d (DESIGN D44, docs/d44-cd.md): the server of an ISO 9660 mount (a CD), read-only, /sbin/iso9660d. Cold code: -Os
-$(BUILD)/iso9660d.uo: user/iso9660d.c user/volid.h user/diskcall.h kernel/fsperm.h kernel/fsproto.h kernel/diskproto.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/iso9660d.uo: user/iso9660d.c user/bytes.h user/volid.h user/diskcall.h kernel/fsperm.h kernel/fsproto.h kernel/diskproto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 STACK_iso9660d := 8192
 # exfatd (DESIGN D47, docs/d47-exfat.md): the server of an exFAT mount (a USB stick), read-only, /sbin/exfatd. Cold code: -Os
-$(BUILD)/exfatd.uo: user/exfatd.c user/utf16name.h user/volid.h user/diskcall.h kernel/fsperm.h kernel/fsproto.h kernel/diskproto.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/exfatd.uo: user/exfatd.c user/bytes.h user/utf16name.h user/volid.h user/diskcall.h kernel/fsperm.h kernel/fsproto.h kernel/diskproto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 STACK_exfatd := 8192
 # ---- Zenix Desktop (DESIGN D38, docs/d38-desktop.md): the display server /sbin/displayd (display/server/: the

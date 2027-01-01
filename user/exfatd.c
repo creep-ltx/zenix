@@ -86,11 +86,12 @@ static u32 dirty_since;
 static int need_flush;                 /* something was written since the last disk flush */
 static int boot_write;                 /* the one moment the boot sector may be written: the dirty mark */
 
-static u32 g16(const u8 *p) { return p[0] | (u32)p[1] << 8; }
-static u32 g32(const u8 *p) { return p[0] | (u32)p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24; }
+#include "bytes.h"
+#define g16(p) ((u32)le16(p))
+#define g32(p) ((u32)le32(p))
 static u64 g64(const u8 *p) { return g32(p) | (u64)g32(p + 4) << 32; }
-static void p16(u8 *p, u32 v) { p[0] = (u8)v; p[1] = (u8)(v >> 8); }
-static void p32(u8 *p, u32 v) { p16(p, v); p16(p + 2, v >> 16); }
+#define p16(p, v) le16_put(p, v)
+#define p32(p, v) le32_put(p, v)
 static void p64(u8 *p, u64 v) { p32(p, (u32)v); p32(p + 4, (u32)(v >> 32)); }
 
 /* ---- the disk ---- */

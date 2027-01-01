@@ -61,10 +61,11 @@ static unsigned short cgs[NGROUPS];
 static int quitting;
 
 /* ---- bytes on the disk are little-endian ---- */
-static u32 get16(const u8 *p) { return p[0] | (u32)p[1] << 8; }
-static u32 get32(const u8 *p) { return p[0] | (u32)p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24; }
-static void put16(u8 *p, u32 v) { p[0] = (u8)v; p[1] = (u8)(v >> 8); }
-static void put32(u8 *p, u32 v) { put16(p, v); put16(p + 2, v >> 16); }
+#include "bytes.h"
+#define get16(p) ((u32)le16(p))
+#define get32(p) ((u32)le32(p))
+#define put16(p, v) le16_put(p, v)
+#define put32(p, v) le32_put(p, v)
 
 /* ---- the disk ---- */
 static int dcall(u32 type, u32 lba, u32 n, void *buf)

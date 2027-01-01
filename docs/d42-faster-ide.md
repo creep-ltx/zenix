@@ -129,6 +129,26 @@ the driver uses words: say so). Then, as root on the CF card's ZenixFS root, fiv
 The same on the release before this branch gives the before. The two SHA-256 sums must match. With the 64 KB reads
 mostly the Gayle's PIO speed shows (1 MB / the time); with `cat` the commands per 4 KB block add to it.
 
+## 6b. The numbers in the disk's tables (2027-01-01)
+
+`bench` on the A1200 (as a 68060 at 50 MHz) needed 1.10 ms for a cached `stat` on ZenixFS, six times a message. The
+library put every number of a block together from single bytes, as a PC must; gcc made a call of 15 instructions of each,
+in every key comparison and for each of a block's 1,023 checksum words. On a 68020 and up they are now plain loads
+(`zenixfs.c`), and the keys are compared as three words. The same in the FAT, exFAT, PFS3 and CD servers (`user/bytes.h`;
+FAT's and exFAT's numbers turned round by `rol.w`, `swap`, `rol.w`). FS-UAE, a 68020 at 14 MHz with 4 MB of fast RAM, a
+ZenixFS root with 4 KB blocks, emulated time:
+
+| | before | after |
+|---|---|---|
+| `stat` of a file, cached | 7.05 ms | 3.45 ms |
+| reading 4 KB, cached | 1.31 MB/s | 1.75 MB/s |
+| starting `true` | 27.3 ms | 21.0 ms |
+| `ls -lR /bin /etc /usr` | 4.3 s | 3.1 s |
+| `find / -name nothing` | 12.9 s | 6.3 s |
+| `cp -r /usr/share /tmp/x` | 8.5 s | 4.9 s |
+
+`zfsd` is 1.5 KB smaller; the other servers are within 200 bytes of before. Not measured on the A1200 yet.
+
 ## 7. Tests
 
 - `tools/ide-speed-test.sh` (new, FS-UAE): three machines (ext2 on a 68020 with 4 MB fast; ZenixFS with 4 KB blocks
