@@ -20,8 +20,9 @@ DESCRIPTION
 
     It plays in a window when the desktop has more than 256 colours (a
     graphics card), and otherwise on a screen of its own in 256 colours,
-    which takes the AGA chips; an older chipset without a card cannot
-    show it. It is part of the package scummvm.
+    which takes the AGA chips. On an older chipset without a card a
+    window is tried, in the desktop's few colours. It is part of the
+    package scummvm.
 
 KEYS
     Esc         skip a scene
@@ -68,7 +69,8 @@ NOTES
     The music is made by an emulated sound chip (AdLib) and is most of the
     work. It needs a fast 68030 at the least, and a 68060 for the full
     sound rate; about 4 MB of memory. When the CPU cannot keep up, the
-    sound has gaps; the game waits for nothing.
+    sound has gaps. While another program has the sound channels it
+    plays without, and takes them when they are free.
     ScummVM 2.5.1 is the last version whose licence allows it in a
     program together with Zenix's own libraries. Other games' engines are
     not in this build.

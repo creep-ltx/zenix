@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* ScummVM's backend for Zenix (docs/d140-scummvm.md 8). Zenix itself is behind zscumm.h. ScummVM has no threads here:
- * its timers and its mixer run when a game waits, asks for input, shows its picture or asks the time, and never while
+ * its timers and its mixer run when a game waits, asks for input or asks the time, and never while
  * the game holds one of ScummVM's locks. */
 #define FORBIDDEN_SYMBOL_ALLOW_ALL
 #include <stdio.h>
@@ -49,8 +49,8 @@ public:
 		_mixer = new Audio::MixerImpl(rate);
 		int e = zp_sound(rate);
 		if (e < 0)
-			warning("no sound: %s", zp_error(e));
-		_mixer->setReady(e >= 0);
+			warning("no sound for now: %s", zp_error(e));
+		_mixer->setReady(true);                 /* (without sound too: a game waits for its voices to end) */
 	}
 	void suspendAudio() override { _audioSuspended = true; }
 	int resumeAudio() override {
@@ -69,6 +69,7 @@ public:
 			zp_sound_put(buf, n);
 			room -= n;
 		}
+		zp_sound_go();
 	}
 };
 
@@ -78,7 +79,7 @@ public:
 	ZenixGraphicsManager() : _w(0), _h(0), _how(ZP_AUTO), _tall(false), _wantHow(ZP_AUTO), _wantTall(false), _wantW(320), _wantH(200),
 		_open(false), _overlayOn(false), _ndirty(0), _all(true), _palDirty(true), _shakeX(0), _shakeY(0),
 		_curOn(false), _curW(0), _curH(0), _hotX(0), _hotY(0), _key(0), _cur(0), _curMap(0), _mx(0), _my(0),
-		_curPalOn(false), _mapDirty(true), _changes(0) {
+		_curPalOn(false), _mapDirty(true), _changes(0), _chosen(-1), _set(-2), _asked(-3) {
 		memset(_pal, 0, sizeof _pal);
 		memset(_curPal, 0, sizeof _curPal);
 		for (int i = 0; i < 256; i++)           /* the overlay's: 3 bits of red, 3 of green, 2 of blue */
@@ -96,8 +97,16 @@ public:
 	}
 	void setFeatureState(OSystem::Feature f, bool on) override {
 		if (f == OSystem::kFeatureFullscreenMode) {
-			/* (ScummVM sets this from its settings at every start: "off" nobody chose means as the desktop is) */
-			_wantHow = on ? ZP_SCREEN : _how != ZP_AUTO || ConfMan.hasKey("fullscreen", "transient") ? ZP_WINDOW : ZP_AUTO;
+			/* ScummVM sets this from its settings at every start and after every game: "off" nobody chose means as the
+			 * desktop is; -f, -F and Alt+Return hold until the settings are changed */
+			int set = ConfMan.hasKey("fullscreen", "scummvm") ? ConfMan.getBool("fullscreen", "scummvm") : -1;
+			if (ConfMan.hasKey("fullscreen", "transient"))
+				_chosen = on;
+			else if (set != _set && _set != -2)
+				_chosen = -1;
+			_set = set;
+			int v = _chosen >= 0 ? _chosen : set >= 0 ? set : on ? 1 : -1;
+			_wantHow = v < 0 ? ZP_AUTO : v ? ZP_SCREEN : ZP_WINDOW;
 			if (!_in)
 				apply();
 		} else if (f == OSystem::kFeatureAspectRatioCorrection) {
@@ -106,6 +115,12 @@ public:
 				apply();
 		} else if (f == OSystem::kFeatureCursorPalette)
 			_curPalOn = on, _mapDirty = true;
+	}
+	void toggle() {                             /* Alt+Return */
+		_chosen = _how != ZP_SCREEN;
+		_wantHow = _chosen ? ZP_SCREEN : ZP_WINDOW;
+		_asked = -3;
+		apply();
 	}
 	bool getFeatureState(OSystem::Feature f) const override {
 		return f == OSystem::kFeatureFullscreenMode ? _how == ZP_SCREEN :
@@ -271,9 +286,11 @@ private:
 	int _mx, _my;
 	bool _curPalOn, _mapDirty;
 	int _changes;
+	int _chosen, _set;                      /* the person's word: 1 a screen, 0 a window, -1 none; the settings' */
+	int _asked;                             /* what zp_open was asked for last (it may have given the other) */
 
 	bool apply() {
-		if (_open && _wantW == _w && _wantH == _h && _wantTall == _tall && (_wantHow == _how || _wantHow == ZP_AUTO))
+		if (_open && _wantW == _w && _wantH == _h && _wantTall == _tall && _wantHow == _asked)
 			return true;
 		if (_wantW != _w || _wantH != _h) {
 			_w = _wantW, _h = _wantH;
@@ -286,7 +303,7 @@ private:
 			_mx = _w / 2, _my = _h / 2;
 			_changes++;
 		}
-		_tall = _wantTall;
+		_tall = _wantTall, _asked = _wantHow;
 		int r = zp_open("ScummVM", _w, _h, _wantHow, _tall);
 		if (r < 0)
 			error("no picture of %d x %d: %s", _w, _h, zp_error(r));
@@ -303,9 +320,11 @@ private:
 	void over() { _all = _palDirty = _mapDirty = true; }
 	/* another changed rectangle: joined with one it meets; when the list is full, all of them in one */
 	void dirty(int x, int y, int w, int h) {
-		Common::Rect r(MAX(x, 0), MAX(y, 0), CLIP(x + w, 0, _w), CLIP(y + h, 0, _h));
-		if (_all || r.left >= r.right || r.top >= r.bottom)
+		int x2 = MIN<int>(x + w, _w), y2 = MIN<int>(y + h, _h);
+		x = MAX(x, 0), y = MAX(y, 0);
+		if (_all || x >= x2 || y >= y2)
 			return;
+		Common::Rect r(x, y, x2, y2);
 		for (int i = 0; i < _ndirty; i++)
 			if (_dirty[i].left <= r.right && r.left <= _dirty[i].right && _dirty[i].top <= r.bottom && r.top <= _dirty[i].bottom) {
 				r.extend(_dirty[i]);
@@ -485,7 +504,7 @@ static Common::KeyState keyOf(const zpev &z) {
 		{ 0x3E, KEYCODE_KP8, '8' }, { 0x3F, KEYCODE_KP9, '9' }, { 0x3C, KEYCODE_KP_PERIOD, '.' }, { 0x4A, KEYCODE_KP_MINUS, '-' },
 		{ 0x5E, KEYCODE_KP_PLUS, '+' }, { 0x5D, KEYCODE_KP_MULTIPLY, '*' }, { 0x5C, KEYCODE_KP_DIVIDE, '/' } };
 	/* the letters' places, for a key pressed together with Ctrl or Alt, whose character is another */
-	static const char rows[] = "`1234567890-=\\ 0qwertyuiop[] 123asdfghjkl;' 456<zxcvbnm,./ .789";
+	static const char rows[] = "`1234567890-=\\ 0qwertyuiop[] 123asdfghjkl;'  456<zxcvbnm,./ .789";
 	byte flags = (z.shift ? KBD_SHIFT : 0) | (z.ctrl ? KBD_CTRL : 0) | (z.alt ? KBD_ALT : 0) | (z.amiga ? KBD_META : 0) |
 		(z.caps ? KBD_CAPS : 0);
 	for (uint i = 0; i < ARRAYSIZE(special); i++)
@@ -503,6 +522,7 @@ static Common::KeyState keyOf(const zpev &z) {
 bool OSystem_Zenix::pollEvent(Common::Event &e) {
 	zpev z;
 	int r;
+	bool again = false;                     /* (several exposes at once: drawn once) */
 	work();
 	while ((r = zp_event(&z)) > 0) {
 		switch (z.type) {
@@ -517,9 +537,9 @@ bool OSystem_Zenix::pollEvent(Common::Event &e) {
 			if (z.code == 0x44 && z.alt && !z.up) {         /* Alt+Return: between a window and a screen */
 				_keys[z.code] = Common::KeyState();
 				if (!z.repeat) {
-					gfx()->setFeatureState(kFeatureFullscreenMode, !gfx()->getFeatureState(kFeatureFullscreenMode));
+					gfx()->toggle();
 					gfx()->redraw();
-					gfx()->updateScreen();
+					again = true;
 				}
 				break;
 			}
@@ -527,6 +547,7 @@ bool OSystem_Zenix::pollEvent(Common::Event &e) {
 				_keys[z.code] = keyOf(z);
 			e.type = z.up ? Common::EVENT_KEYUP : Common::EVENT_KEYDOWN;
 			e.kbd = _keys[z.code];
+			e.kbd.flags = keyOf(z).flags;           /* (Shift may have been let go since it went down) */
 			e.kbdRepeat = z.repeat;
 			if (e.kbd.keycode == Common::KEYCODE_INVALID && !e.kbd.ascii)
 				break;
@@ -545,14 +566,18 @@ bool OSystem_Zenix::pollEvent(Common::Event &e) {
 			return true;
 		case ZP_REDRAW:
 			gfx()->redraw();
-			gfx()->updateScreen();
+			again = true;
 			break;
 		case ZP_CLOSE:
 			e.type = Common::EVENT_QUIT;
 			return true;
 		}
 	}
-	if (r < 0) {                            /* the desktop ended: so does the game */
+	if (again)
+		gfx()->updateScreen();
+	static bool told;
+	if (r < 0 && !told) {                   /* the desktop ended: so does the game (said once: a game reads until there is no more) */
+		told = true;
 		e.type = Common::EVENT_QUIT;
 		return true;
 	}

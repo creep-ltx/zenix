@@ -62,7 +62,10 @@ Y
 fi
 "${HOSTCC:-cc}" -O1 "$Z/ports/scummvm/opltables.c" -o "$W/o/opltables" -lm && "$W/o/opltables" > "$W/o/t.h" &&
     { cmp -s "$W/o/t.h" "$S/audio/softsynth/opl/opl-tables.h" || cp "$W/o/t.h" "$S/audio/softsynth/opl/opl-tables.h"; } || fail "opltables.c failed"
-mkdir -p "$S/backends/platform/zenix" && cp -u "$Z"/ports/scummvm/zenix/{module.mk,zenix.cpp,zscumm.h} "$S/backends/platform/zenix/" || fail "copying failed"
+mkdir -p "$S/backends/platform/zenix" || fail "copying failed"
+for f in module.mk zenix.cpp zscumm.h; do      # (by what is in them: the cache is every worktree's)
+    cmp -s "$Z/ports/scummvm/zenix/$f" "$S/backends/platform/zenix/$f" || cp "$Z/ports/scummvm/zenix/$f" "$S/backends/platform/zenix/$f" || fail "copying failed"
+done
 "${X}g++" $ZCXX_FLAGS -Os -c "$Z/ports/scummvm/zenix/rt.cpp" -o "$W/o/rt.o" >> "$log" 2>&1 || fail "rt.cpp failed"
 # the client libraries of the display and the sound server, unchanged, over the C library (as in /bin/lua)
 mkdir -p "$W/o/c" && cp "$Z/user/sndlib.c" "$Z/display/lib/libdisplay.c" "$Z/ports/scummvm/zenix/zscumm.c" "$W/o/c/" || fail "copying failed"

@@ -2712,11 +2712,11 @@ $(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-sheet.zx $(BUILD)/zenith-office-
 	@if [ "$(ZENIX_AHI)" = 0 ]; then r=3; echo "pkg/list: the optional package ahi is left out: ZENIX_AHI=0"; \
 	    else tools/ahi-build.sh $(BUILD)/ahi 2>$(BUILD)/ahi.why; r=$$?; fi; echo $$r > $(BUILD)/ahi.rc; \
 	    if [ $$r = 2 ]; then echo "pkg/list: the optional package ahi is left out: $$(tail -1 $(BUILD)/ahi.why)"; $(if $(RELEASE),echo "pkg/list: a release build (RELEASE=1) stops here: build ahi or leave it out on purpose with ZENIX_AHI=0" >&2; exit 1;) \
-	    elif [ $$r = 1 ]; then cat $(BUILD)/ahi.why >&2; exit 1; fi
+	    elif [ $$r != 0 ] && [ $$r != 3 ]; then cat $(BUILD)/ahi.why >&2; exit 1; fi
 	@if [ "$(ZENIX_SCUMMVM)" = 0 ]; then r=3; echo "pkg/list: the optional package scummvm is left out: ZENIX_SCUMMVM=0"; \
 	    else TOOLPREFIX=$(TOOLPREFIX) tools/scummvm-build.sh $(BUILD) $(BUILD)/scummvm 2>$(BUILD)/scummvm.why; r=$$?; fi; echo $$r > $(BUILD)/scummvm.rc; \
 	    if [ $$r = 2 ]; then echo "pkg/list: the optional package scummvm is left out: $$(tail -1 $(BUILD)/scummvm.why)"; $(if $(RELEASE),echo "pkg/list: a release build (RELEASE=1) stops here: build scummvm or leave it out on purpose with ZENIX_SCUMMVM=0" >&2; exit 1;) \
-	    elif [ $$r = 1 ]; then cat $(BUILD)/scummvm.why >&2; exit 1; fi
+	    elif [ $$r != 0 ] && [ $$r != 3 ]; then cat $(BUILD)/scummvm.why >&2; exit 1; fi
 	@[ "$$(cat $(BUILD)/scummvm.rc)" != 0 ] || { tools/check-68020-60.sh $(BUILD)/scummvm/scummvm.elf && \
 	    tools/mkzexe.py --split $(BUILD)/scummvm/scummvm.elf $(BUILD)/scummvm/scummvm.zx 131072; }
 	NETDRVS="$(NETDRVS)" python3 tools/mkzup.py packages $(BUILD) "$(UAPPS)"

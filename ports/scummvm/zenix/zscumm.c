@@ -18,6 +18,18 @@ static unsigned char *planes;               /* a screen: 8 planes, each line's o
 static int sbpr, soff, sh;                  /* a plane's line in bytes; the picture's first line; the screen's lines */
 static int mx, my;
 static char title[DPY_TITLE];
+static int gone;                            /* -errno: the display server ended, or dropped us */
+static unsigned asked;                      /* (ticks) when it last answered something */
+static unsigned char down[16];              /* the keys down, a bit each; the buttons */
+static int btns, lost;                      /* lost: events were dropped: what is down is let go, the window asked for again */
+/* an answer of the server's: it ended, or another one runs now, which does not know our window */
+static int heard(int r)
+{
+    asked = sys_ticks();
+    if (r == -ECONNRESET || r == -ENOTCONN || r == -ENOENT)
+        gone = r;
+    return r;
+}
 
 const char *zp_error(int e) { return strerror(e < 0 ? -e : e); }
 
@@ -122,6 +134,7 @@ int zp_open(const char *t, int w, int h, int how, int high)
         signal(SIGTERM, end), signal(SIGHUP, end), signal(SIGINT, end);
     }
     zp_close();
+    memset(down, 0, sizeof down), btns = 0;
     pw = w, ph = h, tall = high;
     strlcpy(title, t, sizeof title);
     if (how == ZP_AUTO)
@@ -165,7 +178,7 @@ void zp_palette(const unsigned *rgb)
         return;
     memcpy(pal + a, rgb + a, (unsigned)(b - a + 1) * 4);
     if (mode == ZP_SCREEN)
-        dpy_scr_set(SS_PALETTE, (unsigned)(a | (b - a + 1) << 16), (unsigned)(pal + a), 0);
+        heard(dpy_scr_set(SS_PALETTE, (unsigned)(a | (b - a + 1) << 16), (unsigned)(pal + a), 0));
 }
 /* 32 pixels a round to 8 planes: the bits exchanged between pairs of longs, 16, 8, 4, 2 and 1 apart */
 #define SW(a, b, n, m) (t = ((b >> n) ^ a) & m, a ^= t, b ^= t << n)
@@ -213,9 +226,9 @@ void zp_push(const unsigned char *px, int bpr, int x, int y, int w, int h)
         int x0 = x * dw / pw, y0 = y * dh / ph, x1 = ((x + w) * dw + pw - 1) / pw, y1 = ((y + h) * dh + ph - 1) / ph;
         p.cx = (short)(dx + x0), p.cy = (short)(dy + y0);
         p.cw = (unsigned short)(x1 - x0), p.ch = (unsigned short)(y1 - y0);
-        dpy_call(DPY_PIXELS, (unsigned)win, (unsigned)&p, 0, 0);
+        heard(dpy_call(DPY_PIXELS, (unsigned)win, (unsigned)&p, 0, 0));
     } else if (mode == ZP_WINDOW)
-        dpy_pixels(win, px + y * bpr + x, bpr, w, h, pal, dx + x * scale, dy + y * scale, scale);
+        heard(dpy_pixels(win, px + y * bpr + x, bpr, w, h, pal, dx + x * scale, dy + y * scale, scale));
 }
 
 /* ---- keys and the mouse ---- */
@@ -234,8 +247,41 @@ int zp_event(struct zpev *o)
         o->type = ZP_CLOSE;
         return 1;
     }
+    if (gone)
+        return gone;
+    if (sys_ticks() - asked > 200) {        /* nothing drawn for two seconds: is it there? */
+        struct dpyinfo in;
+        dpy_flush();
+        heard(mode == ZP_WINDOW ? dpy_info(win, &in) : dpy_scr_set(SS_PALETTE, 1u << 16, (unsigned)pal, 0));
+    }
     struct dpyev e;
     int r;
+    if (dpy_lost())
+        lost = 1;
+    if (lost) {                             /* events were dropped (the ring was full while a game loaded) */
+        memset(o, 0, sizeof *o);
+        o->x = mx, o->y = my, o->up = 1;
+        for (int i = 0; i < 128; i++)
+            if (down[i >> 3] & 1 << (i & 7)) {
+                down[i >> 3] &= (unsigned char)~(1 << (i & 7));
+                o->type = ZP_KEY, o->code = i;
+                return 1;
+            }
+        for (int i = 1; i <= 3; i++)
+            if (btns & 1 << i) {
+                btns &= ~(1 << i);
+                o->type = ZP_BUTTON, o->code = i;
+                return 1;
+            }
+        lost = 0;
+        struct dpyinfo in;
+        if (mode == ZP_WINDOW && heard(dpy_info(win, &in)) >= 0) {
+            place(in.w, in.h);
+            margins();
+        }
+        o->type = ZP_REDRAW;
+        return 1;
+    }
     while ((r = dpy_next(&e, 0)) > 0) {
         memset(o, 0, sizeof *o);
         if (e.type == EV_KEY || e.type == EV_BUTTON || e.type == EV_MOTION) {
@@ -254,8 +300,11 @@ int zp_event(struct zpev *o)
             o->caps = !!(e.qual & GQ_CAPS), o->repeat = !!(e.qual & GQ_REPEAT);
             o->code = e.code & 127, o->up = e.code >> 7;
             o->type = e.type == EV_KEY ? ZP_KEY : e.type == EV_BUTTON ? ZP_BUTTON : ZP_MOTION;
-            if (e.type == EV_KEY)
+            if (e.type == EV_KEY) {
                 o->ch = utf8(e.ch);
+                down[o->code >> 3] = (unsigned char)(o->up ? down[o->code >> 3] & ~(1 << (o->code & 7)) : down[o->code >> 3] | 1 << (o->code & 7));
+            } else if (e.type == EV_BUTTON && o->code < 4)
+                btns = o->up ? btns & ~(1 << o->code) : btns | 1 << o->code;
             return 1;
         }
         if (e.type == EV_CLOSE) {
@@ -290,7 +339,8 @@ void zp_sleep(unsigned ms) { sys_sleep(ms < 10 ? 1 : ms / 10); }
 #define HALF 40                             /* ms the server plays at a time */
 #define AHEAD 200                           /* ms mixed before they are heard */
 static int h = -1, port = -1;
-static unsigned rate, eclk, fed, tried;
+static unsigned rate, eclk = 709379, fed, tried;
+static unsigned quiet;                      /* no stream (the channels are another's, the server ended): mixed for nobody, by the clock */
 /* for ZENIX_SCUMMVM_STATS: gaps heard; the longest time between two looks; E-clock ticks of mixing (in 64ths) */
 static unsigned late, looked, longest, mixing, began;
 static struct { struct sndring r; signed char left[RING], right[RING]; } ring __attribute__((aligned(4)));
@@ -298,7 +348,7 @@ static struct { struct sndring r; signed char left[RING], right[RING]; } ring __
 static int stream(void)
 {
     char name[16];
-    tried = sys_ticks();
+    quiet = tried = sys_ticks();
     if ((h = snd_open(rate, SNDF_STEREO, 64, HALF)) < 0)
         return h;
     struct upostbuf b = { (unsigned)&ring, sizeof ring, sys_port_find(SND_PORT) };
@@ -327,8 +377,13 @@ int zp_sound_room(void)
 {
     if (!rate)
         return 0;
-    if (h < 0 && (sys_ticks() - tried < 100 || stream() < 0))
-        return 0;
+    if (h < 0) {
+        unsigned now = sys_ticks(), dt = now - quiet;
+        if (now - tried < 100 || stream() < 0) {        /* (a game waits for its music and its voices to end) */
+            quiet = now;
+            return (int)((dt < 20 ? dt : 20) * rate / 100);
+        }
+    }
     volatile struct sndring *v = &ring.r;
     unsigned from, n, t, on;
     do
@@ -336,7 +391,7 @@ int zp_sound_room(void)
     while (from != v->from || t != v->start);   /* (the server wrote them meanwhile) */
     t = sys_hrtime() - t;
     if (on && t / (eclk / 1000) > 1000) {   /* it has said nothing for a second: it ended; again with a new one */
-        snd_close(h), h = -1;
+        snd_close(h), h = -1, quiet = sys_ticks();
         return 0;
     }
     t = t / (eclk / 1000) > 2 * HALF ? n : (t >> 3) * rate / (eclk >> 3);
@@ -358,10 +413,13 @@ void zp_sound_put(const short *s, int n)
     }
     __asm__ volatile("" : : : "memory");
     ring.r.head = fed;
-    if (h >= 0 && !((volatile struct sndring *)&ring.r)->state)
-        snd_ring(h, port, 0);               /* it rests: play on */
     unsigned now = sys_hrtime();
     mixing += (now - began) / 64, began = now;
+}
+void zp_sound_go(void)
+{
+    if (h >= 0 && ring.r.head != ring.r.from && !((volatile struct sndring *)&ring.r)->state && snd_ring(h, port, 0) < 0)
+        snd_close(h), h = -1, quiet = sys_ticks();      /* it rested, and its server has ended */
 }
 static unsigned used(void)                  /* ms this program has run */
 {

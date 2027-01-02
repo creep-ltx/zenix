@@ -7,9 +7,10 @@
 #        the pictures compared with tools/tests/scummvm.grid; sound mixed without a gap longer than the lead
 #  card: a 68040 at the PC's speed with a Picasso II+: -f beside the card's desktop (the Amiga's picture), Alt+Return: a window on the card, and back
 #        (the window clicked first: without a desktop's manager a new window has no keys; all of it within half a minute, or the game's hero is found and shot)
-# game and card want the game's floppy or CD files: $ZENIX_SKY, a folder with sky.dnr and sky.dsk (scummvm.org gives them
+#  lost: as game, without a sound server: played all the same, in silence; the display server killed under it: it ends by itself
+# game, card and lost want the game's floppy or CD files: $ZENIX_SKY, a folder with sky.dnr and sky.dsk (scummvm.org gives them
 # away; they are not ours to ship): without it, or without the package in the build, a part says SKIP.
-# usage: tools/scummvm-test.sh [menu] [game] [card]     (ZENIX_SERIAL, ZENIX_OUT, ZENIX_BUILD as the other tests)
+# usage: tools/scummvm-test.sh [menu] [game] [card] [lost]     (ZENIX_SERIAL, ZENIX_OUT, ZENIX_BUILD as the other tests)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-scummvm-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-scummvm.XXXXXX")}; mkdir -p "$OUT"
@@ -106,9 +107,23 @@ EOS
     grid room card-again; check "card: Alt+Return: the screen again" $?
     grep -a -q '^c-rc=0' "$L"; check "card: Ctrl+Q ends it, status 0" $?
 }
-for s in ${*:-menu game card}; do
+lost_run() {
+    [ -f "$ZENIX_SKY/sky.dnr" ] || { echo "SKIP lost: no game files (ZENIX_SKY)"; return; }
+    cat > "$OUT/lost-script.txt" <<'EOS'
+wait zenix:/# 150
+send mv /sbin/sndd /sbin/sndd.off; (sleep 60; gcontest keys 45 c5; sleep 20; echo k1-$((40+2)); sleep 5; kill -9 $(pgrep displayd)) & scummvm -p /sky sky; echo l-rc=$?\r
+wait k1-42 150
+shot room
+wait l-rc=[0-9] 40
+EOS
+    run lost fsuae/matrix/a1200-040.fs-uae "$FAST"
+    grep -a -q "no sound for now" "$L"; check "lost: no sound server: said" $?
+    grid room lost-room; check "lost: the game is played without it" $?
+    grep -a -q '^l-rc=0' "$L"; check "lost: the display server killed: the game ends by itself" $?
+}
+for s in ${*:-menu game card lost}; do
     case "$s" in
-    menu|game|card) "${s}_run" ;;
+    menu|game|card|lost) "${s}_run" ;;
     *) echo "scummvm-test: no part '$s'"; exit 2 ;;
     esac
 done

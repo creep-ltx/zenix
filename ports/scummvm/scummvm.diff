@@ -19,7 +19,7 @@ diff --color -ur a/audio/softsynth/opl/mame.cpp b/audio/softsynth/opl/mame.cpp
  		switch (SLOT->evm) {
  		case ENV_MOD_AR: /* ATTACK -> DECAY1 */
  			/* next DR */
-@@ -547,6 +550,67 @@
+@@ -547,6 +550,71 @@
  	}
  }
  
@@ -42,8 +42,12 @@ diff --color -ur a/audio/softsynth/opl/mame.cpp b/audio/softsynth/opl/mame.cpp
 +
 +static void zChannel(OPL_CH *CH, int *mix, int n, uint amsCnt, uint vibCnt) {
 +	OPL_SLOT *A = &CH->SLOT[SLOT1], *B = &CH->SLOT[SLOT2];
-+	if (zOff(B) && (!CH->CON || zOff(A)))
++	if (zOff(B) && (!CH->CON || zOff(A))) {
++		if (!zOff(A))                       /* not heard, but on its way down: CON may be set before the next key */
++			for (; n > 0; n -= 4)
++				OPL_CALC_SLOT(A, n < 4 ? n : 4);
 +		return;
++	}
 +	const int16 *wa = zWave[(A->wavetable - SIN_TABLE) / SIN_ENT], *wb = zWave[(B->wavetable - SIN_TABLE) / SIN_ENT];
 +	uint ca = A->Cnt, cb = B->Cnt;
 +	int f1 = CH->op1_out[0], f2 = CH->op1_out[1];
@@ -87,7 +91,7 @@ diff --color -ur a/audio/softsynth/opl/mame.cpp b/audio/softsynth/opl/mame.cpp
  /* ---------- calcrate rythm block ---------- */
  #define WHITE_NOISE_db 6.0
  inline void OPL_CALC_RH(FM_OPL *OPL, OPL_CH *CH) {
-@@ -669,9 +733,7 @@
+@@ -669,9 +737,7 @@
  /* ---------- generic table initialize ---------- */
  static int OPLOpenTable(void) {
  	int s,t;
@@ -97,7 +101,7 @@ diff --color -ur a/audio/softsynth/opl/mame.cpp b/audio/softsynth/opl/mame.cpp
  
  #ifdef __DS__
  	DS::fastRamReset();
-@@ -704,8 +766,7 @@
+@@ -704,8 +770,7 @@
  	}
  	/* make total level table */
  	for (t = 0; t < EG_ENT - 1; t++) {
@@ -107,7 +111,7 @@ diff --color -ur a/audio/softsynth/opl/mame.cpp b/audio/softsynth/opl/mame.cpp
  		TL_TABLE[TL_MAX + t] = -TL_TABLE[t];
  	}
  	/* fill volume off area */
-@@ -717,9 +778,7 @@
+@@ -717,9 +782,7 @@
  	/* degree 0 = degree 180                   = off */
  	SIN_TABLE[0] = SIN_TABLE[SIN_ENT /2 ] = &TL_TABLE[EG_ENT - 1];
  	for (s = 1;s <= SIN_ENT / 4; s++) {
@@ -118,7 +122,7 @@ diff --color -ur a/audio/softsynth/opl/mame.cpp b/audio/softsynth/opl/mame.cpp
  
  		/* degree 0   -  90    , degree 180 -  90 : plus section */
  		SIN_TABLE[          s] = SIN_TABLE[SIN_ENT / 2 - s] = &TL_TABLE[j];
-@@ -740,26 +799,23 @@
+@@ -740,26 +803,23 @@
  	/* envelope counter -> envelope output table */
  	for (i=0; i < EG_ENT; i++) {
  		/* ATTACK curve */
@@ -151,7 +155,7 @@ diff --color -ur a/audio/softsynth/opl/mame.cpp b/audio/softsynth/opl/mame.cpp
  	}
  	return 1;
  }
-@@ -1061,6 +1117,18 @@
+@@ -1061,6 +1121,18 @@
  		vib_table = OPL->vib_table;
  	}
  	R_CH = rythm ? &S_CH[6] : E_CH;

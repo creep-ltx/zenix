@@ -105,7 +105,7 @@ helper (`rt.cpp`); the headers `<cmath>` and so on are six lines each over Zenix
 libraries of the display and the sound server; `zscumm.h` between them is all either knows of the other.
 
 - **No threads.** ScummVM expects its timers and its mixer to interrupt the game. Here they run when the game waits, asks for
-  input, shows its picture or asks the time, and never while it holds one of ScummVM's locks (which are only counted).
+  input or asks the time, and never while it holds one of ScummVM's locks (which are only counted).
 - **The picture** is 8 bits a pixel, composed in memory (the game, the pointer, ScummVM's menus over it), and only what changed is pushed, in at
   most 16 rectangles. *In a window* (`WK_GUEST` with the server's frame, no pointer of its own) with `DPY_PIXELS`: at a whole scale by the
   short way, else stretched. *On a screen of its own* (D55) 320 x 256 in 256 colours, or 640 x 512 interlaced for a game that wants more than 320: the
@@ -113,7 +113,8 @@ libraries of the display and the sound server; `zscumm.h` between them is all ei
 - **Which of the two:** a window where the desktop has more than 256 colours, else the screen; `-f`, `-F` and Alt+Return choose. Over a
   card's desktop the screen is asked for with `DPYSF_OVERCARD` (D139). What cannot be had is said, and the other is used.
 - **Sound** is the ring of D141 (`snd_ring`): mixed 200 ms ahead at 22,050 Hz, 16 bits cut to the 8 the chips play.
-  The server plays on while a game draws or loads, as long as the 200 ms last.
+  The server plays on while a game draws or loads, as long as the 200 ms last. Without a stream (another program has the channels, the
+  server ended) it is mixed for nobody at the clock's pace and asked for again each second: a game waits for its voices to end.
 - **Changed in ScummVM itself:** the emulated AdLib chip (MAME's, `mame.cpp`): its tables are made when it is built, not in half a
   minute of soft floating point at every start, and its loop takes a block of samples a channel, with the envelopes and the slow
   modulation stepped every fourth sample; silent channels are skipped. Compared with the original on the PC over the game's music: the level
@@ -126,7 +127,7 @@ Started from a text console with no desktop running, a window has no keys until 
 
 **Tests:** `tools/scummvm-test.sh` (FS-UAE): the options and exit statuses, ScummVM's own window on an AGA screen, and with the game's
 files (`ZENIX_SKY`, a folder with `sky.dnr` and `sky.dsk`) the opening, the first room and the game's panel compared with pictures kept, the sound
-counted, and `-f`, Alt+Return both ways over a graphics card's desktop.
+counted, the game without a sound server and with the display server killed under it, and `-f`, Alt+Return both ways over a graphics card's desktop.
 
 ## 9. Its speed, measured on the A1200
 
@@ -146,3 +147,11 @@ seconds (`ZENIX_SCUMMVM_STATS=1` says these numbers at the end). Such a 68060 ha
 - Memory with the game running: 3.7 MB.
 - Not measured: a screen of its own on the real machine (the A1200's display server refused it beside the card's desktop that day, not
   yet explained), a 68030, a real 68060.
+
+## 10. The review
+
+An independent review of the first version (2027-01-02) found fifteen things, all put right the same day. The ones a player would have met: the game
+ended with an assertion when another program had the sound channels; a display server that died was never noticed; music lost
+on the way left a game waiting for ever; Ctrl or Alt with the keyboard's bottom row gave the neighbour's letter; back from a game the
+launcher asked for a window on a 256-colour screen's machine; events dropped while a game loads left a button held. In the build: a cache
+shared by several trees could give one tree's backend to another, and a build script killed from outside passed in silence.

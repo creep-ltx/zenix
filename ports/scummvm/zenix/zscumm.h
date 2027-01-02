@@ -32,9 +32,10 @@ const char *zp_error(int e);
 unsigned zp_ms(void);                       /* since the first call */
 void zp_sleep(unsigned ms);
 
-int zp_sound(unsigned rate);                /* 0, -errno; signed 16-bit stereo from now on with zp_mix */
+int zp_sound(unsigned rate);                /* 0, -errno (then mixed for nobody, and tried again each second) */
 int zp_sound_room(void);                    /* the frames to mix now */
 void zp_sound_put(const short *lr, int frames);
+void zp_sound_go(void);                     /* after the last put of a round: the server plays on if it rested */
 void zp_sound_close(void);
 #ifdef __cplusplus
 }
