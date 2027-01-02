@@ -63,6 +63,9 @@
 cd "$(dirname "$0")/.." || exit 1
 export ZSIGN_TEST_DIR=${ZSIGN_TEST_DIR:-$PWD/build/sign-test}   # one TEST key for every build this test makes (the Makefile's default is each build's own)
 PARTS="${*:-a b c d e g h m f k s j p q x n i}"
+for p in $PARTS; do                     # (an unknown part would run nothing and pass)
+    case " a b c d e g h m f k s j p q x n i " in *" $p "*) ;; *) echo "zine-guest-test: no part '$p' (wb is tools/zine-wb-test.sh)"; exit 2 ;; esac
+done
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zguest-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zguest.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build

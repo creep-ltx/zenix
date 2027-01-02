@@ -388,7 +388,8 @@ static void shell(void)
     /* reboot(8): a user at the Amiga's own screen may; on a pseudo-terminal (telnet, a terminal window) root only */
     put(m, "su user\n");
     sys_sleep(50);
-    put(m, "reboot; echo rb-$?\n");
+    /* (only as "user": where that account does not exist the su fails, and root's reboot would restart the machine) */
+    put(m, "[ \"$(whoami)\" = user ] && reboot; echo rb-$?\n");
     ok = until(m, "own screen", 20) && until(m, "rb-1", 5);
     result("reboot-pty", ok, "a user on a pty may not reboot: %s", shown());
     put(m, "exit\n");
