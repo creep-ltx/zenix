@@ -1387,7 +1387,8 @@ struct upeermem { u32 addr, len; };
                               * window at off, then the port's owner woken (POLLRDBAND); len 0 only wakes */
 struct upostbuf { u32 addr, size; s32 from; };
 struct upost { u32 off, src, len; };
-#define POST_READ       3    /* D60 5.5: as POST_WRITE, but up to 16 bytes copied out of the window into src */
+#define POST_READ       3    /* D60 5.5: as POST_WRITE, but up to POST_READMAX bytes copied out of the window into src */
+#define POST_READMAX 4096    /* (D141; 16 before ABI 15) */
 #define SYS_atapi       98   /* struct uatapi * (diskproto.h): a packet to the ATAPI CD drive (disk server only; DESIGN D44) */
 #define SYS_readdirs    99   /* fd, buffer, size (>= UDIRX_MAX): the directory's next records (kernel/udirx.h), as many
                               * whole ones as fit -> their bytes, 0 at the end; -ENOSYS: its server lacks FS_READDIRS

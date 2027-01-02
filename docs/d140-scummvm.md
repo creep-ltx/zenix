@@ -77,7 +77,7 @@ ZINE: section 7. A native one would be a third of its size, with 256 colours and
 - **It works in a window in Zenith** (2026-12-31, *verified* in FS-UAE, 68040, 64 MB, at stock speed): the Aminet ScummVM 1.6.0 plays the free Beneath a Steel Sky
   (floppy version 1.3) through its opening into the first room, in its own colours. Started from its icon
   (`zine -w`) it shows its list of games; from the shell (`zine -g ./ScummVM -p games/sky sky`) it starts the game.
-- **Without sound:** it plays through `ahi.device`, which ZINE does not have (waits for the partner's yes).
+- **With sound since 2027-01-02:** it plays through `ahi.device`, from the package `ahi` (d141-ahi.md); Sky's music was recorded from the emulator.
 - It needs 9.6 MB for the program alone: every engine is in it. It shows 64 colours (Extra Half-Brite), as it is made
   for the older chips. How fast it is on a real Amiga is not known.
 - With the whole machine (`zine -t`) it ends by itself after writing an `error.log`, which that mode does not keep: not

@@ -458,7 +458,8 @@ void gx_dos_init(void)
                                            { "DEVS", "Devs" }, { "ENVARC", "Envarc" }, { "LOCALE", "Locale" } };
     for (u32 i = 0; i < sizeof sysa / sizeof sysa[0]; i++) {
         snprintf(q, sizeof q, "%s/SYS/%s", prefix, sysa[i][1]);
-        assign(sysa[i][0], q, i ? 0 : "/lib/zine/installer");   /* (C:Installer, the package's: 26.1) */
+        /* (C:Installer, the package's: 26.1; DEVS: AHI's driver and the package's ahi.device, D141) */
+        assign(sysa[i][0], q, !i ? "/lib/zine/installer" : i == 3 ? "/lib/zine/ahi" : 0);
     }
     snprintf(q, sizeof q, "%s/SYS/Libs", prefix);       /* LIBS: the prefix's (a user's own MUI first), then OpenMUI's
                                                          * package (16.3) */
@@ -1598,7 +1599,6 @@ u32 g_CreateNewProc(const u32 *tags)
     P32(pr, ZO_Process_pr_Arguments) = args;
     gx_task_args(pr, args, al);         /* a0 and d0 */
     z_segarray(pr, seg);
-    extern void gx_resched(void);
     gx_resched();
     return (u32)pr;
 }

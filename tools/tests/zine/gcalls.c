@@ -465,6 +465,34 @@ static void check_spin(void)
     ok("turns", got[1] && mine < 40000000 && !spinbad, got[1], mine);
     ok("tc_Switch, tc_Launch", sws && launches, sws, launches);
 }
+/* (d141) an interrupt wakes a better task while this one computes and calls nothing: it runs at once, not at the next Wait */
+volatile u32 wakeups, wints;
+u32 wtask;
+void wserver(void);                     /* the vertical blank's server: Signal(wtask, 1 << 31) */
+__asm__(".text\n.even\nwserver:\n\tmove.l %a6,-(%sp)\n\taddq.l #1,wints\n\tmove.l wtask,%a1\n\tmove.l #0x80000000,%d0\n\tmove.l 4.w,%a6\n"
+        "\tjsr -324(%a6)\n\tmove.l (%sp)+,%a6\n\tmoveq #0,%d0\n\trts\n");
+static void waked(void)
+{
+    C(Sys, -330, _r[D0] = 31);
+    for (;;)
+        C(Sys, -318, _r[D0] = 1u << 31), wakeups++;
+}
+static void check_wake(void)
+{
+    static u32 st[500];
+    static u8 t[92], is[22];
+    t[8] = 1, t[9] = 1, *(u32 *)(t + 10) = (u32)"waked";
+    *(u32 *)(t + 58) = (u32)st, *(u32 *)(t + 62) = *(u32 *)(t + 54) = (u32)(st + 500);
+    C(Sys, -282, _r[A1] = wtask = (u32)t, _r[A2] = (u32)waked, _r[A3] = 0);
+    is[8] = 2, *(u32 *)(is + 18) = (u32)wserver;
+    C(Sys, -168, _r[D0] = 5, _r[A1] = (u32)is);
+    for (volatile u32 i = 0; i < 40000000 && wakeups < 10; i++)
+        ;
+    u32 n = wakeups, k = wints;
+    C(Sys, -174, _r[D0] = 5, _r[A1] = (u32)is);
+    C(Sys, -288, _r[A1] = (u32)t);
+    ok("an interrupt's task", n >= 10 && k <= 2 * n, n, k);
+}
 static void check_exall(void)
 {
     char nm[] = "T:gcallsd/f0", pat[24];
@@ -3161,6 +3189,7 @@ int gmain(void)
     check_exall();
     check_notify();
     check_spin();
+    check_wake();
     check_process();
     check_gfx();
     check_parts();

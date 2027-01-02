@@ -90,7 +90,7 @@ python3 tools/mkzup.py bundle $T/wrongv.zup --kernel $B/kernel.bin --version 202
 [ $? = 1 ] && grep -q "the kernel carries version" $T/out && check "a bundle whose kernel carries another version is refused" ok || { check "a bundle whose kernel carries another version is refused" bad; cat $T/out; }
 debugfs -R "ls /var/lib/zpkg" $B/zenix.hdf 2>/dev/null | tr -s ' ' '\n' >$T/db
 grep -qx base.manifest $T/db && grep -qx coreutils.manifest $T/db && grep -qx base-man.manifest $T/db && ! grep -qx 'utils.manifest\|man.manifest' $T/db &&
-    [ "$(grep -c '\.manifest$' $T/db)" = "$(tr ' ' '\n' <$B/pkg/list | grep -vxc 'zpkg-new\|openmui\|installerlg\|zenith\|zenith-.*\|')" ] &&   # (zpkg-new: never on an image, D22 A2; openmui, installerlg: optional, D57 17.2 and 26.1; zenith and every zenith-*: optional, D70 on)
+    [ "$(grep -c '\.manifest$' $T/db)" = "$(tr ' ' '\n' <$B/pkg/list | grep -vxc 'zpkg-new\|openmui\|installerlg\|ahi\|zenith\|zenith-.*\|')" ] &&   # (zpkg-new: never on an image, D22 A2; openmui, installerlg: optional, D57 17.2 and 26.1, ahi: D141; zenith and every zenith-*: optional, D70 on)
     check "the full root image holds the package database (/var/lib/zpkg): every package of the build, no utils or man" ok || { check "the full root image holds the package database" bad; cat $T/db; }
 # the split by family (DESIGN D22 8.4.4): every file of the build in exactly one package, each family taking utils
 # and man, base-man taking man, every manual page somewhere; the system bundle carries the base group only (3.1)

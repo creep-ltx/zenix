@@ -5,7 +5,8 @@
  *  - it writes Paula's registers and never asked for channels (many players of the 1990s): the same stream, and the kernel passes
  *    on those writes alone (GUEST_CHIPS 2, 23.33), so that the rest of the chips stays closed to it;
  *  - it plays with CMD_WRITE: the four channels are mixed here into one stereo stream of the server, which needs no
- *    permission. The stream has the first write's period, so one sound alone is played byte for byte as it is.
+ *    permission. The server fetches the sound from a ring here (SND_RING, d141 5), so that nothing has to be asked of it
+ *    while it plays: a guest's interrupt inside another server's call could not. The stream has the first write's period, so one sound alone is played byte for byte as it is.
  * Written from the RKRM Devices ("Audio Device"), the autodocs and the NDK's names and numbers (devices/audio.h). IOAudio:
  * io_Unit 24 (the channels, a mask), io_Command 28, io_Flags 30, io_Error 31, ioa_AllocKey 32, ioa_Data 34, ioa_Length 38,
  * ioa_Period 42, ioa_Volume 44, ioa_Cycles 46, ioa_WriteMsg 48. */
@@ -22,11 +23,13 @@ enum { CMD_RESET = 1, CMD_READ, CMD_WRITE, CMD_UPDATE, CMD_CLEAR, CMD_STOP, CMD_
 #define IOERR_ABORTED (-2)
 #define IOERR_NOCMD (-3)
 #define FOREVER 0xFFFFFFFFu
-#define HALF 40                         /* ms: the server has two of these ahead ... */
-#define HALF_MAX 120                    /* ... and at most this much each, when the program's own calls keep the mixing waiting longer */
+#define HALF 30                         /* ms: the server's halves ... */
+#define AHEAD 90                        /* ... and what is mixed ahead of what is heard, in the server and the ring together */
 #define SLOWEST 360                     /* the stream's longest period (9,850 a second): a slower sound's bytes are repeated */
 #define CHUNK 128                       /* frames mixed at a time */
-#define STEP 2                          /* ticks between two looks */
+#define RING 4096u                      /* frames in the ring: more than AHEAD at the highest rate */
+#define EARLY 70                        /* ms that a write with a next one behind it is replied before its end */
+#define STEP 2                          /* ticks between two looks without a server */
 
 u8 *gx_audio;
 u8 gx_audio_on;                         /* CMD_WRITEs are playing: gx_ints calls gx_audio_tick */
@@ -46,10 +49,31 @@ static struct ch {
 /* what is to be replied when a frame has been heard */
 enum { E_WRITE, E_MSG, E_PLAIN };
 #define NEV 32
-static struct ev { u8 *io; u32 at; u8 kind; } ev[NEV];
+static struct ev { u8 *io; u32 at; u8 kind, early; } ev[NEV];
 static u32 nev;
 static int h = -1;                      /* the stream; -1: none could be had, the time passes in silence */
-static u32 half = HALF, per0, rate, fed, ahead, tl;  /* its period and rate; frames given, not yet heard; the tick of the last look */
+static u32 per0, rate, fed, ahead, tl;  /* its period and rate; frames mixed, not yet heard; the tick of the last look */
+static struct sndring *rg;              /* the ring; a side's bytes at side[] */
+static s8 *side[2];
+static u32 eclk = 709379;
+static int rport = -1;
+
+/* inside another server's call, cut by an interrupt: nothing can be asked now (a server's own -EBUSY means something else) */
+static int cut(void) { return gx_async && sys_getpid() == -EBUSY; }
+/* no pretend interrupt and no other task in here; then whoever was woken meanwhile, if he is better */
+static int hold(void)
+{
+    int was = gx_ints_hold(1);
+    P8(G.exec, ZO_ExecBase_IDNestCnt)++;
+    return was;
+}
+static void unhold(int was)
+{
+    P8(G.exec, ZO_ExecBase_IDNestCnt)--;
+    gx_ints_hold(was);
+    if (gx_held && !was && !gx_async)
+        gx_resched();
+}
 
 static void reply(u8 *io, s32 e)
 {
@@ -60,7 +84,7 @@ static int event(u8 *io, u32 at, u8 kind)
 {
     if (nev == NEV)
         return 0;
-    ev[nev++] = (struct ev){ io, at, kind };
+    ev[nev++] = (struct ev){ io, at, kind, 0 };
     return 1;
 }
 static void events(u32 heard)
@@ -71,8 +95,16 @@ static void events(u32 heard)
             nev--;
             for (u32 k = i; k < nev; k++)
                 ev[k] = ev[k + 1];
-            if (e.kind == E_WRITE)
+            if (e.kind == E_WRITE) {
                 c_Remove((struct znode *)e.io);
+                for (u32 k = 0; k < nev; k++)
+                    if (ev[k].io == e.io + 48) {        /* (its own "it starts" message first: the request is the program's from here on) */
+                        nev--;
+                        for (; k < nev; k++)
+                            ev[k] = ev[k + 1];
+                        c_ReplyMsg(e.io + 48);
+                    }
+            }
             if (e.kind == E_MSG)
                 c_ReplyMsg(e.io);
             else
@@ -87,6 +119,16 @@ static void forget(const u8 *io)        /* no event of this request any more */
         if (ev[i].io != io && ev[i].io != io + 48)
             ev[n++] = ev[i];
     nev = n;
+}
+
+/* A write with another behind it is replied as long before it is heard as the server works ahead, or the one the program
+ * sends then would come too late (two in turn, as players and AHI do). The last is replied when it was heard; when a write
+ * comes after it meanwhile, it is one with another behind it (d141) */
+static void early(u32 unit)
+{
+    for (u32 i = 0; i < nev; i++)
+        if (ev[i].kind == E_WRITE && !ev[i].early && P32(ev[i].io, 24) == unit)
+            ev[i].early = 1, ev[i].at -= EARLY * rate / 1000;
 }
 
 static void pervol(struct ch *c, const u8 *io)
@@ -114,7 +156,38 @@ static u8 *after(u8 *io)
 }
 
 static s16 acc[2 * CHUNK];
-static s8 out[2 * CHUNK];
+/* (d141) at most one sound a side, at the stream's period and full volume: its bytes as they are, l[] and r[] filled.
+ * -> the frames done, never a sound's first or last one (mix() says what happens there); 0 and *few: mix() for that
+ * many, or for a whole chunk when it is 0 */
+static u32 straight(s8 *l, s8 *r, u32 n, u32 *few)
+{
+    struct ch *one[2] = { 0, 0 };
+    *few = 0;
+    for (int i = 0; i < 4; i++) {
+        struct ch *c = &ch[i];
+        if (!c->play || c->stopped)
+            continue;
+        struct ch **s = &one[i == 1 || i == 2];
+        if (*s || c->per != per0 || c->vol != 64 || c->frac)
+            return 0;
+        *s = c;
+        u32 left = c->fresh || c->at >= c->len ? 0 : c->len - c->at - 1;
+        n = left < n ? left : n;
+    }
+    if (n < 8) {
+        *few = n + 1;
+        return 0;
+    }
+    for (int k = 0; k < 2; k++) {
+        s8 *q = k ? r : l;
+        if (one[k]) {
+            memcpy(q, one[k]->d + one[k]->at, n);
+            one[k]->at += n;
+        } else
+            memset(q, 0, n);
+    }
+    return n;
+}
 static void mix(struct ch *c, s16 *o, u32 n, u32 at)
 {
     while (n && c->play) {
@@ -128,8 +201,15 @@ static void mix(struct ch *c, s16 *o, u32 n, u32 at)
         u32 i = c->at, f = c->frac, len = c->len;
         s32 v = c->vol;
         u32 m = n;
+        if (step == 65536 && i < len) { /* (at the stream's period: no fraction) */
+            u32 k = len - i < m ? len - i : m;
+            const s8 *e = d + i;
+            m -= k, i += k;
+            for (; k; k--)
+                *o += (s16)((s16)*e++ * (s16)v), o += 2;
+        }
         while (m && i < len) {
-            *o += (s16)(d[i] * v);
+            *o += (s16)((s16)d[i] * (s16)v);
             o += 2, m--;
             f += step;
             i += f >> 16, f &= 0xFFFF;
@@ -148,15 +228,25 @@ static void mix(struct ch *c, s16 *o, u32 n, u32 at)
         }
         if (!event(c->play, at, E_WRITE))
             return;                     /* (more ends in the time ahead than there is room for: a little later) */
-        begin(c, after(c->play));
+        u8 *io = c->play, *nx = after(io);
+        begin(c, nx);
+        if (nx)
+            early(P32(io, 24));
     }
 }
 
+static u8 reopen;                       /* the stream is still to be opened (an interrupt's write, inside a server's call) */
+static u8 refused, hungry;              /* hungry: room is left for the program's next write */
+static u8 feeding;                      /* in feed(): a soft interrupt's stop or write is looked at when it ends */
+static u32 looked, next;                /* the ticks of the last look and of the next */
 static void quiet(void)
 {
-    if (h >= 0)
-        snd_close(h);
-    h = -1, gx_audio_on = 0, nev = 0, ahead = fed = 0;
+    if (h >= 0 && snd_close(h) < 0 && cut()) {
+        next = gx_now() + 1;            /* (the server cannot hear it now: at the next tick, unless a write comes first) */
+        hungry = 1;
+        return;
+    }
+    h = -1, gx_audio_on = 0, nev = 0, ahead = fed = 0, reopen = 0;
 }
 static int busy(void)
 {
@@ -165,62 +255,169 @@ static int busy(void)
             return 1;
     return nev != 0;
 }
-/* what has been heard, replied; what the server has room for, mixed */
-static u8 refused;
-static void feed(void)
+/* the frames until no channel has anything to play any more, 0: none has; a next write or cycle counts as for ever */
+static u32 dry(void)
 {
-    static struct sndinfo si;
-    u32 room = 0;
+    u32 most = 0;
+    for (int i = 0; i < 4; i++) {
+        const struct ch *c = &ch[i];
+        if (!c->play || c->stopped)
+            continue;
+        u32 left = c->len > c->at ? c->len - c->at : 0;
+        if (c->left || after(c->play) || left >= 4096)
+            return FOREVER;
+        u32 step = c->per == per0 ? 65536 : (per0 << 16) / c->per;
+        left = left ? ((left << 16) - c->frac + step - 1) / step : 1;
+        most = left > most ? left : most;
+    }
+    return most;
+}
+static u32 since;                       /* ms since the half that plays started (heard()) */
+/* the frames heard by now: worked out from the server's words in the ring and the E-clock, which even an interrupt inside
+ * a server's call may read */
+static u32 heard(u32 now)
+{
+    if (h < 0) {
+        u32 n = (now - looked) * rate / 100;
+        return fed - ahead + (n < ahead ? n : ahead);
+    }
+    volatile struct sndring *v = rg;
+    u32 from, n, t;
+    do
+        from = v->from, t = v->start, n = v->state ? v->count : 0;
+    while (from != v->from || t != v->start);       /* (the server wrote them meanwhile) */
+    t = sys_hrtime() - t;
+    since = v->state ? t / (eclk / 1000) : 0;
+    t = since > 2 * HALF ? n : (t >> 3) * rate / (eclk >> 3);
+    return from + (t < n ? t : n);
+}
+static int stream(void)                 /* the server's stream, fed from the ring -> 0, or why not */
+{
+    h = snd_open(rate, SNDF_STEREO, 64, HALF);
+    if (h < 0)
+        return h;
+    struct upostbuf b = { (u32)rg, SNDRING_HEAD + 2 * RING, sys_port_find(SND_PORT) };
+    char name[16];
+    snprintf(name, sizeof name, "snd.%d", (int)sys_getpid());
+    memset(rg, 0, SNDRING_HEAD);
+    rg->head = rg->from = fed;          /* (a stream opened again: what was mixed for the one before is gone) */
+    s32 e = 0;
+    if (rport < 0)
+        e = rport = sys_port_create(name);
+    if (e >= 0 && (e = sys_post(POST_BUF, rport, &b)) >= 0)
+        e = snd_ring(h, rport, RING);
+    if (e < 0)
+        snd_close(h), h = e;
+    return e < 0 ? e : 0;
+}
+/* what has been heard, replied; as much as is to be ahead, mixed */
+static void feed1(void)
+{
+    u32 now = gx_now(), lead = AHEAD * rate / 1000;
+    next = looked = now, refused = 0;
     if (h >= 0) {
-        s32 e = snd_info(&si, h);
-        refused = e == -EBUSY;          /* (the program is inside a server's call: again at the next tick) */
-        if (refused)
+        ahead = fed - heard(now);
+        if (since > 1000)               /* it says nothing any more: it has ended, or hangs; the next one starts with the next call */
+            reopen = 1;
+    }
+    if (reopen) {
+        s32 e = h >= 0 ? snd_close(h) : 0;
+        if (!cut())
+            h = -1, e = stream();
+        if (e < 0 && cut()) {           /* (the program is inside a server's call: again at the next tick) */
+            refused = 1, next++;
             return;
-        if (e < 0)
-            h = -1;
-        else
-            ahead = si.ahead, room = si.room;
-        if (h >= 0 && si.late && half < HALF_MAX && busy()) {   /* it ran dry: longer halves from here on */
-            half += HALF / 2;
-            snd_close(h);
-            h = snd_open(rate, SNDF_STEREO, 64, (int)half);
-            room = h >= 0 && snd_info(&si, h) >= 0 ? si.room : 0;
         }
+        reopen = 0;
+        if (h < 0)
+            h = -1, tl = now;
+        else
+            ahead = 0;
     }
     if (h < 0) {
-        u32 now = gx_now(), n = (now - tl) * rate / 100;
+        u32 n = (now - tl) * rate / 100;
         ahead = n < ahead ? ahead - n : 0;
         tl = now;
-        room = rate / 12 > ahead ? rate / 12 - ahead : 0;
     }
     events(fed - ahead);
-    if (!busy()) {
-        quiet();
+    if (!busy())
         return;
-    }
+    u32 room = lead > ahead ? lead - ahead : 0;
     while (room) {
-        u32 n = room < CHUNK ? room : CHUNK;
-        memset(acc, 0, n * 4);
-        for (int i = 0; i < 4; i++)     /* Paula's channels 0 and 3 are left, 1 and 2 right */
-            if (!ch[i].stopped)
-                mix(&ch[i], acc + (i == 1 || i == 2), n, fed);
-        for (u32 i = 0; i < 2 * n; i++) {
-            s32 v = acc[i] >> 6;
-            out[i] = (s8)(v > 127 ? 127 : v < -128 ? -128 : v);
+        if (nev)
+            events(fed - ahead);        /* (one replied early: a soft interrupt's next write is mixed in this same round) */
+        u32 few, at = fed & (RING - 1), most = room < RING - at ? room : RING - at, n, d = dry();
+        if (!d)
+            break;                      /* the program's next write comes when it hears of an end; the server fills up with silence */
+        most = d < most ? d : most;
+        s8 *l = side[0] + at, *r = side[1] + at;
+        n = straight(l, r, most, &few);
+        if (!n) {
+            n = few && few < most ? few : most < CHUNK ? most : CHUNK;
+            memset(acc, 0, n * 4);
+            for (int i = 0; i < 4; i++) /* Paula's channels 0 and 3 are left, 1 and 2 right */
+                if (!ch[i].stopped)
+                    mix(&ch[i], acc + (i == 1 || i == 2), n, fed);
+            const s16 *a = acc;
+            for (u32 i = 0; i < n; i++) {
+                s32 v = *a++ >> 6, w = *a++ >> 6;
+                l[i] = (s8)(v > 127 ? 127 : v < -128 ? -128 : v);
+                r[i] = (s8)(w > 127 ? 127 : w < -128 ? -128 : w);
+            }
         }
-        if (h >= 0 && snd_write(h, out, 2 * n) < 0)
-            h = -1, tl = gx_now();
         fed += n, ahead += n, room -= n;
+        rg->head = fed;
     }
+    if (h >= 0 && ahead && !((volatile struct sndring *)rg)->state) {      /* it rests: woken */
+        s32 e = snd_ring(h, rport, 0);
+        refused = e < 0 && cut();
+        if (e < 0 && !refused)
+            reopen = 1;                 /* (that server has ended) */
+    }
+    if (nev)
+        events(fed - ahead);
+    hungry = room != 0;                 /* (its next write is mixed at once: go()) */
+    /* again when the half that plays has ended */
+    next += h < 0 ? STEP : refused || reopen || since >= HALF ? 1 : (HALF - since) / 10 + 1;
+}
+static void hush(void)                  /* nothing plays any more: the stream closed; from an interrupt at the next look, as a */
+{                                       /* server may not hear of it (-EBUSY) */
+    if (!gx_audio_on || feeding || busy())
+        return;
+    if (gx_async)
+        next = gx_now();
+    else
+        quiet();
+}
+static void feed(void)
+{
+    if (feeding)
+        return;
+    feeding = 1;
+    feed1();
+    feeding = 0;
+    if (!refused && !busy())
+        quiet();
 }
 s32 gx_audio_tick(u32 now)
 {
-    static u32 next;
-    if ((s32)(now - next) >= 0 || next - now > STEP) {
+    if ((s32)(now - next) >= 0)
         feed();
-        next = now + (refused ? 0 : STEP);
+    else if (nev && !refused) {
+        events(heard(now));
+        if (hungry && dry())
+            feed();
     }
-    return !gx_audio_on ? -1 : refused ? 1 : (s32)(next - now);
+    if (!gx_audio_on)
+        return -1;
+    s32 t = (s32)(next - now);
+    if (!refused)
+        for (u32 i = 0, at = heard(now); i < nev; i++) {        /* (a tick more: never before its last byte) */
+            s32 d = (s32)(ev[i].at - at);
+            d = d <= 0 ? 1 : (s32)((u32)d * 100 / rate) + 1;
+            t = d < t ? d : t;
+        }
+    return t < 0 ? 0 : t;
 }
 
 static void chip_off(void)              /* the chip and its channels given back */
@@ -278,7 +475,12 @@ void gx_player_off(void)                /* its timer given back: the channels to
 static void go(void)                    /* a write or a start: the stream, when there is none */
 {
     static u8 said;
-    if (gx_audio_on || !busy())
+    if (gx_audio_on) {
+        if (hungry)
+            next = looked;              /* (room was left for this write: at the next tick) */
+        return;
+    }
+    if (!busy())
         return;
     u32 p = 0;
     for (int i = 0; i < 4 && !p; i++)
@@ -292,14 +494,22 @@ static void go(void)                    /* a write or a start: the stream, when 
     s32 e = snd_info(&si, 0);
     u32 hz = e < 0 || !si.clock ? 3546895 : si.clock;
     rate = (hz + p / 2) / p, per0 = p;
-    h = e < 0 ? e : snd_open(rate, SNDF_STEREO, 64, (int)half);
-    if (h < 0) {
+    if (e >= 0)
+        eclk = si.eclock;
+    h = e;
+    if (e >= 0)
+        stream();
+    reopen = h < 0 && cut();
+    if (reopen)
+        h = -1;
+    else if (h < 0) {
         if (!said++)
-            gx_say("audio.device: %s: its sounds are not heard", snd_why(h));
+            gx_say("audio.device: %s: its sounds are not heard", h == -EINVAL ? "the sound server is older than ZINE (restart)" :
+                   snd_why(h));
         h = -1;
     } else if (getenv("ZINE_GDEBUG"))
         gx_say("audio.device: plays at period %u, %u a second", p, rate);
-    gx_audio_on = 1, refused = 0, fed = ahead = 0, tl = gx_now();
+    gx_audio_on = 1, refused = hungry = 0, fed = ahead = 0, tl = gx_now();
     feed();
     gx_clock_go();
 }
@@ -311,8 +521,14 @@ static void flush(u32 m)
         if (!(m & 1u << i))
             continue;
         c->play = 0;
+        struct zlist l;                 /* (apart first: a reply's soft interrupt may write anew) */
+        zl_new(&l, NT_MESSAGE);
         for (struct znode *n; (n = c->q.head)->succ;) {
             forget((u8 *)n);
+            c_Remove(n);
+            c_AddTail(&l, n);
+        }
+        for (struct znode *n; (n = l.head)->succ;) {
             c_Remove(n);
             reply((u8 *)n, IOERR_ABORTED);
         }
@@ -322,8 +538,7 @@ static void flush(u32 m)
             reply(w, IOERR_ABORTED);
         }
     }
-    if (gx_audio_on && !busy())
-        quiet();
+    hush();
 }
 
 /* ADCMD_ALLOCATE, and at OpenDevice: the first of the wanted masks whose channels are free, else the first whose others
@@ -390,6 +605,12 @@ static void release(u8 *io)
 
 s32 gx_audio_open(u8 *io)
 {
+    if (!rg) {                          /* (now: an interrupt's write could not) */
+        rg = (struct sndring *)malloc(SNDRING_HEAD + 2 * RING);
+        if (!rg)
+            return ADIOERR_ALLOCFAILED;
+        side[0] = (s8 *)(rg + 1), side[1] = side[0] + RING;
+    }
     if (!gx_audio) {
         extern void gs_ABeginIO(void), gs_AAbortIO(void);
         static const u16 lvo[] = { 30, 36 };
@@ -401,9 +622,9 @@ s32 gx_audio_open(u8 *io)
     }
     P32(io, 24) = 0;
     if (P32(io, 38)) {                  /* ioa_Length: channels wanted at once */
-        int was = gx_ints_hold(1);
+        int was = hold();
         s32 e = allocate(io);
-        gx_ints_hold(was);
+        unhold(was);
         if (e)
             return e;
     }
@@ -414,9 +635,9 @@ s32 gx_audio_open(u8 *io)
 }
 void gx_audio_close(u8 *io)
 {
-    int was = gx_ints_hold(1);
+    int was = hold();
     release(io);
-    gx_ints_hold(was);
+    unhold(was);
     P32(io, 20) = 0;
 }
 
@@ -445,8 +666,10 @@ static int command(u8 *io)
     case CMD_WRITE:
         P32(io, 24) = 1u << low;
         c_AddTail(&c->q, (struct znode *)io);
-        if (!c->play)
+        if (!c->play) {
             begin(c, io);
+            early(1u << low);
+        }
         return 1;
     case CMD_READ:
         P32(io, 34) = (u32)c->play;
@@ -485,20 +708,20 @@ static int command(u8 *io)
 }
 void g_AudioBeginIO(u8 *io)
 {
-    int was = gx_ints_hold(1);
+    int was = hold();
     P8(io, 8) = NT_MESSAGE;
     P8(io, 31) = 0;
     int later = command(io);
     if (later)
         P8(io, 30) &= (u8)~1;           /* (not quick: replied) */
     go();
-    gx_ints_hold(was);
+    unhold(was);
     if (!later && !(P8(io, 30) & 1))
         c_ReplyMsg(io);
 }
 void g_AudioAbortIO(u8 *io)
 {
-    int was = gx_ints_hold(1);
+    int was = hold();
     for (struct znode *n = locks.head; io && n && n->succ; n = n->succ)
         if ((u8 *)n == io) {
             c_Remove(n);
@@ -519,7 +742,6 @@ void g_AudioAbortIO(u8 *io)
                 break;
             }
     }
-    if (gx_audio_on && !busy())
-        quiet();
-    gx_ints_hold(was);
+    hush();
+    unhold(was);
 }

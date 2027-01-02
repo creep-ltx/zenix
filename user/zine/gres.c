@@ -104,7 +104,12 @@ s32 gx_ints(u32 now)
     if ((!v && !gx_tblate && !gx_inputdev && !gx_audio_on) || busy)
         return -1;
     busy = 1;
-    s32 in = gx_inputdev ? gx_input_tick(now) : -1, au = gx_audio_on ? gx_audio_tick(now) : -1;
+    s32 in = gx_inputdev ? gx_input_tick(now) : -1, au = -1;
+    if (gx_audio_on) {                  /* (its replies signal tasks: no switch before the end, as in call()) */
+        P8(G.exec, ZO_ExecBase_IDNestCnt)++;
+        au = gx_audio_tick(now);
+        P8(G.exec, ZO_ExecBase_IDNestCnt)--;
+    }
     if (au >= 0 && (in < 0 || au < in))
         in = au;
     if (gx_tblate) {
@@ -180,6 +185,7 @@ void gx_deferred(void)
         what[n] = dq[n].what, a[n] = dq[n].a, b[n] = dq[n].b;
     gx_dn = 0;
     sys_sigprocmask(SIG_SETMASK, old, 0);
+    P8(G.exec, ZO_ExecBase_TDNestCnt)++;        /* (no other task before the last: it would come here itself, the arrays are static) */
     for (u32 i = 0; i < n; i++)
         if (what[i] == 0)
             gx_wake(a[i], b[i]);
@@ -187,6 +193,9 @@ void gx_deferred(void)
             c_PutMsg(a[i], (u8 *)b[i]);
         else
             c_ReplyMsg(a[i]);
+    P8(G.exec, ZO_ExecBase_TDNestCnt)--;
+    if (gx_held)
+        gx_resched();
 }
 static u32 anow;                        /* the tick the signal came with */
 static void alarm_ints(void) { anext = gx_ints(anow); }
@@ -209,6 +218,7 @@ void gx_late(void)
 }
 #define WATCH 25                        /* ticks between two pictures */
 #define LOOK 10                         /* ... and two looks at the events */
+#define SOON 2                          /* ... while a better task is ready, or may be, that this cut could not let in */
 /* what a program that calls nothing misses: the desktop's events (a click it waits for in CIA-A's port, 23.21), and what it
  * drew shown. Its own code was cut, so the runtime's lists are whole and messages go straight to their ports; no task switch
  * meanwhile, and no interrupt but the program's timer: the pictures take the display server tens of milliseconds, and a player
@@ -220,6 +230,7 @@ static void look(void)
     P8(G.exec, ZO_ExecBase_TDNestCnt)++;
     if ((s32)(gx_now() - gx_shown) >= (s32)(gx_rest > WATCH ? gx_rest : WATCH))
         gx_flush_all();
+    gx_deferred();                      /* (what the interrupts have sent: a task AHI wakes, d141) */
     gx_wakes();
     if (!gx_cx || !*gx_cx->locked)      /* (D137: a program with a BitMap's address keeps it where it is) */
         gx_pump();
@@ -314,8 +325,11 @@ int gx_alarm(int timer, u32 now, u32 pc, u32 sp)
             gx_late();
     } else if (timer)
         gx_tblate = 1, held++;
-    if (gx_watching && !timer && (anext < 0 || anext > LOOK))
-        anext = LOOK;
+    if (gx_watching && !timer) {
+        s32 most = !want && (gx_dn || gx_better()) ? SOON : LOOK;
+        if (anext < 0 || anext > most)
+            anext = most;
+    }
     if (timer ? !ok : anext >= 0)
         armed = 1, sys_alarm(anext < 1 ? 1 : (u32)anext);
     return want;

@@ -467,6 +467,11 @@ int gx_wants(u32 sp)
             return 0;
     return 1;
 }
+int gx_better(void)                     /* a better task is ready than the one running */
+{
+    struct znode *h = READY->head;
+    return h && h->succ && P8(THIS, ZO_Task_tc_State) == TS_RUN && h->pri > ((struct znode *)THIS)->pri;
+}
 /* the task makes way (gstub.S gx_preempt: as if the program had called it where it was cut) */
 void gx_yield(void)
 {
@@ -485,6 +490,8 @@ void gx_resched(void)
     struct znode *h = READY->head;
     if (!h->succ || h->pri <= ((struct znode *)THIS)->pri)
         return;
+    if (P8(THIS, ZO_Task_tc_State) != TS_RUN)   /* (every task waits, this one's idle loop runs: it finds the ready one itself. On */
+        return;                         /* both lists the waiting one would run for ever: AHI's unit process, d141) */
     if (TDN >= 0 || IDN >= 0) {
         gx_held = 1;
         return;
@@ -1061,6 +1068,7 @@ void gx_port_init(u8 *p, u8 *task, u32 sig)
 
 /* (the type is set before the message is queued: a PA_SOFTINT port's code runs inside the put and must see
  * NT_REPLYMSG on a reply, as exec's ReplyMsg sets it first) */
+static int is_soft(const u8 *p) { return p && (P8(p, ZO_MsgPort_mp_Flags) & 3) == 1; }
 static void put(u8 *p, u8 *m, u8 type)
 {
     if (p == gx_hport || p == gx_cport || p == gx_vport || p == gx_fport) {   /* the console's port (23.7), the volume's (23.9), the files' (25.3): answered at once; a reply to it ends there */
@@ -1069,15 +1077,19 @@ static void put(u8 *p, u8 *m, u8 type)
         return;
     }
     P8(m, ZO_Node_ln_Type) = type;
+    int soft = is_soft(p), was = soft ? gx_ints_hold(1) : 0;    /* (an interrupt may put to it: one soft interrupt at a time) */
     l_addtail((struct zlist *)(p + ZO_MsgPort_mp_MsgList), (struct znode *)m);
-    if ((P8(p, ZO_MsgPort_mp_Flags) & 3) == 0)
-        c_Signal((u8 *)P32(p, ZO_MsgPort_mp_SigTask), 1u << (P8(p, ZO_MsgPort_mp_SigBit) & 31));
-    else
+    if (soft) {
         gx_softint(p);
+        gx_ints_hold(was);
+        if (gx_held && !was && !gx_async)
+            resched();                  /* (whom it signalled may be the better task) */
+    } else if ((P8(p, ZO_MsgPort_mp_Flags) & 3) == 0)
+        c_Signal((u8 *)P32(p, ZO_MsgPort_mp_SigTask), 1u << (P8(p, ZO_MsgPort_mp_SigBit) & 31));
 }
 void c_PutMsg(u8 *p, u8 *m)
 {
-    if (gx_async)
+    if (gx_async && !is_soft(p))        /* (a soft interrupt's port at once: a player feeds audio.device from it, d141) */
         gx_defer(1, p, (u32)m);
     else
         put(p, m, NT_MESSAGE);
@@ -1088,7 +1100,9 @@ void gx_softint(u8 *p)
 {
     if ((P8(p, ZO_MsgPort_mp_Flags) & 3) == 1 && P32(p, ZO_MsgPort_mp_SigTask)) {
         u8 *is = (u8 *)P32(p, ZO_MsgPort_mp_SigTask);   /* (mp_SoftInt shares mp_SigTask's place) */
+        IDN++;                          /* (an interrupt: no task switch meanwhile) */
         gx_libcall(P32(is, 18), (u32)G.exec, 0, 0, 0, P32(is, 14));
+        IDN--;
     }
 }
 
@@ -1101,12 +1115,17 @@ u32 c_GetMsg(u8 *p)
         gx_pump();                      /* a program that polls its window's port gets its input (3.2) */
         resched();
     }
-    return (u32)l_remhead(l);
+    if (!is_soft(p))
+        return (u32)l_remhead(l);
+    int was = gx_ints_hold(1);          /* (an interrupt puts to it at once: not in the middle of this) */
+    u32 m = (u32)l_remhead(l);
+    gx_ints_hold(was);
+    return m;
 }
 
 void c_ReplyMsg(u8 *m)
 {
-    if (m && gx_async) {
+    if (m && gx_async && !is_soft((u8 *)P32(m, ZO_Message_mn_ReplyPort))) {
         gx_defer(2, m, 0);
         return;
     }

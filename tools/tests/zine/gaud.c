@@ -6,6 +6,7 @@
  *  queue    two writes on one channel: the first replied after its 0.8 s, the second's ioa_WriteMsg then, the second itself
  *           after 0.4 s more
  *  cycles   five cycles of 0.1 s at another period, on the right, while a third channel plays its own
+ *  turns    fifty short writes, two in turn with ADIOF_WRITEMESSAGE: 2 s in all, fifty messages
  *  forever  ioa_Cycles 0: still playing after 0.6 s; CMD_READ names it; AbortIO ends it (IOERR_ABORTED)
  *  finish   ADCMD_FINISH ends a repeated sound with no error
  *  stop     CMD_STOP holds a channel, CMD_START lets it go on
@@ -104,6 +105,24 @@ s32 gmain(void)
     t2 = now() - t;
     say("cycles", !e && near(t1, 13) && near(t2, 25), (s32)t1, (s32)t2, e);
 
+    /* two in turn, 50 of 40 ms: no gap, each one's "it starts" message before its own reply, and once */
+    t = now();
+    s32 order = 0, msgs = 0;
+    e = 0;
+    wr(0, 0, 400, PER, 30, 1, 0x80), wr(1, 0, 400, PER, 30, 1, 0x80);
+    for (int i = 0; i < 50; i++) {
+        q = w[i & 1];
+        e |= wait(q);
+        u32 m, mine = 0;
+        while ((m = C(Sys, -372, _r[A0] = (u32)wport)))
+            mine += m == (u32)(q + 48), msgs++;
+        order += mine > 1;
+        if (i < 48)
+            wr(i & 1, 0, 400, PER, 30, 1, 0x80);
+    }
+    t1 = now() - t;
+    say("turns", !e && !order && msgs == 50 && near(t1, 99), (s32)t1, msgs, order + e);
+
     q = wr(0, 0, 32, 1000, 20, 0, 0);
     Delay(30);
     int on = !done(q);
@@ -119,7 +138,7 @@ s32 gmain(void)
     e = wait(q);
     say("finish", !f && !e && now() - t < 12, f, e, (s32)(now() - t));
 
-    q = wr(0, 0, 2000, PER, 20, 1, 0);
+    q = wr(0, 0, 4000, PER, 20, 1, 0);  /* (longer than ZINE ever mixes ahead, 2 x 120 ms) */
     cmd(0, 6);
     Delay(30);
     on = !done(q);

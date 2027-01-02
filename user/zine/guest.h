@@ -637,7 +637,9 @@ int gx_imsg_reply(u8 *msg);             /* 1 when msg was an IntuiMessage (freed
 /* gstub.S */
 void gx_fpsave(u32 *fp), gx_fprest(const u32 *fp);      /* fp2 to fp7, fpcr (23.46) */
 void gx_mem_show(void);                 /* the machine's memory on the MemList (23.46) */
-int gx_wants(u32 sp), gx_caller(u32 v);
+extern u8 gx_held;                      /* a switch due while Forbid or Disable held it */
+void gx_resched(void);
+int gx_wants(u32 sp), gx_better(void), gx_caller(u32 v);
 void gx_wakes(void), gx_preempt(void);
 void gx_swap(u32 *save, u32 sp);        /* the task switch: d2-d7/a2-a6 and sp saved at *save, sp loaded */
 u32 gx_run(u32 pc, u32 sp, u32 args, u32 arglen);    /* into the program; its return code */

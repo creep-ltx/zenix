@@ -652,6 +652,14 @@ DESCRIPTION
     mixed into Zenix's sound, next to other programs'. This needs no
     permission. Many loud sounds at once are cut at the top.
 
+    AHI: a program that plays through ahi.device needs the package
+    ahi (zpkg -S ahi), or an ahi.device of the user's own in the
+    prefix's SYS/Devs; without one it is told so. DEVS: is two folders,
+    the prefix's SYS/Devs first, then /lib/zine/ahi with ZINE's driver
+    (zenix.audio) and its modes. An AudioModes folder in SYS/Devs hides
+    that one: copy /lib/zine/ahi/AudioModes/ZENIX into it. There is no AHI
+    with the whole machine (zine -t).
+
     Music players: a program that plays by itself (HippoPlayer 2.45)
     runs as a guest. It gets the vertical blank's interrupts
     (AddIntServer) and those of one CIA timer (ciaa.resource,
@@ -765,6 +773,9 @@ FILES
                                libraries loaded on demand
     /lib/zine/openmui/Libs     OpenMUI (its own package), the second
                                folder of LIBS:
+    /lib/zine/ahi              AHI's driver, and ahi.device from the
+                               package ahi; the second folder of
+                               DEVS:
     /tmp/zine-UID/Clipboards   CLIPS:, the clipboard's units
 
 SEE ALSO

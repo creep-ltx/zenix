@@ -4190,13 +4190,14 @@ Paula's registers themselves (section 22). `CMD_WRITE` and the rest now work as 
 - The four channels are mixed in the runtime into one stereo stream of Zenix's sound server, 0 and 3 left, 1 and 2 right, so other
   programs' sounds go on. The stream has the first write's period; while that is over 360 it is halved. A sound at the
   stream's period is copied byte for byte, another is resampled (nearest byte).
-- A write is replied when it has been *heard*, not when it was mixed: at most 32 ends are remembered, with the frame they fall on.
+- A write is replied when it has been *heard*, not when it was mixed (since 2027-01-02 one with another queued behind it a little
+  earlier, so that two writes in turn leave no gap: d141-ahi.md 5): at most 32 ends are remembered, with the frame they fall on.
   `ioa_WriteMsg` and `ADCMD_WAITCYCLE` go the same way. `ADCMD_ALLOCATE`, `FREE`, `LOCK`, `FINISH`, `PERVOL`, `CMD_STOP`, `START`,
   `FLUSH`, `RESET`, `READ` and `AbortIO` are there; every channel has its allocation key.
 - **How far ahead.** The server has two halves of 40 ms. The mixing runs from the alarm, and the kernel lets an interrupt that cut
   a call of the display server ask for nothing but the time (`-EBUSY`), so a call of more than a half leaves a hole. When the
   server says that one was late, the stream is opened again with halves 20 ms longer, 120 ms at most, for as long as the
-  program runs. A program with short calls keeps the short delay.
+  program runs (until 2027-01-02: the server fetches the sound itself now, and the halves stay at 30 ms, d141-ahi.md 5). A program with short calls keeps the short delay.
 - With no stream to be had, the time passes in silence and the replies still come: a game goes on without sound.
 - **A program that wants the chip** is still served first: at an allocation the runtime asks for the four channels and the
   chip, as in section 22. A program that asks for all four at once and may not have the chip is refused with the reason. Any other
@@ -4576,6 +4577,8 @@ anything, so its own window never got the CPU back.
   desktop's events), and if a ready task is better than the running one, or its equal, the program goes on in `gx_preempt`
   (gstub.S) as if it had called that where it was cut: every register, the condition codes and the FPU are kept on its own
   stack, it goes to the end of its priority's queue, and the next one runs. The switch itself is the ordinary one.
+  Since 2027-01-02 what interrupts have sent is delivered there first, so the task an interrupt wakes runs at once; while a better task is
+  ready and cannot be let in, the next look comes after 2 ticks, not 10 (d141-ahi.md 5).
 - **Not then:** under `Forbid` or `Disable`; in the runtime or a library; in a hook or a method that one of those called (its
   return address is on the stack: they are not made for a second task coming in), in an interrupt. Then at a later alarm.
 - **The FPU:** fp2 to fp7 and fpcr are kept for each task at every switch, as AmigaOS does; two tasks that both computed shared them before.

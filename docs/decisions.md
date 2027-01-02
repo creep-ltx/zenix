@@ -764,4 +764,4 @@ Asked together, with a recommendation for each and the order; the answer to "Do 
    on GitHub only after the partner has seen it work on the real machine.
 3. **Simple windows, buttons and yes/no questions for Amiga programs that have the whole machine** (`zine -t`), design first in docs/d29-zine.md.
 4. **AHI sound for Amiga programs in ZINE, then a native ScummVM**, with only the Beneath a Steel Sky engine to begin with (docs/d140-scummvm.md);
-   after number 3. AHI gets a design first.
+   after number 3. AHI gets a design first. (AHI for window mode: built the same day, docs/d141-ahi.md.)

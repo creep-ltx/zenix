@@ -29,6 +29,7 @@ int snd_drain(int h) { return call(SND_DRAIN, (unsigned)h, 0, 0, 0); }
 int snd_close(int h) { return call(SND_CLOSE, (unsigned)h, 0, 0, 0); }
 int snd_volume(int h, unsigned vol) { return call(SND_VOLUME, (unsigned)h, vol, 0, 0); }
 int snd_info(struct sndinfo *i, int h) { return call(SND_INFO, (unsigned)i, sizeof *i, (unsigned)h, 0); }
+int snd_ring(int h, int p, unsigned n) { return call(SND_RING, (unsigned)h, (unsigned)p, n, 0); }
 int snd_state(struct sndstate *s) { return call(SND_STATE, (unsigned)s, sizeof *s, 0, 0); }
 int snd_bank(int h, const void *p, unsigned n) { return call(SND_BANK, (unsigned)h, (unsigned)p, n, 0); }
 int snd_frames(int h, const struct sndframe *f, unsigned n)

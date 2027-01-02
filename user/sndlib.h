@@ -11,6 +11,7 @@ int snd_drain(int h);                               /* blocks until everything w
 int snd_close(int h);
 int snd_volume(int h, unsigned vol);
 int snd_info(struct sndinfo *i, int h);
+int snd_ring(int h, int port, unsigned frames);     /* (D141) the sound from a window of port's; frames 0: play on */
 int snd_state(struct sndstate *s);                  /* the tests' state block */
 int snd_bank(int h, const void *p, unsigned n);
 int snd_frames(int h, const struct sndframe *f, unsigned n);    /* -> frames played so far */

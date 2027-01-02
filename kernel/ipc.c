@@ -260,8 +260,8 @@ KCOLD long ipc_post(u32 op, u32 port, u32 arg)
         return -EFAULT;
     const struct upost *w = (const struct upost *)arg;
     struct proc *o = p->op;
-    if (op == POST_READ) {              /* D60 5.5: a few bytes out of the window (the display server's ring tail) */
-        if (w->off > p->psize || w->len > p->psize - w->off || w->len > 16)
+    if (op == POST_READ) {              /* out of the window (the display server's ring tail, D60 5.5; the sound server's ring, D141) */
+        if (w->off > p->psize || w->len > p->psize - w->off || w->len > POST_READMAX)
             return -EINVAL;
         if (!o || !user_ok_wr(o, p->pbuf + w->off, w->len) || !user_ok_wr(current, w->src, w->len))
             return -EFAULT;

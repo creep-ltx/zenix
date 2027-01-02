@@ -315,7 +315,10 @@ s32 g_OpenDevice(const char *name, u32 unit, u8 *io, u32 flags)
     while (k < nsaid && said[k] != h)
         k++;
     if (p && k == nsaid && nsaid < 8 && (said[nsaid++] = h))
-        gx_say("%s is not in guest mode yet (opened as missing)", p);
+        gx_say(!strcmp(p, "ahi.device") ? "%s: not found (zpkg -S ahi installs it)" :
+               "%s is not in guest mode yet (opened as missing)", p);
+    if (p && !strcmp(p, "ahi.device"))
+        gx_miss(p);                     /* (D141: a program that closes without it: the window that says what it needs) */
     P8(io, IO_Error) = (u8)IOERR_OPENFAIL;
     return IOERR_OPENFAIL;
 }
@@ -376,8 +379,11 @@ s32 g_WaitIO(u8 *io)
             c_Wait(1u << (P8(port, ZO_MsgPort_mp_SigBit) & 31));
             gx_timer_soon(gx_now());
         }
-        if (port && P8(io, ZO_Node_ln_Type) == NT_REPLYMSG)
+        if (port && P8(io, ZO_Node_ln_Type) == NT_REPLYMSG) {
+            int was = gx_ints_hold(1);  /* (a soft interrupt's port: a reply may come in the middle) */
             c_Remove((struct znode *)io);
+            gx_ints_hold(was);
+        }
     }
     return (s8)P8(io, IO_Error);
 }

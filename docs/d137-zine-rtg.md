@@ -81,7 +81,7 @@ cybergraphics.library, loaded when it is asked for, 5.3 to 17.3 KB. No speed was
 - DiamondBOX (a paint program) runs on a 16- or 32-bit screen. Bubbles, StoneBench, AMIgotchy, BlackJack3, AmigaMap, SAB, DataM II, mathX and
   PlayFKiss draw their windows in exact colours.
 - **`NP_Arguments`** (biniax): a new process gets its arguments in a0 and d0, as a copy that is its own; ZINE gave it 0.
-- biniax then opens its window and waits: it needs `ahi.device`, which guest mode does not have (its sound task computes for ever without it).
+- biniax then opens its window and waits: it needs `ahi.device` (the package `ahi` since 2027-01-02, d141-ahi.md; not tried again), which guest mode did not have (its sound task computes for ever without it).
 - **asl's screen mode window** listed at most 16 modes: 48 now.
 
 ## 8. Checks

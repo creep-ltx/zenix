@@ -494,6 +494,8 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                          ("f", 0o644, "build:zlibs/tintui.library", "/lib/zine/libs/tintui.library"),   # d29 16.73: zine -t's questions
                          ("f", 0o644, "build:zlibs/lowlevel.library", "/lib/zine/libs/lowlevel.library"),   # 23.53: ports and keys
                          ("f", 0o644, "build:zlibs/gameport.device", "/lib/zine/libs/gameport.device"),   # 23.55
+                         ("f", 0o644, "build:zlibs/zenix.audio", "/lib/zine/ahi/AHI/zenix.audio"),   # D141: ahi.device's driver
+                         ("f", 0o644, "build:zlibs/ZENIX", "/lib/zine/ahi/AudioModes/ZENIX"),
                          ("f", 0o644, "build:zlibs/clipboard.device", "/lib/zine/libs/clipboard.device")],
                 # DESIGN D77: Zenith Mail and its launcher entry (the launcher lists what is installed)
                 "zenith-mail": [("f", 0o755, "build:zenith-mail.zx", "/bin/zenith-mail"),
@@ -821,6 +823,9 @@ def std_packages(build, uapps):
         ilg = os.path.join(build, "installerlg")    # the installer scripts' interpreter (d57 26.1), built the same way
         if os.path.exists(os.path.join(ilg, ".installerlg-build")):
             names.append(installerlg_package(out, ilg, vnum, sx("installerlg")))
+        oa = os.path.join(build, "ahi")         # ahi.device for ZINE's programs (D141): there when .rc says 0
+        if os.path.exists(oa + ".rc") and open(oa + ".rc").read().strip() == "0":
+            names.append(ahi_package(out, oa, vnum, sx("ahi")))
         rest = sorted(f for f in pages if f not in taken)
         make_package(out, "base-man", vnum, sx("base-man"), mandirs + [("f", 0o644, 0, 0, pages[f], "/usr/man/" + f) for f in rest],
                      deps=[("base", vnum)], desc="the manual pages of the base system and of what is not a command",
@@ -879,6 +884,25 @@ def installerlg_package(out, ilg, vnum, vstr):
                  desc="InstallerLG %s: runs AmigaOS installer scripts in ZINE (APL 1.1)" % ver,
                  takes=("utils", "man"))      # as every package outside the base group
     return "installerlg"
+
+
+AHI_TOP = "/lib/zine/ahi"                 # DEVS:'s second folder (docs/d141-ahi.md, frozen)
+
+
+def ahi_package(out, oa, vnum, vstr):
+    """the package ahi from tools/ahi-build.sh's folder: ahi.device and its licence (the driver is zine's own)"""
+    ver = open(os.path.join(oa, "VERSION")).read().strip()
+    if not re.match(r'^[0-9A-Za-z.]{1,12}$', ver):
+        die("%s/VERSION: %r is not a version" % (oa, ver))
+    d = lambda p: ("d", 0o755, 0, 0, None, p)
+    ents = [d("/lib"), d("/lib/zine"), d(AHI_TOP),
+            ("f", 0o644, 0, 0, os.path.join(oa, "ahi.device"), AHI_TOP + "/ahi.device"),
+            d("/usr"), d("/usr/share"), d("/usr/share/licenses"),
+            ("f", 0o644, 0, 0, os.path.join(oa, "LICENSE"), "/usr/share/licenses/ahi")]
+    make_package(out, "ahi", vnum, vstr, ents, deps=[("base", vnum), ("zine", vnum)],
+                 desc="AHI (build %s): ahi.device, sound for programs in ZINE (LGPL 2)" % ver,
+                 takes=("utils", "man"))      # as every package outside the base group
+    return "ahi"
 
 
 # ---- bundles ----

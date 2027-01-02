@@ -271,8 +271,9 @@ u32 gmain(void)
         start();
         u32 b = eclo();
         Delay(100);
-        u32 a = n, ran = (eclo() - b) / PERIOD;     /* (the clock's word: Delay may end late, the desktop paints the window) */
-        say("timer", a + 2 >= ran && a <= ran + 1 && ran >= 98 && longest < PERIOD * 3 / 2, a, longest);
+        u32 a = n, ran = (eclo() - b) / PERIOD;     /* (the clock's word: Delay may end late, the desktop paints the window;
+                                                         * one interrupt may fall before the first look, one at the last) */
+        say("timer", a + 2 >= ran && a <= ran + 2 && ran >= 98 && longest < PERIOD * 3 / 2, a, longest);
         stop();
         lates();
     }
@@ -287,8 +288,8 @@ u32 gmain(void)
         t = eclo() - t0;
     } while (t < 100 * PERIOD || mode);
     u32 a = n, l = longest;
+    t = eclo() - t0;                    /* (before stop(): that may take longer than an interrupt's time) */
     stop();
-    t = eclo() - t0;
     say("busy", a + 2 >= t / PERIOD && a <= t / PERIOD + 1 && l < PERIOD * 3 / 2, a, l);
     pr("gplay: busy: %ld titles, a file of %ld bytes read every fourth, %ld interrupts inside a server call\n", k, len, inside, 0);
     lates();

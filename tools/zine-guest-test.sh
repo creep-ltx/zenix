@@ -1161,7 +1161,7 @@ calls_checks() {    # $1 the part
     for t in 'blitter calls keep registers' 'port signals' 'audio locks' 'channels again' 'a wrong freemem' 'a task that is done' initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh 'many files' 'locale patches' selectoutput \
         setfilesize parentoffh setfiledate links exall 'exall pattern' notify 'notify signal' 'notify wait' 'notify ended' checksignal segments runcommand packets \
         'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'bltpattern jam2' 'bltpattern pattern' 'pattern in colours' 'mask blit' 'text of -1' \
-        setmaxpen 'new screen' 'interleaved drawing' 'sprites, views' 'topaz latin-1' fontextent "a strip's picture" getprefs battclock 'memory for DMA' MemList 'fast first' 'a task that computes' turns 'tc_Switch, tc_Launch' 'SetFont, DrawImage' CloseWorkBench 'names and bases' "the screen's pixels" 'default colours' 'an active window' 'an old library' pr_SegList 'SetSR, GetCC' 'a short port' 'a lock given back twice' 'a small stack' 'a stack left' PackStructureTags AttachCxObj 'no Akiko' 'a woken task runs' 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage printitext "a hook's a4" "dos answers in d1" frame "window's pens" 'small window' "string's place" 'one picture' 'one picture kept' 'one picture again' 'a window on a buffer' 'super bitmap' '... drawn on' '... scrolled' '... by hand' "... the program's own" 'super bitmap, borders' 'insert at the end' 'file packets' 'old look' "old look's pens" 'reserved vector' borderless 'borderless bar' 'string pens' 'box at once' 'changed box' 'changed box, own screen' 'under the bar' 'the bar stays' "by the window's BitMap" 'behind the bar' 'chip writes' 'chip reads' 'reads past the end' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
+        setmaxpen 'new screen' 'interleaved drawing' 'sprites, views' 'topaz latin-1' fontextent "a strip's picture" getprefs battclock 'memory for DMA' MemList 'fast first' 'a task that computes' turns "an interrupt's task" 'tc_Switch, tc_Launch' 'SetFont, DrawImage' CloseWorkBench 'names and bases' "the screen's pixels" 'default colours' 'an active window' 'an old library' pr_SegList 'SetSR, GetCC' 'a short port' 'a lock given back twice' 'a small stack' 'a stack left' PackStructureTags AttachCxObj 'no Akiko' 'a woken task runs' 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage printitext "a hook's a4" "dos answers in d1" frame "window's pens" 'small window' "string's place" 'one picture' 'one picture kept' 'one picture again' 'a window on a buffer' 'super bitmap' '... drawn on' '... scrolled' '... by hand' "... the program's own" 'super bitmap, borders' 'insert at the end' 'file packets' 'old look' "old look's pens" 'reserved vector' borderless 'borderless bar' 'string pens' 'box at once' 'changed box' 'changed box, own screen' 'under the bar' 'the bar stays' "by the window's BitMap" 'behind the bar' 'chip writes' 'chip reads' 'reads past the end' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
         'mode flags' 'graphics base' 'monitor info' 'best mode' keymap 'layer scroll' \
         'window place' 'list callback' 'image keeps pens' \
         'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' "a task's own traps" 'instructions the CPU lacks' 'damage after growing' 'input timer' trapv 'a date to nowhere' 'lowlevel ports' 'lowlevel interrupts' 'lowlevel time' gameport 'gameport time' 'open a folder' "process's stack" 'grouped numbers' 'keymap resource' assigns 'create dir' 'junk screen' 'new gadget last' 'label inside' 'string extended' 'string has pens' 'icon library' 'asl library' preferences 'interrupt server off' 'flags after a call' 'long templates and lists' 'arguments as on AmigaOS' 'sprite numbers' 'button bits' "program dir's name" 'cut copy' "bitmap's planes kept" 'keyboard.device listed' 'keyboard.device read' 'keyboard.device aborted' "packer's flicker" 'own folder as a volume' 'own Libs and Fonts'; do
@@ -1532,6 +1532,8 @@ send ZINE_GDEBUG=1 zine -g /tests/zine/gplay; echo again-rc=$?-$((40+11))\r
 wait -51 90
 send echo "ZINE_GDEBUG=1 zine -g /tests/zine/gaud" | su guest; echo gaud-$((40+13))\r
 wait gaud-53 60
+send ZINE_GDEBUG=1 zine -g /tests/zine/gahid; echo gahid-rc=$?-$((40+15))\r
+wait -55 60
 send ps; free; echo play-end-$((40+12))\r
 wait play-end-52 30
 EOS
@@ -1548,9 +1550,13 @@ play_checks() {
         check "$1: gplay $t: $(grep -a "^gplay: $t " "$L" | tail -1)" $rc
     done
     tracker_checks "$1" $([ "$1" = q ] && echo 139 || echo 0)
-    for t in alloc queue cycles forever finish stop flush key 'key only' closed; do
+    for t in alloc queue cycles turns forever finish stop flush key 'key only' closed; do
         has "^gaud: $t ok"; got=$?; check "$1: gaud $t, a user's own sounds: $(grep -a "^gaud: $t " "$L" | tail -1)" $got
     done
+    for t in attrs alloc play busy stop again; do       # AHI's driver (D141)
+        has "^gahid: $t ok"; got=$?; check "$1: gahid $t, AHI's driver: $(grep -a "^gahid: $t " "$L" | tail -1)" $got
+    done
+    has '^gahid-rc=0-55'; check "$1: gahid ends (0)" $?
     has 'audio.device: plays at period 355,'; check "$1: gaud: the stream at the sound's own period" $?
     has '^gplay-rc=0-46' && has '^again-rc=0-51'; check "$1: gplay ends (0), and once more after the faults" $?
     has '^crash-rc=139-47'; check "$1: a fault in the timer's interrupt, inside a server call: the guest ends (139)" $?

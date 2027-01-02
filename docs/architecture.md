@@ -1063,8 +1063,8 @@ pattern (section 6).
   memory to a holder; a holder's drop or end lets go (at most 8 offers and 8 holds a process, 24 in all). netd and its
   drivers pass frames so: a frame pool netd offers the driver (receive buffers, then send buffers: netd copies each
   frame it sends into it), or a DMA driver's claim memory it offers netd. The display server reads a client's ring
-  tail with `SYS_post` `POST_READ` (3, up to 16 bytes out of the window the client opened), the disk server the RAM
-  disk through `SYS_blk_ram`'s copy form (a2 sectors from a1, bit 31 write, buffer a3), and every buffer `blk_*`,
+  tail with `SYS_post` `POST_READ` (3, up to 4,096 bytes out of the window the client opened), the sound server a
+  client's ring (D141), the disk server the RAM disk through `SYS_blk_ram`'s copy form (a2 sectors from a1, bit 31 write, buffer a3), and every buffer `blk_*`,
   `fd_rw` and `SYS_atapi` get is checked as the caller's memory or a window. A pointer into a window is
   accepted for the time of a system call (`user_ok_call_*`); the bounce bytes are then the client's page's again until
   the call returns (`mmu_unsync`), so the kernel and any server the call reaches work on the client's address. A

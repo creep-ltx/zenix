@@ -158,6 +158,7 @@ commit messages and the branch names.
 | D138 | Running disk images (ADF): steps 1 and 2 approved | [d138-adf.md](d138-adf.md) |
 | D139 | The blitter, sprites and the joystick for ordinary programs: built | [d139-chips-for-programs.md](d139-chips-for-programs.md) |
 | D140 | ScummVM for Zenix: a study, nothing built | [d140-scummvm.md](d140-scummvm.md) |
+| D141 | AHI sound for Amiga programs in ZINE: a driver that plays through audio.device | [d141-ahi.md](d141-ahi.md) |
 
 ## Goal
 A Unix-like system (processes, `/` filesystem, pipes, signals, a shell) for the Amiga that is fast and uses
@@ -816,3 +817,8 @@ front (step 5). See [d139-chips-for-programs.md](d139-chips-for-programs.md).
 
 What the partner's wish takes: version 2.5.1 (the last whose licence goes with ours), its size measured (1.7 MB with one engine), a C++ compiler
 first, its speed on a real 68k unknown. Nothing built. See [d140-scummvm.md](d140-scummvm.md).
+
+## D141. AHI sound for Amiga programs (2027-01-02)
+
+`ahi.device` comes from a file (the package `ahi`, or the user's own) and plays through ZINE's `audio.device` with a driver of ours, so
+AHI's programs sound next to Zenix's. `DEVS:` has `/lib/zine/ahi` as its second folder. See [d141-ahi.md](d141-ahi.md).

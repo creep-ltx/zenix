@@ -2410,6 +2410,20 @@ $(BUILD)/zlibs/%.device: user/zine/libs/%.c user/zine/libs/%.S user/zine/libs/zl
 	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/$*-s.o $(BUILD)/zlibs/$*-c.o $(BUILD)/zlibs/$*-lc.o -o $(BUILD)/zlibs/$*.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/$*.o $@
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(GUESTDEVS:%=$(BUILD)/zlibs/%.device)
+# DESIGN D141 (docs/d141-ahi.md): ahi.device's driver for audio.device, and the file with its modes
+$(BUILD)/zlibs/zenix.audio: user/zine/libs/zenixaudio.c user/zine/libs/zenixaudio.S user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)
+	@mkdir -p $(BUILD)/zlibs
+	$(CC) $(ZLCF) -Wextra -c $< -o $(BUILD)/zlibs/zenixaudio-c.o $(DEPTO) $(BUILD)/zlibs/zenixaudio-c.o.dep
+	$(CC) $(ZLCF) -c user/zine/libs/zlibc.c -o $(BUILD)/zlibs/zenixaudio-lc.o $(DEPTO) $(BUILD)/zlibs/zenixaudio-lc.o.dep
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zlibs/zenixaudio-c.o
+	$(CC) $(ASFLAGS) -Iuser/zine/libs user/zine/libs/zenixaudio.S -o $(BUILD)/zlibs/zenixaudio-s.o
+	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/zenixaudio-s.o $(BUILD)/zlibs/zenixaudio-c.o $(BUILD)/zlibs/zenixaudio-lc.o -o $(BUILD)/zlibs/zenixaudio.o
+	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/zenixaudio.o $@
+$(BUILD)/zlibs/ZENIX: tools/mkahimode.py | $(BUILD)
+	@mkdir -p $(BUILD)/zlibs
+	python3 tools/mkahimode.py $@
+$(BUILD)/pkg/list: tools/ahi-build.sh
+$(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(BUILD)/zlibs/zenix.audio $(BUILD)/zlibs/ZENIX
 # diskfont (15.5): take-over's bfont.c built with ZFONT_LIB (its files through dos) and the desktop's font reader
 $(BUILD)/zlibs/diskfont.library: user/zine/libs/diskfont.c user/zine/libs/dfhook.h user/zine/bfont.c display/server/amifont.c display/server/amifont.h user/zine/libs/diskfont.S user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zlibs
@@ -2443,7 +2457,7 @@ $(BUILD)/zlibs/icon.library: user/zine/libs/icon.c display/zfiles/amicon.c displ
 	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/icon-s.o $(BUILD)/zlibs/icon-c.o $(BUILD)/zlibs/icon-a.o $(BUILD)/zlibs/icon-t.o $(BUILD)/zlibs/icon-lc.o -o $(BUILD)/zlibs/icon.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/icon.o $@
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(GUESTLIBS:%=$(BUILD)/zlibs/%.library)
-GUESTTESTS := gregs gcgx gsock ghello gwin gblit gint ggels gpoke gpeek gfpu gmiss glof gneed gfall gdet ggad ggfx gcalls gasl gboopsi gfakemui gmui38 gcon gcdev gscreen gdbuf gsmore gplay gaud gexe gopen gold13
+GUESTTESTS := gregs gcgx gsock ghello gwin gblit gint ggels gpoke gpeek gfpu gmiss glof gneed gfall gdet ggad ggfx gcalls gasl gboopsi gfakemui gmui38 gcon gcdev gscreen gdbuf gsmore gplay gaud gahid gexe gopen gold13
 $(BUILD)/zinetests/gold13: tools/tests/zine/ztlib.S
 # ggad (13.8) in C: its sections joined into one (ggad.ld), then the same hunk writer
 $(BUILD)/zinetests/ggad: tools/tests/zine/ggad.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
@@ -2560,7 +2574,7 @@ $(BUILD)/zinetests/gscreen: tools/tests/zine/gscreen.c tools/tests/zine/ggadc.S 
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gscreen-s.o $(BUILD)/zinetests/gscreen-c.o -o $(BUILD)/zinetests/gscreen.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/gscreen.o $@
 # gcgx (D137), gdbuf (21.1), gsmore (21.2-21.5) gplay (22) and gaud (23.27): built as gscreen is
-$(BUILD)/zinetests/gcgx $(BUILD)/zinetests/gdbuf $(BUILD)/zinetests/gsmore $(BUILD)/zinetests/gplay $(BUILD)/zinetests/gaud $(BUILD)/zinetests/gexe $(BUILD)/zinetests/gopen: $(BUILD)/zinetests/%: tools/tests/zine/%.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
+$(BUILD)/zinetests/gcgx $(BUILD)/zinetests/gdbuf $(BUILD)/zinetests/gsmore $(BUILD)/zinetests/gplay $(BUILD)/zinetests/gaud $(BUILD)/zinetests/gahid $(BUILD)/zinetests/gexe $(BUILD)/zinetests/gopen: $(BUILD)/zinetests/%: tools/tests/zine/%.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
 	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/$*.c -o $(BUILD)/zinetests/$*-c.o $(DEPTO) $(BUILD)/zinetests/$*-c.o.dep
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/$*-c.o
@@ -2693,6 +2707,10 @@ $(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-sheet.zx $(BUILD)/zenith-office-
 	    else tools/installerlg-build.sh $(BUILD)/installerlg 2>$(BUILD)/installerlg.why; r=$$?; \
 	    if [ $$r = 2 ]; then rm -rf $(BUILD)/installerlg; echo "pkg/list: the optional package installerlg is left out: $$(tail -1 $(BUILD)/installerlg.why)"; $(if $(RELEASE),echo "pkg/list: a release build (RELEASE=1) stops here: build installerlg or leave it out on purpose with ZENIX_INSTALLERLG=0" >&2; exit 1;) \
 	    elif [ $$r != 0 ]; then cat $(BUILD)/installerlg.why >&2; exit 1; fi; fi
+	@if [ "$(ZENIX_AHI)" = 0 ]; then r=3; echo "pkg/list: the optional package ahi is left out: ZENIX_AHI=0"; \
+	    else tools/ahi-build.sh $(BUILD)/ahi 2>$(BUILD)/ahi.why; r=$$?; fi; echo $$r > $(BUILD)/ahi.rc; \
+	    if [ $$r = 2 ]; then echo "pkg/list: the optional package ahi is left out: $$(tail -1 $(BUILD)/ahi.why)"; $(if $(RELEASE),echo "pkg/list: a release build (RELEASE=1) stops here: build ahi or leave it out on purpose with ZENIX_AHI=0" >&2; exit 1;) \
+	    elif [ $$r = 1 ]; then cat $(BUILD)/ahi.why >&2; exit 1; fi
 	NETDRVS="$(NETDRVS)" python3 tools/mkzup.py packages $(BUILD) "$(UAPPS)"
 # the system bundle: the kernel and the base group only (DESIGN D22 3.1 and 4.4: everything else is installed live,
 # zup -f; copied to BOOT:Zenix/zenix-update.zup, docs/man/zenixboot.txt)

@@ -52,6 +52,9 @@ struct stream {
     struct umsg *wmsg;          /* a held SND_WRITE, wdone of its bytes copied */
     unsigned wdone;
     struct umsg *dmsg;          /* a held SND_DRAIN */
+    unsigned rsize, rtail;      /* (D141) SND_RING: the client's ring (0: none), the frames fetched from it */
+    int rport, rgo;             /* its port; the client has put something in (the stream may start) */
+    unsigned hfrom[2], hcount[2];       /* each half's first frame and its frames */
     /* frames */
     unsigned char *bank;
     unsigned banklen;
@@ -251,7 +254,7 @@ static int do_open(struct umsg *m)
         s->ch[1] = a ? 1 : 2;
         s->period = period_of(rate);
         s->rate = clock_hz / s->period;
-        unsigned h = (s->rate * ms / 1000 + 1) & ~1u;
+        unsigned h = (s->rate * ms / 1000 + 3) & ~3u;     /* (fours: pcm_take writes longs) */
         s->half = h < HALF_MIN ? HALF_MIN : h > HALF_MAX ? HALF_MAX : h;
         int n = fl & SNDF_STEREO ? 2 : 1;
         s->mem = sys_memalloc_chip(2 * s->half * (unsigned)n);
@@ -297,6 +300,18 @@ static void pcm_stop(struct stream *s)
     s->quiet = 0;
 }
 
+/* (D141) to the client's ring: what plays now and since when, or that the stream rests */
+static void ring_say(struct stream *s)
+{
+    if (!s->rsize)
+        return;
+    unsigned w[4] = { s->hfrom[s->cur], s->hcount[s->cur], s->tstart, 1 };
+    if (!s->playing)
+        w[0] = s->rtail, w[1] = w[3] = 0;
+    struct upost p = { 4, (unsigned)w, sizeof w };
+    sys_post(POST_WRITE, s->rport, &p);
+}
+
 static void pcm_start(struct stream *s)
 {
     unsigned m = mask_of(s);
@@ -318,6 +333,7 @@ static void pcm_start(struct stream *s)
     s->tstart = now();
     s->fillh = 1;
     s->fill = 0;
+    ring_say(s);
 }
 
 static int nch(const struct stream *s) { return s->flags & SNDF_STEREO ? 2 : 1; }
@@ -328,6 +344,8 @@ static void pcm_seal(struct stream *s)
     for (int k = 0; k < nch(s); k++)
         memset(s->ring[k] + s->fillh * (int)s->half + s->fill, 0, s->half - s->fill);
     int h = s->fillh;
+    s->hfrom[h] = s->rtail - s->fill;
+    s->hcount[h] = s->fill;
     s->fillh = -1;
     s->fill = 0;
     if (!s->playing && h == 0) {
@@ -338,10 +356,51 @@ static void pcm_seal(struct stream *s)
     }
 }
 
+/* (D141) frames from the client's ring into the half being filled, each side straight into its chip RAM: when they fill
+ * it, or whatever there is (all: its time is up). A client that is gone or writes nonsense has no more frames */
+static void ring_take(struct stream *s, int all)
+{
+    unsigned head, room = s->half - s->fill;
+    struct upost p = { 0, (unsigned)&head, 4 };
+    if (s->fillh < 0 || sys_post(POST_READ, s->rport, &p) < 0)
+        return;
+    unsigned n = head - s->rtail;
+    if (n > s->rsize || (n < room && !all))
+        return;
+    for (n = n < room ? n : room; n;) {
+        unsigned at = s->rtail & (s->rsize - 1), k = s->rsize - at < n ? s->rsize - at : n;
+        k = k > POST_READMAX ? POST_READMAX : k;
+        for (int c = 0; c < nch(s); c++) {
+            p.off = SNDRING_HEAD + (unsigned)c * s->rsize + at;
+            p.src = (unsigned)(s->ring[c] + s->fillh * (int)s->half + s->fill);
+            p.len = k;
+            if (sys_post(POST_READ, s->rport, &p) < 0)
+                return;
+        }
+        s->rtail += k;
+        s->fill += k;
+        s->quiet = 0;
+        n -= k;
+    }
+    if (s->fill == s->half)
+        pcm_seal(s);
+}
+
 /* copy what the held write still has into the half being filled */
 static void pcm_take(struct stream *s)
 {
     struct umsg *m = s->wmsg;
+    if (s->rsize) {
+        if (!s->playing && s->rgo) {
+            ring_take(s, 1);
+            if (s->fill)
+                pcm_seal(s);            /* (less than a half: it starts all the same) */
+        }
+        s->rgo = 0;
+        if (s->playing)
+            ring_take(s, 0);
+        return;
+    }
     while (m && s->fillh >= 0 && s->last < 0) {
         int two = s->flags & SNDF_STEREO;
         const signed char *src = (const signed char *)m->a[1] + s->wdone;
@@ -353,7 +412,15 @@ static void pcm_take(struct stream *s)
             memcpy(d0, src, n);
         else {
             signed char *d1 = s->ring[1] + s->fillh * (int)s->half + s->fill;
-            for (unsigned i = 0; i < n; i++) { d0[i] = src[2 * i]; d1[i] = src[2 * i + 1]; }
+            unsigned i = 0;
+            if (!((unsigned)d0 & 3) && !((unsigned)d1 & 3))     /* four frames at a time: a write to chip RAM costs the same
+                                                                 * for a long as for a byte */
+                for (; i + 4 <= n; i += 4) {
+                    unsigned a = *(const unsigned *)(src + 2 * i), b = *(const unsigned *)(src + 2 * i + 4);
+                    *(unsigned *)(d0 + i) = (a & 0xFF000000u) | ((a << 8) & 0xFF0000u) | ((b >> 16) & 0xFF00u) | ((b >> 8) & 0xFFu);
+                    *(unsigned *)(d1 + i) = ((a << 8) & 0xFF000000u) | ((a << 16) & 0xFF0000u) | ((b >> 8) & 0xFF00u) | (b & 0xFFu);
+                }
+            for (; i < n; i++) { d0[i] = src[2 * i]; d1[i] = src[2 * i + 1]; }
         }
         s->fill += n;
         s->wdone += two ? 2 * n : n;
@@ -415,6 +482,7 @@ static unsigned pcm_service(struct stream *s)
             set_lc(s->ch[k], s->ring[k] + old * (int)s->half, s->half);
         s->fillh = old;
         s->fill = 0;
+        ring_say(s);
         if (s->last >= 0)
             pcm_seal(s);        /* the end is playing: the half after it silent */
         else {
@@ -422,6 +490,8 @@ static unsigned pcm_service(struct stream *s)
             pcm_drain(s);
         }
     }
+    if (s->rsize && s->fillh >= 0 && until(s->tstart + s->hticks) < (int)(eclock_hz / 66))
+        ring_take(s, 1);
     if (s->fillh >= 0 && until(s->tstart + s->hticks) < (int)(eclock_hz / 66)) {     /* 15 ms left: seal it */
         if (!s->fill && !s->wmsg)
             s->quiet++;         /* nothing at all: silence (four in a row and the stream rests) */
@@ -434,6 +504,12 @@ static unsigned pcm_service(struct stream *s)
     }
     if (s->quiet >= IDLE_HALVES && !s->wmsg && !s->dmsg) {
         pcm_stop(s);            /* nothing comes: Paula stops until something does */
+        if (s->rsize) {         /* (and what came this very moment: the client saw it playing still) */
+            ring_say(s);
+            s->rgo = 1;
+            pcm_take(s);
+            return s->playing ? s->tstart + s->hticks - eclock_hz / 50 : 0;
+        }
         return 0;
     }
     if (s->fillh >= 0)
@@ -591,6 +667,36 @@ static void info(struct sndinfo *x, unsigned h)
     for (int c = 0; c < 4; c++) if (!chown_[c]) x->freech |= 1u << c;
 }
 
+/* (D141) SND_RING */
+static int do_ring(struct stream *s, const struct umsg *m)
+{
+    unsigned n = m->a[2], head;
+    if (s->flags & SNDF_FRAMES)
+        return -EINVAL;
+    if (!n) {
+        s->rgo = 1;
+        return s->rsize ? 0 : -EINVAL;
+    }
+    if (n < 1024 || n > 32768 || (n & (n - 1)))
+        return -EINVAL;
+    if (s->rsize || s->wmsg || s->dmsg || s->playing || s->fill)
+        return -EBUSY;
+    char name[16];                      /* its own port, by the name it must have: another's sound is not its to play */
+    snprintf(name, sizeof name, "snd.%d", m->from);
+    if (sys_port_find(name) != (int)m->a[1])
+        return -EPERM;
+    struct upost p = { SNDRING_HEAD + (unsigned)nch(s) * n - 1, (unsigned)&head, 1 };    /* its last byte: the window is whole */
+    int e = sys_post(POST_READ, (int)m->a[1], &p);
+    p.off = 0, p.len = 4;
+    if (e < 0 || (e = sys_post(POST_READ, (int)m->a[1], &p)) < 0)
+        return e;
+    s->rport = (int)m->a[1];
+    s->rsize = n;
+    s->rtail = head;
+    ring_say(s);
+    return 0;
+}
+
 static void request(struct umsg *m)
 {
     int e = 0;
@@ -635,13 +741,18 @@ static void request(struct umsg *m)
     switch (m->type) {
     case SND_WRITE:
         if (s->flags & SNDF_FRAMES) { sys_reply(m, -EINVAL); return; }
+        if (s->rsize) { sys_reply(m, -EINVAL); return; }
         if (s->wmsg || s->dmsg) { sys_reply(m, -EBUSY); return; }
         if (!peer_ok(m, PEER_RD, m->a[1], m->a[2])) { sys_reply(m, -EFAULT); return; }
         if (!m->a[2]) { sys_reply(m, 0); return; }
         s->wmsg = m;
         s->wdone = 0;
         return;
+    case SND_RING:
+        sys_reply(m, do_ring(s, m));
+        return;
     case SND_DRAIN:
+        if (s->rsize) { sys_reply(m, -EINVAL); return; }
         if (s->wmsg || s->dmsg) { sys_reply(m, -EBUSY); return; }
         s->dmsg = m;
         return;

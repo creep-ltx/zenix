@@ -18,6 +18,9 @@
 #define SND_FRAMES  8           /* a0 stream, a1 struct sndframe *, a2 count (1-4096), a3 SNDFRAME_SIZE -> frames played */
 #define SND_PAUSE   9           /* a0 a frames stream, a1 1 pause / 0 go on -> 0 (a PCM stream: -EINVAL) */
 #define SND_STATE  10           /* tests only: a0 struct sndstate *, a1 its size -> the bytes written (not frozen) */
+#define SND_RING   11           /* (D141) a0 a PCM stream, a1 the client's port with a POST_BUF window for the port "audio": a
+                                 * struct sndring and the sound; a2 the frames it holds (a power of two, 1,024-32,768) -> 0.
+                                 * a2 0: play on, after a rest. SND_WRITE and SND_DRAIN are then -EINVAL for the stream */
 
 #define SNDF_STEREO 1           /* the bytes interleave left and right (channels 0 and 1) */
 #define SNDF_FRAMES 2           /* all four channels, played by frames (SND_BANK, SND_FRAMES) */
@@ -45,6 +48,19 @@ struct sndinfo {
 };
 #define SNDINFO_FIRST 32
 #define SNDINFO_D118 48
+/* SND_RING's window: this, then the left channel's bytes (8-bit signed), then the right's (SNDF_STEREO). Frame n is at n
+ * modulo the size. The client puts frames in, then raises `head`; sndd fetches them as it needs them, makes a half that
+ * comes up short silent at its end, and writes the rest of the words as each half starts. So neither asks the other for
+ * anything while it plays. What has been heard: from + min(count, the frames since `start`); a place is free once its
+ * frame has been. After four empty halves sndd rests (state 0): a client that has put more in says so (a2 0). */
+struct sndring {
+    unsigned head;                              /* the client's: frames put in so far, free running */
+    unsigned from, count;                       /* sndd's: the first frame of the half that plays, and its frames */
+    unsigned start;                             /* when it started (sys_hrtime) */
+    unsigned state;                             /* 1 plays, 0 rests (then all before `from` has been heard) */
+    unsigned pad[3];
+};
+#define SNDRING_HEAD 32
 /* SND_STATE's answer, for the tests (not frozen): DMACONR, and per channel what sndd last wrote and how often it saw
  * the request bit */
 struct sndchstate { unsigned short per, vol; unsigned lc, len, irqs, owner; };     /* owner: the stream, 0 free */

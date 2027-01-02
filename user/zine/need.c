@@ -101,6 +101,8 @@ int main(int argc, char **argv)
             *up = 0;
     } else if (same(name, "muimaster.library"))
         snprintf(l2, sizeof l2, "OpenMUI has it: install the package openmui (zpkg -S openmui), then start %.40s again.", prog);
+    else if (same(name, "ahi.device"))
+        snprintf(l2, sizeof l2, "AHI has it: install the package ahi (zpkg -S ahi), then start %.40s again.", prog);
     else
         snprintf(l2, sizeof l2, "If you have it, choose it here: ZINE keeps a copy and starts %.40s again.", prog);
     struct zt_w *box = zt_vbox();

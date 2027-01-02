@@ -101,6 +101,7 @@
 | [d138-adf.md](d138-adf.md) | D138: steps 1 and 2 built: running disk images (ADF) of games and demos, with a trial of 158 disks |
 | [d139-chips-for-programs.md](d139-chips-for-programs.md) | D139: built: the blitter, hardware sprites and the joystick for ordinary programs, checked by the kernel |
 | [d140-scummvm.md](d140-scummvm.md) | D140: ScummVM for Zenix: a study of its size, version, licence and what it needs; nothing built |
+| [d141-ahi.md](d141-ahi.md) | D141: built for window mode: AHI sound (`ahi.device`) for Amiga programs in ZINE, its driver, what changed in `audio.device` |
 | [d134-pixel.md](d134-pixel.md) | D134: the icon and font editor (`zenith-pixel`): what it is for, its document, a font's files, its tests |
 | [d115-exit-memory.md](d115-exit-memory.md) | DESIGN D115's note (built): a process's memory freed when it ends, not when its parent waits; a zombie keeps only its table entry; `REAP_OWNER` for what must last until the reap (a stopped driver's DMA region) |
 | [d119-remote-render.md](d119-remote-render.md) | DESIGN D119's note (design, being built): external rendering for Zenith Web: a render server (Go, headless Firefox over WebDriver BiDi) on a PC or the NAS, the Amiga's small viewer `zenith-web-remote`, the protocol (version 1), the picture's coding and its cost on a 68020, settings and the choice of server by ping, security, existing work (WRP, Browservice) |
@@ -402,7 +403,8 @@ as parts g and h do (part h also fetches ToDo and MUIMine); without them those p
 the optional package `openmui` in every `$BUILD/pkg/list` (the release's packages): without the compiler or OpenMUI's
 source the build says on one line that it is left out (a release build, `RELEASE=1`, stops there instead: a
 release must not lose a package without a word), and `ZENIX_OPENMUI=0` leaves it out on purpose. The package `installerlg` is made the same way by
-`tools/installerlg-build.sh` (`ZENIX_INSTALLERLG=0`; part i uses it). A single test
+`tools/installerlg-build.sh` (`ZENIX_INSTALLERLG=0`; part i uses it), and `ahi` by `tools/ahi-build.sh` (`ZENIX_AHI_REPO`, without a
+default; `ZENIX_AHI=0`). A single test
 beside others: `ZENIX_SERIAL=/tmp/NAME ZENIX_BUILD=/tmp/NAME-build ZENIX_OUT=/tmp/NAME-out tools/users-test.sh` (its own
 serial port, a copy of `build/` and an output folder; without `ZENIX_BUILD` it uses `build/` of the tree, which only
 one test at a time may do). `make run` boots a window for a person, never for a test.

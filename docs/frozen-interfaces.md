@@ -326,7 +326,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   could debug the client), while any other server gets 0 only within what the client declared and -EFAULT otherwise
   (also -ENOMEM when no window can be made, and -EFAULT for a range overlapping the client's own message). A program's request to a port without the mark (an old server) gets D41's
   lend of the whole client by `SYS_debug`'s rule, else -EACCES, as in stage 2. `SYS_post` `POST_READ` 3 (`struct
-  upost`: at most 16 bytes from the window at `off` into `src`, the poster's own memory; -EINVAL past 16). `SYS_meminfo`
+  upost`: at most 16 bytes (4,096 since D141) from the window at `off` into `src`, the poster's own memory; -EINVAL past that). `SYS_meminfo`
   size 20 gives a fifth word (0 no protection, 1 D41's, 2 full; a smaller buffer gets the four as before).
   `SYS_blk_ram` with a2 non-zero: a2 sectors from sector a1 (bit 31: write) to or from buffer a3 (with protection on
   only, else -EINVAL; the info form unchanged). With protection on the buffers of `SYS_blk_read`/`write`, `SYS_fd_rw`
@@ -797,6 +797,13 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   muimaster.library`, `/lib/zine/openmui/Libs/OpenMUI/*.mui` and its licence `/usr/share/licenses/openmui` (and
   `openmui-legal`), depending on `zine`. The guest prefix's built-in assign `CLIPS:` (T:'s folder `Clipboards`, as
   AmigaOS's `RAM:Clipboards`): clipboard.device's unit N is the file `CLIPS:N` (0-255, the clip's IFF bytes as written).
+- **D141 (2027-01-02; docs/d141-ahi.md 3):** the guest prefix's built-in `DEVS:` is two folders, the prefix's `SYS/Devs` then `/lib/zine/ahi`:
+  there the package `zine`'s `AHI/zenix.audio` and `AudioModes/ZENIX` (the AHI mode ids 0x005A0001 and 0x005A0002, which a program's
+  settings keep), and the optional package `ahi`'s `ahi.device` with its licence `/usr/share/licenses/ahi`.
+  The sound protocol grows by `SND_RING` 11 (a PCM stream, the client's port named `snd.PID`, frames a power of two 1,024-32,768 or 0; -EINVAL from an older
+  sndd) with `struct sndring` (32 bytes: `head` the client's; `from`, `count`, `start`, `state` sndd's; three words 0) and the two channels'
+  bytes after it, as docs/d40-sound.md 5.1 says. `SYS_post` `POST_READ` copies up to 4,096 bytes (-EINVAL past that; 16 before).
+  `ZENIX_ABI` is 15.
 - **D70 stages 2-3 (Zenith's display server, branch d70-stage2, 2026-12-13; docs/d70-zenith.md 4.5):** the base
   `displayd` answers none of this (an error for the requests: `-ENOSYS`, or `-ENOENT` to the window manager's client,
   as for every unknown request; the orders skipped by their length), so a client asks first (any error: no RGB). `DPY_CAPS` 25 (a[0] `struct dpycaps`, 24 bytes, first size `DPYCAPS_FIRST` 24: `size` (in, the server writes

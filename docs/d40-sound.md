@@ -134,6 +134,7 @@ stream in a reused slot.
 | 8 | `SND_FRAMES` | stream | `struct sndframe *` | count, 1-4096 | `SNDFRAME_SIZE` (100) | frames played so far |
 | 9 | `SND_PAUSE` | a frames stream | 1 pause, 0 go on | - | - | 0 (a PCM stream: -EINVAL) |
 | 10 | `SND_STATE` | `struct sndstate *` | its size | - | - | bytes written: **the tests' state block, not frozen** |
+| 11 | `SND_RING` | a PCM stream | the client's port | frames (1,024-32,768, a power of two), or 0: play on | - | 0 (5.1, D141) |
 
 - **`SND_OPEN` flags:** `SNDF_STEREO` 1 (the data interleaves left and right bytes: channels 0 and 1, else one pair
   plays the same byte on a left and a right channel), `SNDF_FRAMES` 2 (the four channels at once, played by frames:
@@ -162,11 +163,29 @@ stream in a reused slot.
   stream), -ENOMEM (no chip RAM), -EINTR (the client was killed while waiting), -ECONNRESET from the kernel when the
   server is gone (the library says so; `play` and `modplay` open again once, section 10).
 
+### 5.1 The sound from a ring in the client's memory (`SND_RING`, D141, 2027-01-02)
+
+For a client that must never wait for the server, nor be late because it waits for another one (ZINE's `audio.device`).
+
+- The client makes a port named `snd.` and its process number (-EPERM for any other: nobody plays another's ring) and opens a window on it for the port `audio` (`SYS_post`, `POST_BUF`): `struct sndring` (32 bytes), then the left
+  channel's bytes, then the right's. `SND_RING` names the port and the frames a channel's part holds. The window must be that large, else -EINVAL. -EBUSY: the stream
+  has a ring, or has been written to, already.
+- The client puts frames in and then raises `head`. sndd reads `head` and the frames (`POST_READ`), straight into its chip RAM: at a half's
+  start when there is enough for a whole half, else 15 ms before the half must be ready, whatever there is, with silence after it.
+- At each half's start sndd writes back what plays: `from` (its first frame), `count` (its frames; the rest is silence), `start` (the E-clock)
+  and `state` 1. So the client knows at any time what has been heard without asking: `from` + the frames since `start`, at most `count`.
+  Silence is not counted. A frame's place may be used again when it has been heard.
+- After four empty halves the stream rests (`state` 0, the channels off). A client that puts more in then sends `SND_RING` with 0 frames;
+  the sound starts at once with what there is. sndd looks at the ring once more after it has said that it rests, so nothing is left lying.
+- What is in the window is the client's and is not trusted: a `head` further ahead than the ring is large counts as nothing. A client that
+  ended has no window, and its stream is closed as any other's.
+- `SND_WRITE` and `SND_DRAIN` on such a stream: -EINVAL. Volume, info and close as before.
+
 ## 6. PCM streams: the double buffer and the timing
 
 - A stream's ring is two halves of H bytes per channel in chip RAM, H = the rate x the half's time (`SND_OPEN`'s
-  a[3], 60 ms by default; `play -b MS`), even, at least 256 bytes (22,030 Hz: 1,322 bytes; a stereo stream
-  4 x 1,322 = 5.2 KB of chip RAM). Paula plays half A while sndd fills half
+  a[3], 60 ms by default; `play -b MS`), a multiple of four (2027-01-02), at least 256 bytes (22,030 Hz: 1,324 bytes; a stereo stream
+  4 x 1,324 = 5.2 KB of chip RAM). Paula plays half A while sndd fills half
   B; when B starts (its request bit) sndd writes A's LC/LEN behind it and fills A.
 - **Timing without interrupts:** when a half starts at time T (seen by its request bit), it ends at T + H x PER / 5
   E-clock ticks. sndd sleeps (`sys_evwait` on its port with a timeout in ticks) until about one tick before the next

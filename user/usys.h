@@ -471,7 +471,8 @@ static inline int sys_shm(int op, void *addr, u32 arg) { return sys3(101, (u32)o
 #define POST_WRITE 2            /* the poster: bytes into the window, the owner woken (POLLRDBAND) */
 struct upostbuf { u32 addr, size; int from; };
 struct upost { u32 off, src, len; };
-#define POST_READ 3             /* D60: the poster: up to 16 bytes out of the window into src */
+#define POST_READMAX 4096
+#define POST_READ 3             /* D60: the poster: up to 4,096 bytes (16 before ABI 15) out of the window into src */
 static inline int sys_post(int op, int port, void *arg) { return sys3(97, (u32)op, (u32)port, (u32)arg); }
 /* DESIGN D44: a packet to the ATAPI CD drive, struct uatapi (kernel/diskproto.h); the disk server only */
 static inline int sys_atapi(void *q) { return sys3(98, (u32)q, 0, 0); }
