@@ -761,7 +761,7 @@ Asked together, with a recommendation for each and the order; the answer to "Do 
 
 1. **Two clean Workbench partitions** (3.1 and 3.2) on the A1200's card, beside BOOT and Share: one card visit.
 2. **The boot menu that can start them** (bootmenu 0.1b13: `partition NAME clean`, `partition NAME kickstart FILE`), on the card in the same visit;
-   on GitHub only after the partner has seen it work on the real machine.
+   on GitHub only after the partner has seen it work on the real machine. Seen and said so 2027-01-02 ("Yes, works great."): published.
 3. **Simple windows, buttons and yes/no questions for Amiga programs that have the whole machine** (`zine -t`), design first in docs/d29-zine.md.
 4. **AHI sound for Amiga programs in ZINE, then a native ScummVM**, with only the Beneath a Steel Sky engine to begin with (docs/d140-scummvm.md);
    after number 3. AHI gets a design first. (AHI for window mode: built the same day, docs/d141-ahi.md.)

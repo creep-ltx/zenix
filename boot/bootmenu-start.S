@@ -62,6 +62,7 @@ ew_\name: .word 0x4E7B, 0x1000 + \cr  /* movec d1,cr */
     EMUREG  clock, 0x1F5            /* 19-0 kHz, 0 no limit; above them how slow its memory is */
     EMUREG  ppc, 0x1F7              /* bit 0 a PowerPC after a restart, bit 1 now */
     EMUREG  fast, 0x1F8             /* fast memory: 31-16 after a restart, 15-0 now: 0x8000 a limit, + MB */
+    EMUREG  rom, 0x1FA              /* another Kickstart: written its address, 0 Emu68's own; read bit 0 now, bit 1 after a restart */
     EMUREG  tc, 0x003               /* (only read) */
 
 /* The serial port's receive interrupt (RBF, exec's SetIntVector: a0 the custom chips, a1 the ring, d0/d1/a5 free): the
