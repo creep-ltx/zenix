@@ -415,6 +415,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-C") && i + 1 < argc && (cn = atoi(argv[i + 1])) >= 1 && cn <= 10)
             i++;
         else {
+            if (argv[i][0] == '-' && strcmp(argv[i], "-C"))
+                zbadopt(argv[i], USAGE);
             dprintf(2, "%s", USAGE);
             return 2;
         }
