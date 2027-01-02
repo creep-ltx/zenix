@@ -804,7 +804,14 @@ zb_putch:
     CF  zs_SetIntVector, c_SetIntVector, 2, %d0, %a1
     CF  zs_AddIntServer, c_AddIntServer, 2, %d0, %a1
     CF  zs_RemIntServer, c_RemIntServer, 2, %d0, %a1
-    CF  zs_AllocMem, zx_AllocMem, 2, %d0, %d1
+/* AllocMem leaves the block's address in a1 too, as the ROM's does (measured on 3.1 and 3.2.1, with and without MEMF_CLEAR):
+ * Phoenix fills its block through a1 (d29 16.73) */
+    CF  zs_AllocMem_c, zx_AllocMem, 2, %d0, %d1
+    .globl  zs_AllocMem
+zs_AllocMem:
+    bsr.s   zs_AllocMem_c
+    move.l  %d0,%a1
+    rts
     CF  zs_AllocAbs, c_AllocAbs, 2, %d0, %a1
     CFK zs_FreeMem, %d0/%a1, zx_FreeMem, 2, %a1, %d0
     CFK zs_AvailMem, %d1/%a0, c_AvailMem, 1, %d1
@@ -842,7 +849,15 @@ zb_putch:
     CF  zs_RawDoFmt, c_RawDoFmt, 4, %a0, %a1, %a2, %a3
     CFK zs_TypeOfMem, %d1/%a1, c_TypeOfMem, 1, %a1
     CF  zs_CopyMem, c_CopyMem, 3, %a0, %a1, %d0
-    CF  zs_AllocVec, c_AllocVec, 2, %d0, %d1
+/* the block in a0, 4 bytes before it in a1, as the ROM leaves them (zalloc step 23) */
+    CF  zs_AllocVec_c, c_AllocVec, 2, %d0, %d1
+    .globl  zs_AllocVec
+zs_AllocVec:
+    bsr.s   zs_AllocVec_c
+    move.l  %d0,%a0
+    move.l  %d0,%a1
+    subq.l  #4,%a1
+    rts
     CF  zs_FreeVec, c_FreeVec, 1, %a1
     CF  zs_AslAlloc, c_AslAlloc, 2, %d0, %a0
     CF  zs_AslAllocFile, c_AslAllocFile, 0

@@ -361,7 +361,13 @@ gs_SetSR:
     rts
     CF  gs_Allocate, c_Allocate, 2, %a0, %d0
     CF  gs_Deallocate, c_Deallocate, 3, %a0, %a1, %d0
-    CF  gs_AllocMem, zx_AllocMem, 2, %d0, %d1
+/* the block in a1 too, as the ROM's (blobs.S zs_AllocMem) */
+    CF  gs_AllocMem_c, zx_AllocMem, 2, %d0, %d1
+    .globl  gs_AllocMem
+gs_AllocMem:
+    bsr.s   gs_AllocMem_c
+    move.l  %d0,%a1
+    rts
     CFK gs_FreeMem, %d0/%a1, zx_FreeMem, 2, %a1, %d0
     CFK gs_AvailMem, %d1/%a0, g_AvailMem, 1, %d1
     CFK gs_Insert, %a0, c_Insert, 3, %a0, %a1, %a2
@@ -423,7 +429,15 @@ gs_ReleaseSemaphore:
     CFK gs_CacheControl, %a0, g_CacheControl, 2, %d0, %d1
     CF  gs_CreateMsgPort, c_CreateMsgPort, 0
     CF  gs_DeleteMsgPort, c_DeleteMsgPort, 1, %a0
-    CF  gs_AllocVec, c_AllocVec, 2, %d0, %d1
+/* the block in a0, 4 bytes before it in a1, as the ROM leaves them (zalloc step 23) */
+    CF  gs_AllocVec_c, c_AllocVec, 2, %d0, %d1
+    .globl  gs_AllocVec
+gs_AllocVec:
+    bsr.s   gs_AllocVec_c
+    move.l  %d0,%a0
+    move.l  %d0,%a1
+    subq.l  #4,%a1
+    rts
     CF  gs_FreeVec, c_FreeVec, 1, %a1
     CF  gs_CreatePool, c_CreatePool, 3, %d0, %d1, %d2
     CF  gs_DeletePool, c_DeletePool, 1, %a0

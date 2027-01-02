@@ -3345,6 +3345,12 @@ stops at `SizeWindow` (step 5) as before. The other 13 do not load the library, 
 (AGA_Puzzle black and Phoenix crashing, as before). New ones: Frontiera shows its star map with the two scroll bars in its window's border;
 Gladiator's question about its fonts is asked; UPaint3 stops at `InitRequester` (step 5). **Never run on the A1200.**
 
+**What AllocMem leaves in the registers** (2027-01-02). Phoenix (1995) writes 3 KB through a1 after `AllocMem`. The ROM's leaves the block there, with
+every size and attribute tried (measured with a small program on 3.1 and 3.2.1); ZINE left what its C code had last, so the 3 KB went somewhere in
+ZINE or the program. What that broke depended on where things lay: a crash in one build, a machine that started again now and then in the next.
+`AllocMem` now leaves the block in a1, `AllocVec` leaves it in a0 and 4 bytes less in a1, as the ROM's, in the window mode too: 20 bytes of zine.blob.
+`zalloc` checks both. Phoenix shows its textured walls and ended by itself in six runs of six; before, 18 runs of 18 crashed or started the machine again.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts
