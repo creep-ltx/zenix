@@ -3342,7 +3342,8 @@ Steps 5 and 6 are not built.
 ECS A3000 too. *The programs again*, on the emulated A1200, side by side with the build before 16.73: sixteen that open windows. Three ask for
 something to see: Tankkk has its window's frame, title and pointer now and its text in the window instead of beside it, S-Ball the pointer, AlphaQuad
 stops at `SizeWindow` (step 5) as before. The other 13 do not load the library, and end and look as before
-(AGA_Puzzle black and Phoenix crashing, as before). **Never run on the A1200.**
+(AGA_Puzzle black and Phoenix crashing, as before). New ones: Frontiera shows its star map with the two scroll bars in its window's border;
+Gladiator's question about its fonts is asked; UPaint3 stops at `InitRequester` (step 5). **Never run on the A1200.**
 
 ## 17. Questions for the owner (what ZINE should be)
 
