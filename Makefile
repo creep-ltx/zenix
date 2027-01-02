@@ -2350,9 +2350,10 @@ $(BUILD)/zneed.uelf: $(BUILD)/zx-need.no $(BUILD)/zx-zrun.no $(ZLDEPS)
 	$(ZLLINK)
 # the runtime's own Amiga libraries, loaded on demand (14.4): /lib/zine/libs/NAME.library, each one code hunk built from
 # freestanding C (only exec and dos through their bases), its start and vectors (user/zine/libs/NAME.S, zlib.i)
-GUESTLIBS := icon locale asl diskfont boopsi commodities iffparse workbench rexxsyslib datatypes zcon zscreen zgels cybergraphics tlayers lowlevel bsdsocket
+GUESTLIBS := icon locale asl diskfont boopsi commodities iffparse workbench rexxsyslib datatypes zcon zscreen zgels cybergraphics tlayers tintui lowlevel bsdsocket
 ZLCF := -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall
 $(BUILD)/zlibs/iffparse.library: ZLOWN := -ffixed-a4    # its hooks find the caller's A4, as AmigaOS's leaves it (d57 28)
+$(BUILD)/zlibs/tintui.library: user/zine/ztui.h user/zine/amigaofs.h
 $(BUILD)/zlibs/%.library: user/zine/libs/%.c user/zine/libs/%.S user/zine/bprop.h user/zine/bframe.h user/zine/bscroll.h user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i display/penmap.h tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zlibs
 	$(CC) $(ZLCF) $(ZLOWN) -c $< -o $(BUILD)/zlibs/$*-c.o $(DEPTO) $(BUILD)/zlibs/$*-c.o.dep

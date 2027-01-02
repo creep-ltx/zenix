@@ -53,6 +53,18 @@ wait zine: filesystems synced 60
 shot key-Escape
 shot key-ctrl+Escape
 wait zstop-n-rc= 90
+send zine -t /tests/zine/gcalls ask me; echo askme-rc=$?\r
+wait ZINE: handing the machine to gcalls 60
+wait zine: filesystems synced 60
+wait gcalls: a question is up 60
+shot ask
+shot key-logo+v
+wait gcalls: the alert is up 30
+shot key-Control_R:400
+wait gcalls: the last question is up 30
+shot key-Escape
+shot key-ctrl+Escape
+wait askme-rc= 90
 send zine /tests/zine/gcalls ras; echo ras-rc=$?\r
 wait ZINE: handing the machine to gcalls 60
 wait zine: filesystems synced 60
@@ -87,6 +99,9 @@ b=$(echo "$log" | grep -a '^ZINE: zstop was stopped by hand after')
 n=$(echo "$b" | head -1 | sed 's/.* after \([0-9]*\) s.*/\1/')
 echo "$log" | grep -aq '^zstop-b-rc=0' && [ "${n:-0}" -ge 10 ] && echo "PASS both mouse buttons held for 3 s stop a program with its own vector at \$6C ($n s)" || { echo "FAIL buttons: $b"; pass=0; }
 echo "$log" | grep -aq '^zstop-k-rc=0' && echo "$log" | grep -aq '^zstop-n-rc=0' && [ "$(echo "$b" | wc -l)" = 3 ] && echo "PASS Ctrl+Esc stops it, with and without the keyboard's interrupt; the VBR reads 0 (movec to d0 and a0)" || { echo "FAIL Ctrl+Esc: $(echo "$log" | grep -a 'zstop' | tail -3)"; pass=0; }
+# 16.73: a question answered by Left Amiga+V, an alert by the left mouse button, and Ctrl+Esc while a question is up
+echo "$log" | grep -aq '^gcalls: answered 1 1$' && echo "PASS a question answered with Left Amiga+V, an alert with the left mouse button (TRUE)" || { echo "FAIL the question and the alert: $(echo "$log" | grep -a '^gcalls: a\|^ZINE: gcalls' | tail -3)"; pass=0; }
+echo "$log" | grep -aq '^ZINE: gcalls was stopped by hand after' && echo "$log" | grep -aq '^askme-rc=0' && echo "PASS Ctrl+Esc stops a program while its question is up" || { echo "FAIL Ctrl+Esc with a question: $(echo "$log" | grep -a '^gcalls: a\|^ZINE: gcalls' | tail -3)"; pass=0; }
 # 16.40: a View's RasInfo is read at MakeVPort and not again: gcalls wipes it after that, its green plane is shown
 g=$(python3 -c 'import sys
 from PIL import Image

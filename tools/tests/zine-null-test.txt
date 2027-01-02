@@ -107,5 +107,7 @@ send zine -t /tests/zine/gcalls gadget; echo gadget-rc=$?\r
 wait gadget-rc= 90
 send zine -t /tests/zine/gregs short; echo gregs-rc=$?\r
 wait gregs-rc= 90
+send mv /lib/zine/libs/tintui.away /lib/zine/libs/tintui.library; zine -t /tests/zine/gcalls ask; echo ask-rc=$?\r
+wait ask-rc= 120
 send date; echo zine-null-done\r
 wait zine-null-done 20

@@ -491,6 +491,7 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                          ("f", 0o644, "build:zlibs/zscreen.library", "/lib/zine/libs/zscreen.library"),   # 20.4: custom screens
                          ("f", 0o644, "build:zlibs/zgels.library", "/lib/zine/libs/zgels.library"),   # 23.24: Bobs and AnimObs
                          ("f", 0o644, "build:zlibs/tlayers.library", "/lib/zine/libs/tlayers.library"),   # d29 16.25: zine -t's layers
+                         ("f", 0o644, "build:zlibs/tintui.library", "/lib/zine/libs/tintui.library"),   # d29 16.73: zine -t's questions
                          ("f", 0o644, "build:zlibs/lowlevel.library", "/lib/zine/libs/lowlevel.library"),   # 23.53: ports and keys
                          ("f", 0o644, "build:zlibs/gameport.device", "/lib/zine/libs/gameport.device"),   # 23.55
                          ("f", 0o644, "build:zlibs/clipboard.device", "/lib/zine/libs/clipboard.device")],

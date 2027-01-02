@@ -76,18 +76,21 @@ static struct zlist handlers;           /* IND_ADDHANDLER's Interrupts, highest 
 #define NWIN 8
 static u8 *wins[NWIN];                  /* the open windows, the active one last */
 static u8 nwin, ncon, nkbd, ngp, nll;    /* nll: lowlevel.library is open (its GetKey wants the keys) */
-static s16 px, py;                      /* the pointer on the active window's screen */
 static u8 joy[2], mready;               /* port 0's last counters (the pointer) */
 static u8 *pool;                        /* the IntuiMessages (IDCMP), allocated with the first window */
 #define NMSG 32
 #define MSGSIZE 60                      /* IntuiMessage 52, eim_TabletData 4, the dead-key bytes IAddress points to */
-static u32 frames;
 #define DOSTRUE ((u32)-1)
 void c_Delay(u32 ticks);                /* blibs.c */
 
+static void update(void);
+struct ztui zb_tt = { .update = update, .spr0 = zg_spr0, .shown = &Z.shown, .sprfm = &zg_sprfm, .on = &zt_on, .chips = &Z.aga };
+#define px zb_tt.x                      /* the pointer on the active window's screen */
+#define py zb_tt.y
+#define frames zb_tt.n
 static void update(void)
 {
-    zi_live = handlers.head->succ || nwin || ncon || nkbd || ngp || nll;
+    zi_live = handlers.head->succ || nwin || ncon || nkbd || ngp || nll || zb_tt.hook;
 }
 
 /* from blob.c's level 2 interrupt, the handshake given: the code into the ring (the HRM: inverted, rotated right).
@@ -473,10 +476,13 @@ static u32 handle(u32 chain, int high)
     return chain;
 }
 
+/* (a question up (16.73) gets them first: a program's handler may keep everything to itself) */
 static void dispatch(u32 chain)
 {
+    u32 asks = zb_tt.hook ? zb_tt.hook(chain) : 0;
     chain = handle(chain, 1);
-    intuition(chain);
+    if (!asks)
+        intuition(chain);
     handle(chain, 0);
 }
 
@@ -543,10 +549,8 @@ void zi_frame(void)
     mouse();
     if (handlers.head->succ && frames % 5 == 0)     /* IECLASS_TIMER, about ten a second, for the handlers */
         newev(IECLASS_TIMER, 0, qual, 0, 0);
-    if (nev)
-        dispatch((u32)ev);
-    else if (active())
-        intuition(0);
+    if (nev || active() || zb_tt.hook)
+        dispatch(nev ? (u32)ev : 0);
     kbd_give();
     for (int u = 0; u < 2; u++)
         gameport(u);

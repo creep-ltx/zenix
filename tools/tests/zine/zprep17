@@ -6,3 +6,6 @@ cp -r /tests/fonts/ztest /tests/fonts/ztest.font /tests/fonts/zbad /tests/fonts/
 mkdir -p /tmp/zn/Data/Sub /tmp/zn/Fonts; cp /tests/zine/znext /tmp/zn/; printf 'hello\n' > /tmp/zn/Data/Sub/f.txt
 cp -r /tests/fonts/zfixed /tests/fonts/zfixed.font /tmp/zn/Fonts/
 echo hidden > /tmp/zn/.hid
+# the questions of zcalls and znext are answered by ZINE itself, as without the library that asks the player (d29 16.73): it is put
+# back before gcalls ask
+mv /lib/zine/libs/tintui.library /lib/zine/libs/tintui.away

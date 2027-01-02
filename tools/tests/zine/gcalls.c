@@ -2268,6 +2268,299 @@ static void check_window(void)
         C(Int, -72, _r[A0] = (u32)w);
     ok("a window on no screen", rp && *(u32 *)(rp + 4) && cls == 0x40000, rp, cls);
 }
+/* "ask" (d29 16.73, the whole-machine mode): questions on the screen. Who answers: a vertical blank server that gives input.device
+ * events (IND_WRITEEVENT), as the mouse and the keyboard would */
+static struct { u16 at, cls, code, qual; s16 x, y; } as_ev[12];    /* at: that many frames after as_go */
+static volatile u32 as_n, as_i, as_tick, as_say;
+static u8 as_io[48] __attribute__((aligned(4))), as_port[34] __attribute__((aligned(4)));
+static u32 as_ie[6];
+u32 as_serve(void)
+{
+    if (++as_tick == as_say)
+        raw("gcalls: the alert is up\n");
+    for (; as_i < as_n && as_tick >= as_ev[as_i].at; as_i++) {
+        u8 *e = (u8 *)as_ie;
+        for (int i = 0; i < 22; i++)
+            e[i] = 0;
+        e[4] = (u8)as_ev[as_i].cls, *(u16 *)(e + 6) = as_ev[as_i].code, *(u16 *)(e + 8) = as_ev[as_i].qual;
+        *(s16 *)(e + 10) = as_ev[as_i].x, *(s16 *)(e + 12) = as_ev[as_i].y;
+        *(u16 *)(as_io + 28) = 11, as_io[30] = 1, *(u32 *)(as_io + 36) = 22, *(u32 *)(as_io + 40) = (u32)e;
+        C(*(void **)(as_io + 20), -30, _r[A1] = (u32)as_io);       /* BeginIO, IOF_QUICK */
+    }
+    return 0;
+}
+__asm__(".text\n.globl as_server\nas_server: movem.l %d2-%d7/%a2-%a6,-(%sp)\n jsr as_serve\n movem.l (%sp)+,%d2-%d7/%a2-%a6\n moveq #0,%d0\n rts\n");
+static void as_add(u32 at, u32 cls, u32 code, u32 qual, int x, int y)
+{
+    as_ev[as_n].at = (u16)at, as_ev[as_n].cls = (u16)cls, as_ev[as_n].code = (u16)code, as_ev[as_n].qual = (u16)qual;
+    as_ev[as_n].x = (s16)x, as_ev[as_n].y = (s16)y, as_n++;
+}
+static void as_new(void) { as_i = as_n = 0; as_tick = 0; }
+static void as_click(int x, int y)      /* the mouse to x, y and its left button */
+{
+    as_i = 99, as_n = 0;
+    as_add(20, 2, 0xFF, 0x8000, -2000, -2000);
+    as_add(21, 2, 0xFF, 0x8000, x, y);
+    as_add(25, 2, 0x68, 0xC000, 0, 0);
+    as_add(30, 2, 0xE8, 0x8000, 0, 0);
+    as_tick = 0, as_i = 0;
+}
+static void as_key(u32 key, u32 qual)
+{
+    as_i = 99, as_n = 0;
+    as_add(20, 1, key, qual, 0, 0);
+    as_add(22, 1, key | 0x80, qual, 0, 0);
+    as_tick = 0, as_i = 0;
+}
+static void as_wait(u32 n) { while (n--) C(Gfx, -270); }
+static u32 as_sum(const u8 *sc)         /* the screen's planes */
+{
+    const u8 *bm = sc + 184;
+    u32 h = 5381, n = *(const u16 *)bm * (u32)*(const u16 *)(bm + 2) / 4;
+    for (int k = 0; k < bm[5]; k++)
+        for (u32 i = 0; i < n; i++)
+            h = h * 33 + (*(const u32 *const *)(bm + 8 + 4 * k))[i];
+    return h;
+}
+static u32 as_col(int i)                /* a colour register as it is (AGA: BPLCON2's RDRAM) */
+{
+    *(volatile u16 *)0xDFF106 = 0x0C00;
+    *(volatile u16 *)0xDFF104 = 0x0124;
+    u32 c = ((volatile u16 *)0xDFF180)[i] & 0xFFF;
+    *(volatile u16 *)0xDFF104 = 0x0024;
+    return c;
+}
+/* the Copper runs the screen's list (GfxBase LOFlist): that list's eighth sprite's place sets colour 31 for a while */
+static int as_runs(void)
+{
+    u32 *l = (u32 *)(*(u32 *)((u8 *)Gfx + 50) + 56), was = *l;
+    ((volatile u16 *)0xDFF180)[31] = 0;
+    *l = 0x01BE0ABC;
+    as_wait(3);
+    *l = was;
+    as_wait(1);
+    return as_col(31) == 0xABC;
+}
+static u32 as_easy(void *es, u32 *idcmp) { return C(Int, -588, _r[A0] = 0, _r[A1] = (u32)es, _r[A2] = (u32)idcmp, _r[A3] = 0); }
+static u32 as_spr(void)                 /* where the screen's list points sprite 0 */
+{
+    const u16 *l = *(const u16 *const *)((u8 *)Gfx + 50);
+    return (u32)l[1] << 16 | l[3];
+}
+static u32 as_stack[1024], as_task[32];
+static void as_idle(void) { for (;;) C(Dos, -198, _r[D1] = 50); }
+static u32 as_up(void *es, const char *said)    /* a question, said on the serial line once it is up */
+{
+    u32 w = C(Int, -594, _r[A0] = 0, _r[A1] = (u32)es, _r[D0] = 0, _r[A3] = 0), r;
+    raw(said);
+    do
+        r = C(Int, -600, _r[A0] = w, _r[A1] = 0, _r[D0] = 1);
+    while (r == (u32)-2);
+    C(Int, -372, _r[A0] = w);
+    return r;
+}
+/* "ask me": the same for the keyboard and the mouse (tools/zine-input-test.sh): a question on a screen of the program's, an
+ * alert, a question without a screen */
+static void ask_me(void)
+{
+    static u32 st[] = { 0x80000023u, 640, 0x80000024u, 256, 0x80000025u, 3, 0x80000032u, 0x8000, 0 };
+    static u32 es[5] = { 20, 0, (u32)"gcalls asks", (u32)"The player answers this one:\nLeft Amiga+V or B, or a click.", (u32)"Yes|No" };
+    static const u8 al[] = "\0\x40\x1C" "gcalls: an alert in this mode.\0\1\0\x40\x2C" "The left mouse button: yes. The right one: no.\0";
+    u32 s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st);
+    for (int k = 0; s && k < 3; k++) {
+        u8 *p = *(u8 **)((u8 *)s + 192 + 4 * k);
+        for (u32 i = 0; i < 80 * 256; i++)
+            p[i] = (i / 80 + i % 80 * 3) >> (k + 2) & 1 ? 0xFF : 0;
+    }
+    extern void as_server(void);
+    static u8 vs[22];
+    u32 a = as_up(es, "gcalls: a question is up\n");
+    vs[8] = 2, *(u32 *)(vs + 18) = (u32)as_server, as_say = 30;
+    C(Sys, -168, _r[D0] = 5, _r[A1] = (u32)vs);
+    u32 b = C(Int, -90, _r[D0] = 0, _r[A0] = (u32)al, _r[D1] = 72);
+    C(Sys, -174, _r[D0] = 5, _r[A1] = (u32)vs);
+    pr("gcalls: answered %ld %ld\n", a, (u16)b, 0);
+    C(Int, -66, _r[A0] = s);
+    a = as_up(es, "gcalls: the last question is up\n");
+    pr("gcalls: answered %ld\n", a, 0, 0);
+}
+static void check_ask(void)
+{
+    extern void as_server(void);
+    static u8 vs[22];
+    static u32 st[] = { 0x80000023u, 320, 0x80000024u, 200, 0x80000025u, 2, 0 };
+    static u32 es[5] = { 20, 0, (u32)"gcalls asks", (u32)"Which one is it?\nThere are three.", (u32)"Left|Middle|Right" };
+    static const u16 dark[4] = { 0, 0, 0, 0 };
+    *(u32 *)(as_port + 20) = (u32)as_port + 24, *(u32 *)(as_port + 28) = (u32)as_port + 20, as_port[14] = 2;
+    *(u32 *)(as_io + 14) = (u32)as_port, *(u16 *)(as_io + 18) = 48;
+    C(Sys, -444, _r[A0] = (u32)"input.device", _r[D0] = 0, _r[A1] = (u32)as_io, _r[D1] = 0);
+    u32 s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st);
+    as_new();
+    vs[8] = 2, *(u32 *)(vs + 18) = (u32)as_server;
+    C(Sys, -168, _r[D0] = 5, _r[A1] = (u32)vs);
+    for (int k = 0; k < 2; k++) {       /* a picture of its own */
+        u32 *p = *(u32 **)((u8 *)s + 192 + 4 * k);
+        for (u32 i = 0; i < 2000; i++)
+            p[i] = i * 0x9E3779B9u + (u32)k;
+    }
+    u32 was = as_sum((u8 *)s);
+    ok("ask: the picture shown", s && as_runs(), s, 0);
+
+    /* BuildEasyRequestArgs: a window on the program's screen, its gadgets, the answer by a click; the picture whole again */
+    u8 *w = (u8 *)C(Int, -594, _r[A0] = 0, _r[A1] = (u32)es, _r[D0] = 0, _r[A3] = 0), *g = (u32)w > 1 ? *(u8 **)(w + 62) : 0;
+    int gx[3] = { 0 }, gy = 0, id[3] = { -1, -1, -1 };
+    for (int i = 0; g && i < 3; i++, g = *(u8 **)g) {
+        gx[i] = *(s16 *)(w + 4) + *(s16 *)(g + 4) + *(s16 *)(g + 8) / 2, gy = *(s16 *)(w + 6) + *(s16 *)(g + 6) + 6;
+        id[i] = *(u16 *)(g + 38);
+    }
+    ok("ask: a question's window", (u32)w > 1 && *(u32 *)(w + 46) == s && id[0] == 1 && id[1] == 2 && id[2] == 0 && as_sum((u8 *)s) != was, (u32)w, (u32)id[2]);
+    if ((u32)w < 2)
+        return;
+    s32 r = (s32)C(Int, -600, _r[A0] = (u32)w, _r[A1] = 0, _r[D0] = 0);
+    as_i = 99, as_n = 0, as_add(1, 2, 0xFF, 0x8000, -2000, -2000), as_add(2, 2, 0xFF, 0x8000, 100, 50), as_tick = 0, as_i = 0;
+    as_wait(6);
+    const u16 *sp = (const u16 *)as_spr();
+    u32 pos = (u32)sp[0] << 16 | sp[1], img = (u32)sp[2] << 16 | sp[3];
+    ok("ask: the pointer's sprite", r == -2 && pos == ((0x2C + 50) << 24 | (0x81 + 100) >> 1 << 16 | (0x2C + 50 + 14) << 8 | 1) && img == 0x00008000 &&
+       *(s16 *)((u8 *)s + 18) == 100 && *(s16 *)((u8 *)s + 16) == 50 && as_col(17) == 0xE44, pos, img);
+    static u16 pi[] = { 0, 0, 0xF00F, 0x0FF0, 0x1234, 0x5678, 0, 0 };
+    C(Int, -270, _r[A0] = (u32)w, _r[A1] = (u32)pi, _r[D0] = 2, _r[D1] = 16, _r[D2] = (u32)-3, _r[D3] = (u32)-4);       /* SetPointer */
+    as_wait(3);
+    pos = (u32)sp[0] << 16 | sp[1];
+    img = (u32)sp[4] << 16 | sp[5];
+    int good = pos == ((0x2C + 46) << 24 | (0x81 + 97) >> 1 << 16 | (0x2C + 48) << 8 | 0) && sp[2] == 0xF00F && sp[3] == 0x0FF0 && img == 0x12345678 && !sp[6] && !sp[7];
+    C(Int, -60, _r[A0] = (u32)w);       /* ClearPointer */
+    as_wait(3);
+    ok("ask: SetPointer, ClearPointer", good && sp[2] == 0 && sp[3] == 0x8000, pos, img);
+    /* a sprite of 64 pixels beside it: the chips fetch every sprite so wide then, and the pointer's words lie otherwise */
+    static u32 et[] = { 0x81000000u, 64, 0 }, gt[] = { 0x82000020u, 2, 0 };
+    u32 sb = C(Gfx, -918, _r[D0] = 64, _r[D1] = 8, _r[D2] = 2, _r[D3] = 3), xs = sb ? C(Gfx, -1020, _r[A2] = sb, _r[A1] = (u32)et) : 0;
+    s32 xn = xs ? (s32)C(Gfx, -930, _r[A2] = xs, _r[A1] = (u32)gt) : -1;
+    as_wait(3);
+    good = xn == 2 && sp[4] == ((0x2C + 50 + 14) << 8 | 1) && sp[8] == 0 && sp[12] == 0x8000 && sp[16] == 0 && sp[20] == 0xC000;
+    C(Gfx, -414, _r[D0] = 2);
+    C(Gfx, -1032, _r[A2] = xs);
+    C(Gfx, -924, _r[A0] = sb);
+    as_wait(3);
+    ok("ask: the pointer beside a wide sprite", good && sp[2] == 0 && sp[3] == 0x8000, (u32)xn, (u32)sp[12]);
+    as_click(gx[1], gy);
+    do
+        r = (s32)C(Int, -600, _r[A0] = (u32)w, _r[A1] = 0, _r[D0] = 1);
+    while (r == -2);
+    C(Int, -372, _r[A0] = (u32)w);
+    ok("ask: a click on the middle one", r == 2, (u32)r, 0);
+    ok("ask: the picture whole again", as_sum((u8 *)s) == was && as_runs() && as_spr() == 0xB80, as_sum((u8 *)s), was);
+    u32 m0 = C(Sys, -216, _r[D1] = 0);      /* (the library's loaded) */
+
+    /* EasyRequestArgs: the keys, a class of its own, a press let go beside the button */
+    as_key(0x34, 0x40);
+    u32 v = as_easy(es, 0);
+    as_key(0x35, 0x40);
+    u32 b = as_easy(es, 0);
+    ok("ask: Left Amiga+V and B", v == 1 && b == 0, v, b);
+    u32 cls = 0x400;
+    as_key(0x20, 0);
+    r = (s32)as_easy(es, &cls);
+    ok("ask: a class asked for", r == -1 && cls == 0x400, (u32)r, cls);
+    as_click(gx[0], gy);
+    as_ev[3].at = 40, as_i = 99;
+    as_ev[4] = as_ev[3], as_ev[3].at = 30, as_ev[3].code = 0xFF, as_ev[3].y = -60;     /* off it, let go; then Amiga+B */
+    as_n = 5, as_add(50, 1, 0x35, 0x40, 0, 0), as_tick = 0, as_i = 0;
+    v = as_easy(es, 0);
+    ok("ask: let go beside the button", v == 0 && as_i == 6, v, as_i);
+
+    /* AutoRequest: the body's texts, two answers */
+    static u8 it[4][20] __attribute__((aligned(4)));
+    static const char *const ts[4] = { "Really stop?", "All is lost.", "Yes", "No" };
+    for (int i = 0; i < 4; i++)
+        *(u32 *)(it[i] + 12) = (u32)ts[i], *(s16 *)(it[i] + 4) = 15, *(s16 *)(it[i] + 6) = (s16)(i == 1 ? 15 : 5);
+    *(u32 *)(it[0] + 16) = (u32)it[1];
+    as_key(0x34, 0x40);
+    v = C(Int, -348, _r[A0] = 0, _r[A1] = (u32)it[0], _r[A2] = (u32)it[2], _r[A3] = (u32)it[3], _r[D2] = 320, _r[D3] = 72);
+    as_key(0x35, 0x40);
+    b = C(Int, -348, _r[A0] = 0, _r[A1] = (u32)it[0], _r[A2] = (u32)it[2], _r[A3] = (u32)it[3], _r[D2] = 320, _r[D3] = 72);
+    ok("ask: AutoRequest", v == 1 && b == 0 && as_sum((u8 *)s) == was, v, b);
+
+    /* alerts: the answer by either button, the display and a colour the program wrote itself as before */
+    static const u8 al[] = "\0\x20\x14" "gcalls: an alert\0\1\0\x20\x24" "Left: yes. Right: no.\0";
+    ((volatile u16 *)0xDFF180)[1] = 0x357;
+    as_click(0, 0);
+    v = C(Int, -90, _r[D0] = 0, _r[A0] = (u32)al, _r[D1] = 50);
+    as_click(0, 0);
+    as_ev[2].code = 0x69, as_ev[3].code = 0xE9;
+    b = C(Int, -90, _r[D0] = 0, _r[A0] = (u32)al, _r[D1] = 50);
+    ok("ask: an alert's two answers", (u16)v == 1 && (u16)b == 0 && as_i == 4, v, b);
+    ok("ask: the display after an alert", as_runs() && as_col(1) == 0x357 && as_sum((u8 *)s) == was, as_col(1), 0);
+
+    /* colours that cannot be told apart: on a display of its own; the same place for the click is not the screen's any more */
+    C(Gfx, -192, _r[A0] = s + 44, _r[A1] = (u32)dark, _r[D0] = 4);      /* LoadRGB4 */
+    w = (u8 *)C(Int, -594, _r[A0] = 0, _r[A1] = (u32)es, _r[D0] = 0, _r[A3] = 0);
+    int own = (u32)w > 1 && *(u32 *)(w + 46) != s && as_sum((u8 *)s) == was && !as_runs();
+    g = own ? *(u8 **)(w + 62) : 0;
+    if (g) {
+        as_click(*(s16 *)(w + 4) + *(s16 *)(g + 4) + 5, *(s16 *)(w + 6) + *(s16 *)(g + 6) + 5);
+        do
+            r = (s32)C(Int, -600, _r[A0] = (u32)w, _r[A1] = 0, _r[D0] = 1);
+        while (r == -2);
+    }
+    C(Int, -372, _r[A0] = (u32)w);
+    ok("ask: a display of its own", own && r == 1 && as_runs() && as_col(0) == 0 && as_col(2) == 0, (u32)own, (u32)r);
+
+    u32 m1 = C(Sys, -216, _r[D1] = 0);
+    ok("ask: its memory freed", m1 == m0, m0, m1);
+    /* more than one task: the wait is a sleep */
+    as_task[2] = 1 << 24, *(u32 *)((u8 *)as_task + 54) = (u32)(as_stack + 1024), *(u32 *)((u8 *)as_task + 58) = (u32)as_stack, *(u32 *)((u8 *)as_task + 62) = (u32)(as_stack + 1024);
+    C(Sys, -282, _r[A1] = (u32)as_task, _r[A2] = (u32)as_idle, _r[A3] = 0);
+    as_key(0x34, 0x40);
+    v = as_easy(es, 0);
+    C(Sys, -288, _r[A1] = (u32)as_task);        /* RemTask */
+    ok("ask: with a second task", v == 1, v, 0);
+
+    /* what cannot be asked is answered at once, as without the library: no interrupts; a first Copper list of the program's own */
+    C(Sys, -120);                       /* Disable */
+    v = as_easy(es, 0);
+    C(Sys, -126);
+    ok("ask: interrupts off", v == 1, v, 0);
+    u32 *cl = (u32 *)C(Sys, -198, _r[D0] = 16, _r[D1] = 2);
+    cl[0] = 0x01000200, cl[1] = 0x01800040, cl[2] = 0xFFFFFFFE;
+    *(volatile u32 *)0xDFF080 = (u32)cl;
+    as_wait(2);
+    v = as_easy(es, 0);
+    b = C(Int, -90, _r[D0] = 0, _r[A0] = (u32)al, _r[D1] = 50);
+    *(volatile u32 *)0xDFF080 = *(u32 *)((u8 *)Gfx + 38);       /* copinit */
+    as_wait(2);
+    C(Sys, -210, _r[A1] = (u32)cl, _r[D0] = 16);
+    ok("ask: its own first Copper list", v == 1 && (u16)b == 0 && as_runs(), v, b);
+
+    /* FreeSprite(0) takes the pointer away, and a question then has a display of its own */
+    static const u16 wb[4] = { 0xAAA, 0x000, 0xFFF, 0x68B };
+    C(Gfx, -192, _r[A0] = s + 44, _r[A1] = (u32)wb, _r[D0] = 4);
+    w = (u8 *)C(Int, -594, _r[A0] = 0, _r[A1] = (u32)es, _r[D0] = 0, _r[A3] = 0);
+    as_wait(2);
+    u32 p0 = as_spr();
+    own = (u32)w > 1 && *(u32 *)(w + 46) == s;
+    C(Gfx, -414, _r[D0] = 0);
+    ok("ask: FreeSprite(0)", own && p0 != 0xB80 && as_spr() == 0xB80, p0, as_spr());
+    C(Int, -372, _r[A0] = (u32)w);
+    w = (u8 *)C(Int, -594, _r[A0] = 0, _r[A1] = (u32)es, _r[D0] = 0, _r[A3] = 0);
+    own = (u32)w > 1 && *(u32 *)(w + 46) != s;
+    C(Int, -372, _r[A0] = (u32)w);
+    ok("ask: without the pointer's sprite", own && as_sum((u8 *)s) == was && as_runs(), (u32)own, 0);
+
+    /* a dead-end alert: FALSE at once, on the display for five seconds */
+    ((volatile u16 *)0xDFF180)[1] = 0x468;
+    as_tick = 0;
+    v = C(Int, -90, _r[D0] = 0x80000000u, _r[A0] = (u32)al, _r[D1] = 50);
+    b = as_tick;
+    int up = !as_runs();
+    as_wait(270);
+    ok("ask: a dead-end alert", (u16)v == 0 && b < 25 && up && as_runs() && as_col(1) == 0x468, b, as_col(1));
+    C(Sys, -174, _r[D0] = 5, _r[A1] = (u32)vs);
+    C(Sys, -450, _r[A1] = (u32)as_io);
+    C(Int, -66, _r[A0] = s);
+    pr("gcalls: ask end\n", 0, 0, 0);
+}
+
 int gmain(void)
 {
     __asm__ volatile("move.l 4.w,%0" : "=a"(Sys));
@@ -2276,12 +2569,19 @@ int gmain(void)
     Gfx = (void *)C(Sys, -552, _r[A1] = (u32)"graphics.library");
     if (!Dos || !Int || !Gfx)
         return 20;
-    const u8 *as = (const u8 *)C(Dos, -534);            /* GetArgStr: "over", "draw", "patch", "view", "take" or nothing */
+    const u8 *as = (const u8 *)C(Dos, -534);            /* GetArgStr: "over", "ask", "draw", "patch", "view", "take" or nothing */
     if (as && as[0] == 'o') {
         check_onepic();
         check_over();
         check_lowkeys();
         pr("gcalls: end\n", 0, 0, 0);
+        return 0;
+    }
+    if (as && as[0] == 'a') {
+        if (as[3] == ' ')
+            ask_me();
+        else
+            check_ask();
         return 0;
     }
     if (as && as[0] == 'd') {

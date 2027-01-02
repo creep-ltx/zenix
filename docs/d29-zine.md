@@ -3171,7 +3171,7 @@ Nineteen more Aminet demos were run (2027-01-01, FS-UAE). Black or garbled on Am
 Tjo. PartyMassacre shows its text in ZINE and nothing on AmigaOS.
 Stonehenge 2017's parts P1-P5 and First Contact's main part run to their end (return code 0), P6 to its credits.
 
-### 16.73 windows, buttons and questions (design, 2027-01-02; approved the same day, docs/decisions.md; not built)
+### 16.73 windows, buttons and questions (design, 2027-01-02; approved the same day, docs/decisions.md; steps 1 and 2 built)
 
 **Why.** A dozen of the tried programs stop at, or go on without, something Intuition draws: Tear Down The Wall, Mindwarp,
 Liga3, Manos, Cosmic Pirates, The Tale of Sir Henry, Nat-Kicker, E11-Smart, xiii-Oxy, vnt-fa, HeliOS's preferences. They open a screen of
@@ -3264,6 +3264,40 @@ with its test.
 **Review** (2027-01-02, one, by reading): ten findings, all taken in above. The first design had a second task "input.device" that
 worked the gadgets: it could have drawn in the middle of the program's own `Text`, whose clip state is global, and a
 question could have waited for ever with the interrupts off. The program's own call replaced it.
+
+**Built: steps 1 and 2** (2027-01-02): questions, alerts and the pointer. `user/zine/libs/tintui.c`, `tintui.S`; `user/zine/ztui.h`
+is what the blob and the library share (the library gets it at its first vector, -30). Steps 3 to 6 are not built.
+
+*In the blob:* `zb_tui` (blob.c) loads the library for the first EasyRequestArgs, AutoRequest or DisplayAlert, or for a call that is missing
+after layers.library, never from an interrupt; without the file it says nothing and the call is answered as before. `zi_frame`
+tests one pointer more. `FreeSprite(0)` clears the sprite's place, `SetPointer` and `ClearPointer` write the Window's fields.
+
+*What came out otherwise than designed, and why:*
+- **The question's display is run by the Copper's first list**, not the second. COP1LC is known to be ours once our probe was
+  seen; COP2LC is not, as it cannot be read and a program may have written it. So the program's second list and ZINE's are never touched,
+  and nothing in the blob has to hold back while a question is up.
+- **The probe runs before anything is drawn**, in list 1 in place (the Copper's interrupt request bit, then on to list 2), and in every
+  frame of the wait. A second one in the shown screen's list says whether that screen is what is seen.
+- **It does not open layers.library and has no stack of its own yet.** Questions draw with the CPU, as the blitter may be the
+  program's; `gimage.c`, `ggad.c` and the stack come with step 3.
+- **On the program's screen only when it can be read there:** an Intuition screen with its planes' corner at the display's, no HAM,
+  two playfields, superhires or user Copper list, two colours far enough apart, sprite 0 still the pointer's. Else the own display, so the
+  player always has a pointer. It is hires with two planes for the box's rows only, some 20 KB of chip RAM for a small question.
+- **The events are taken before the program's input handlers,** which then get them too: a handler that keeps everything would leave
+  a question without an answer.
+- **With more than one task the wait is `WaitTOF`**, so the others run; with one it is the beam. One question at a time: a
+  second task's is answered at once, as today.
+- **A dead-end alert stays five seconds** when the program goes on, then the display is the program's again. Its text is said too.
+- **Colours** are read back from the chips on AGA. On OCS and ECS they come from the screen's ColorMap: what a program wrote
+  into registers 0-3 and 17-19 itself is lost there after a question on the own display.
+- A program's `SetPointer` image is seen on a question's own window (BuildEasyRequestArgs); on the program's windows with step 3.
+
+*Size:* tintui.library 11,256 bytes; zine.blob 187,944 (187,240 before: 704 more). *Verified* in FS-UAE: `gcalls ask` in
+`tools/zine-emu-test.sh` (events by IND_WRITEEVENT from a vertical blank server; the planes' sum, the sprite's words, the colours and which list runs
+checked; free memory the same after as before), and there zcalls and znext with the file taken away, answered as before;
+`gcalls ask me` in `tools/zine-input-test.sh` (a typed Left Amiga+V, the emulated mouse button, Ctrl+Esc with a question up). *Seen by hand:*
+the same on the ECS A3000; E11-Smart's warning alert, answered with the left button: the demo goes on, and stops at dos `NewLoadSeg`, which this mode
+lacks. Mindwarp is black as before (it is for step 3). **Never run on the A1200.**
 
 ## 17. Questions for the owner (what ZINE should be)
 

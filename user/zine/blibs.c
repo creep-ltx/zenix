@@ -3508,9 +3508,11 @@ static void say_fmt(const char *f, const u8 **args, char *b, u32 max)
 }
 u32 c_EasyRequestArgs(u32 win, const u8 *es, u32 idcmp, const u8 *args)
 {
-    (void)win, (void)idcmp;
     if (!es || !c_TypeOfMem((u32)es))
         return 0;
+    u32 r = zb_tui(TT_EASY, (const u32[]){ win, (u32)es, idcmp, (u32)args });
+    if (r != TT_NO)
+        return r;                       /* asked, and answered by the player (16.73) */
     char t[200];
     static const u8 none[8];
     const u8 *a = args && c_TypeOfMem((u32)args) ? args : none;
@@ -3551,9 +3553,11 @@ static void say_it(const char *before, const u8 *it)
     zb_say(before);
     zb_say(t);
 }
-u32 c_AutoRequest(u32 win, const u8 *body, const u8 *pos, const u8 *neg)
+u32 c_AutoRequest(u32 win, const u8 *body, const u8 *pos, const u8 *neg, u32 pf, u32 nf)
 {
-    (void)win;
+    u32 r = zb_tui(TT_AUTO, (const u32[]){ win, (u32)body, (u32)pos, (u32)neg, pf, nf });
+    if (r != TT_NO)
+        return r;
     zb_say("ZINE: the program asks (a requester):");
     for (u32 n = 0; zb_itext(body) && n < 20; n++, body = *(const u8 *const *)(body + 16))
         say_it(" ", body);
@@ -4037,7 +4041,14 @@ u32 c_SetMenuStrip(u8 *win, u32 menu)
 }
 void c_ClearMenuStrip(u8 *win) { if (win) *(u32 *)(win + 28) = 0; }
 u32 c_ModifyIDCMP(u8 *win, u32 f) { if (win) *(u32 *)(win + 82) = f; return 1; }
-void c_SetPointer(u32 win) { (void)win; }
+/* SetPointer(win a0, data a1, height d0, width d1, xoffset d2, yoffset d3), ClearPointer(win a0): kept in the Window; tintui.library
+ * shows it (16.73) */
+void c_SetPointer(u8 *w, u32 data, u8 h, u8 wd, u8 xo, u8 yo)
+{
+    if (w)
+        *(u32 *)(w + 74) = data, w[78] = h, w[79] = wd, w[80] = xo, w[81] = yo;
+}
+void c_ClearPointer(u8 *w) { if (w) *(u32 *)(w + 74) = 0; }
 /* ---- intuition: the public screen and screen buffers (16.12) ----
  * LockPubScreen(name a0) (-510): ZINE has no Workbench, but programs lock "the default public screen" to read its
  * size, mode and font before they open their own; NULL or "Workbench" gives a stand-in made once and never shown: a
@@ -4240,7 +4251,7 @@ F(Open); F(Close); F(Seek); F(LoadSeg); F(UnLoadSeg);
 F(DoIO); F(SendIO); F(CheckIO); F(WaitIO); F(AbortIO);
 F(TimerBeginIO); F(TimerAbortIO); F(AddTime); F(SubTime); F(CmpTime); F(ReadEClock); F(GetSysTime);
 F(GetMsg); F(PutMsg); F(ReplyMsg); F(WaitPort); F(CreateMsgPort); F(DeleteMsgPort);
-F(ScreenToBack); F(ShowTitle); F(FreeCprList); F(UCopperListInit); F(CMove); F(CWait); F(CBump); F(FreeCopList); F(FreeVPortCopLists); F(FindDisplayInfo); F(GfxNew); F(GfxFree); F(GfxAssociate); F(GfxLookUp); F(OpenMonitor); F(CloseMonitor); F(QBlit); F(QBSBlit); F(SelectInput); F(SelectOutput); F(SetVBuf); F(WriteChars); F(CurrentTime); F(DoubleClick); F(NextDisplayInfo); F(GetDisplayInfoData); F(OpenWindowTagList); F(OpenWindow); F(CloseWindow); F(ModifyIDCMP); F(SetMenuStrip); F(ClearMenuStrip); F(SetPointer); F(ViewPortAddress);
+F(ScreenToBack); F(ShowTitle); F(FreeCprList); F(UCopperListInit); F(CMove); F(CWait); F(CBump); F(FreeCopList); F(FreeVPortCopLists); F(FindDisplayInfo); F(GfxNew); F(GfxFree); F(GfxAssociate); F(GfxLookUp); F(OpenMonitor); F(CloseMonitor); F(QBlit); F(QBSBlit); F(SelectInput); F(SelectOutput); F(SetVBuf); F(WriteChars); F(CurrentTime); F(DoubleClick); F(NextDisplayInfo); F(GetDisplayInfoData); F(OpenWindowTagList); F(OpenWindow); F(CloseWindow); F(ModifyIDCMP); F(SetMenuStrip); F(ClearMenuStrip); F(SetPointer); F(ClearPointer); F(ViewPortAddress);
 F(LoadRGB32); F(SetRGB32); F(OpenScreenTagList); F(OpenScreen); F(CloseScreen); F(ScreenToFront);
 F(LoadView); F(WaitTOF); F(WaitBlit); F(OwnBlitter); F(DisownBlitter); F(VBeamPos); F(SetRGB4); F(LoadRGB4);
 F(Output); F(Input); F(Write); F(Read); F(PutStr); F(VPrintf); F(VFPrintf); F(FPuts); F(FPutC); F(Flush); F(IoErr);
@@ -4336,7 +4347,7 @@ static const u16 int_lvo[] = { 30, 792, 78, 210, 612, 198, 66, 252, 246, 606, 20
 static void (*const int_fn[])(void) = { zs_rts,    /* (OpenIntuition: it is open) */
     zs_MoveScreen, /* (ScreenPosition: as MoveScreen, no answer) */ zs_CloseWorkBench, zs_OpenWorkBench, zs_OpenScreenTagList, zs_OpenScreen,
     zs_CloseScreen, zs_ScreenToFront, zs_ScreenToBack, zs_OpenWindowTagList, zs_OpenWindow, zs_CloseWindow,
-    zs_ModifyIDCMP, zs_SetPointer, zs_SetPointer, zs_ViewPortAddress,
+    zs_ModifyIDCMP, zs_SetPointer, zs_ClearPointer, zs_ViewPortAddress,
     zs_LockPubScreen, zs_UnlockPubScreen, zs_GetScreenData, zs_AllocScreenBuffer, zs_FreeScreenBuffer,
     zs_ChangeScreenBuffer,
     zs_QueryOverscan, zs_WBenchTo, zs_WBenchTo, zs_ActivateWindow, zs_DisplayAlert, zs_AllocRemember,

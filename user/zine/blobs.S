@@ -953,7 +953,8 @@ zs_WaitPort:
     CF  zs_ModifyIDCMP, c_ModifyIDCMP, 2, %a0, %d0
     CF  zs_SetMenuStrip, c_SetMenuStrip, 2, %a0, %a1
     CF  zs_ClearMenuStrip, c_ClearMenuStrip, 1, %a0
-    CF  zs_SetPointer, c_SetPointer, 1, %a0
+    CF  zs_SetPointer, c_SetPointer, 6, %a0, %a1, %d0, %d1, %d2, %d3
+    CF  zs_ClearPointer, c_ClearPointer, 1, %a0
     CF  zs_ViewPortAddress, c_ViewPortAddress, 1, %a0
     .globl  zs_SetRGB32             /* a0 the ViewPort, d0 the pen, d1-d3 red, green, blue */
 zs_SetRGB32:
@@ -1221,7 +1222,7 @@ zs_DoPkt:
     CF  zs_FreeRemember, c_FreeRemember, 2, %a0, %d0
     CF  zs_DrawBorder, c_DrawBorder, 4, %a0, %a1, %d0, %d1
     CF  zs_EasyRequestArgs, c_EasyRequestArgs, 4, %a0, %a1, %a2, %a3
-    CF  zs_AutoRequest, c_AutoRequest, 4, %a0, %a1, %a2, %a3
+    CF  zs_AutoRequest, c_AutoRequest, 6, %a0, %a1, %a2, %a3, %d0, %d1
     CF  zs_IntuiTextLength, c_IntuiTextLength, 1, %a0
     CF  zs_GetPrefs, c_GetPrefs, 2, %a0, %d0
     CF  zs_RethinkDisplay, c_RethinkDisplay, 0

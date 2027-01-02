@@ -128,6 +128,10 @@ u16 zb_vp_modes(const u8 *vp);          /* bnext.c: the mode bits a ViewPort is 
 extern u32 zg_spr[8];                   /* bnext.c (16.19): each hardware sprite's data, 0 the null sprite */
 extern u16 zg_sprfm;                    /* bnext.c: FMODE's sprite width bits */
 void zg_spr_ptrs(u16 *l);               /* blibs.c: the eight SPRxPT MOVEs (32 words) at l */
+#include "ztui.h"
+extern struct ztui zb_tt;               /* binput.c: shared with tintui.library (16.73) */
+u32 zb_tui(u32 what, const u32 *a);     /* blob.c: a question to that library, loaded for the first one; its answer or TT_NO */
+u32 zg_spr0(u32 data);                  /* bnext.c: the pointer's sprite */
 void zg_spr_show(void);                 /* blibs.c: zg_spr into the shown Copper lists */
 void zg_spr_mode(void);                 /* blibs.c: zg_sprfm changed: the display again */
 u32 c_DateStamp(u32 *ds);

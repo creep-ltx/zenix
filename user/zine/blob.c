@@ -97,7 +97,8 @@ void zb_waitblit(void)
 }
 
 /* a call of graphics' or Intuition's this file set does not have (blobs.S zx_unsup; ret the slot + 6), made for the first time: the rest
- * of its drawing is in layers.library (libs/tlayers.c, d29 16.25), which puts its calls into the slots as it loads.
+ * of its drawing is in layers.library (libs/tlayers.c, d29 16.25), which puts its calls into the slots as it loads; the calls of
+ * questions in tintui.library (16.73). Each is tried once, in that order.
  * 1: the slot has changed, the call can go on (drawing is a task's, so dos may read the file) */
 u32 zb_late(u32 ret)
 {
@@ -105,11 +106,30 @@ u32 zb_late(u32 ret)
     u32 slot = ret - 6, g = Z.lib[1];
     if (slot >= g || g - slot > ((const struct zlib *)g)->negsize)
         g = Z.lib[3];
-    if (tried || !g || slot >= g || g - slot > ((const struct zlib *)g)->negsize)
+    if (!g || slot >= g || g - slot > ((const struct zlib *)g)->negsize)
         return 0;
-    tried = 1;
     u32 was = *(const u32 *)(slot + 2);
-    return zb_lib_open("layers.library", 0) && *(const u32 *)(slot + 2) != was;
+    if (!tried++ && zb_lib_open("layers.library", 0) && *(const u32 *)(slot + 2) != was)
+        return 1;
+    tried = 1;
+    zb_tui(~0u, 0);
+    return *(const u32 *)(slot + 2) != was;
+}
+/* tintui.library (libs/tintui.c, 16.73): loaded for the first question (not from an interrupt: the supervisor stack), and the
+ * question put to it; without the file nothing is said. what ~0: loaded only */
+u32 zb_tui(u32 what, const u32 *a)
+{
+    static u8 tried;
+    char where[100];
+    if (Z.stack_top - (u32)where < 8192)
+        return TT_NO;
+    if (!tried) {
+        tried = 1;
+        u32 l = zb_file_exists("LIBS:tintui.library", where, sizeof where) ? zb_lib_open("tintui.library", 0) : 0;
+        if (l)
+            zb_libcall(l - 30, l, 0, (u32)&zb_tt, 0, 0);
+    }
+    return a && zb_tt.ask ? zb_tt.ask(what, a) : TT_NO;
 }
 
 /* ---- the plan (4.3), on the kernel's stack: nothing touched yet ---- */

@@ -343,6 +343,13 @@ static s32 spr_take(s32 num, int pair, u32 ww)
     }
     return -1;
 }
+u32 zg_spr0(u32 data)                   /* the pointer's image (tintui.library): while the sprite is not the program's */
+{
+    if (!spr_sys || (sprites_taken & 1))
+        return 0;
+    spr_set(0, data);
+    return 1;
+}
 s32 c_GetSprite(u8 *ss, s16 num)
 {
     s32 i = spr_take(num, 0, 1);
@@ -354,8 +361,10 @@ s32 c_GetSprite(u8 *ss, s16 num)
 }
 void c_FreeSprite(s16 num)
 {
-    if (!num)
+    if (!num) {
         spr_sys = 0;
+        spr_set(0, 0);                  /* (the pointer's image, when a question shows it: 16.73) */
+    }
     if (num < 0 || num > 7 || !(sprites_taken & (1u << num)))
         return;
     sprites_taken &= (u8)~(1u << num);
@@ -598,10 +607,13 @@ void c_ActivateWindow(u8 *w) { if (w) zi_activate(w); }
 
 /* DisplayAlert(alertNumber d0, string a0, height d1) (-90): the alert's text in the program's output (each part: a
  * 16-bit x, an 8-bit y, the text, a continuation byte), answered as if the right mouse button was pressed: FALSE, as
- * a DEADEND_ALERT and a RECOVERY_ALERT that could not be shown both answer */
+ * a DEADEND_ALERT and a RECOVERY_ALERT that could not be shown both answer. tintui.library (16.73) shows both, and a
+ * RECOVERY_ALERT is answered by the player then */
 u32 c_DisplayAlert(u32 num, const u8 *s, u16 h)
 {
-    (void)h;
+    u32 r = zb_tui(TT_ALERT, (const u32[]){ num, (u32)s, h });
+    if (r != TT_NO)
+        return r;
     zb_say("ZINE: the program shows an alert:");
     for (int part = 0; s && c_TypeOfMem((u32)s) && part < 16; part++) {
         s += 3;

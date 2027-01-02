@@ -177,6 +177,16 @@ DESCRIPTION
     read from /lib/zine/libs when a program first asks for them, as
     programs written in AMOS do. They take 30 KB of fast RAM.
 
+    A question of the program's (EasyRequest, AutoRequest, an alert) is
+    shown and you answer it: click a button, or press Left Amiga+V for
+    the left one and Left Amiga+B for the right one. An alert takes the
+    left mouse button (yes) or the right one (no). It comes on the
+    program's own screen, or on a grey one when that screen cannot show
+    it. When no question can be shown (the program has switched the
+    interrupts off or runs a Copper list of its own, or memory is
+    short), ZINE answers with the left button, an alert with no, and
+    says so after the program.
+
     ZINE also has utility.library and the math libraries (mathffp,
     mathtrans, mathieeesingbas/-singtrans, mathieeedoubbas/-doubtrans,
     computed in software), and topaz 8 as the ROM font (its glyphs are

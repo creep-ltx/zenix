@@ -27,7 +27,7 @@ ok() { echo "PASS $1"; }
 no() { echo "FAIL $1"; pass=0; }
 log=$(tr -d '\r' < $L)
 n=$(echo "$log" | grep -ac '^zine: back after [0-9]* s (0)')
-[ "$n" = 69 ] && ok "every session came back (the kernel's 'back' line 69 times)" || no "the kernel's 'back' line $n times, not 69 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zwb, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, the UTF-8 name, znext, zview, zrow, zintsrv, zlibs, zwrite, zcase twice, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zdetach, zsound, gcalls draw, ggels, gcalls gadget, gregs)"
+[ "$n" = 70 ] && ok "every session came back (the kernel's 'back' line 70 times)" || no "the kernel's 'back' line $n times, not 70 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zwb, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, the UTF-8 name, znext, zview, zrow, zintsrv, zlibs, zwrite, zcase twice, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zdetach, zsound, gcalls draw, ggels, gcalls gadget, gregs, gcalls ask)"
 echo "$log" | grep -aq '^count=20 ok=20' && ok "the console's shell ran zine twenty times and went on" || no "the console's loop: $(echo "$log" | grep -a '^count=')"
 # the best of three readings each: the process before may still be taken apart (some 9 KB)
 best() { echo "${3:-$log}" | grep -a "^$1 RAM free" | sed -n "$2p" | tr -dc '0-9\n' | sort -n | tail -1; }
@@ -183,6 +183,13 @@ echo "$log" | grep -aq '^ZINE: gcalls looks like a program for a window: in Zeni
     no "zine -w not named: $(echo "$log" | grep -a '^ZINE: gcalls\|^gadget-rc' | tail -3)"
 echo "$log" | grep -aq '^gregs-rc=0' && lost=$(python3 tools/regs_check.py $L 1 short 2>&1) && ok "the whole machine: exec's and graphics' calls keep the registers AmigaOS keeps (gregs, 62 calls)" ||
     no "gregs: $lost"
+# 16.73: questions on the screen, answered by events through input.device; the pointer. zcalls and znext above ran without the library
+n=0
+for t in "the picture shown" "a question's window" "the pointer's sprite" "SetPointer, ClearPointer" "the pointer beside a wide sprite" "a click on the middle one" "the picture whole again" "Left Amiga+V and B" "a class asked for" "let go beside the button" AutoRequest "an alert's two answers" "the display after an alert" "a display of its own" "its memory freed" "with a second task" "interrupts off" "its own first Copper list" "FreeSprite(0)" "without the pointer's sprite" "a dead-end alert"; do
+    echo "$log" | grep -aq "^gcalls: ask: $t ok\$" && ok "a question: $t" || no "a question: $t: $(echo "$log" | grep -a "^gcalls: ask: $t\|^ZINE: gcalls" | tail -2)"
+done
+n=$(echo "$log" | grep -ac '^ZINE: the program asks (a requester) "gcalls asks": .* \[Left|Middle|Right\]: answered with the leftmost gadget$')
+echo "$log" | grep -aq '^ask-rc=0' && [ "$n" = 2 ] && ok "gcalls ask ends with status 0; the two questions that could not be asked were said and answered" || no "gcalls ask: $n of 2 said, $(echo "$log" | grep -a '^ask-rc')"
 echo "$log" | grep -aq '^zine-null-done' || no "the script did not reach its end"
 # audit 2026-12-24 ZINE-01: the same stray write without memory protection: the kernel's own sum finds it
 echo "$log" | grep -aq "^zine: Zenix's memory was changed while the Amiga program had the machine" &&

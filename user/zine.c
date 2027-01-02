@@ -346,6 +346,7 @@ static struct {
 #define DISKSTART "/lib/zine/diskstart"  /* d138: starts a set of disks */
 #define FONTDIR "/usr/share/fonts/amiga"
 #define TAKELIB "/lib/zine/libs/tlayers.library"   /* layers.library for the whole-machine mode (d29 16.25) */
+#define ASKLIB "/lib/zine/libs/tintui.library"     /* and its questions on the screen (16.73) */
 #define ZA_ARCH 0x80000000u
 
 /* an archive or a disk image by its name's end: what a production's folder carries as it was downloaded, never a
@@ -1208,10 +1209,14 @@ int main(int argc, char **argv)
         W.n = n0, W.bytes = b0, W.sz = sz0, W.top = top0, W.over = over0, W.fonts = 0;
         memcpy(W.path, wpath, sizeof wpath);
     }
-    struct ustat ls;                    /* 16.25: the libraries kept as files (TAKELIB), read by the programs that ask */
-    if (sys_stat(TAKELIB, &ls) || !zv_fits(nent + fn + 10, vbytes + fbytes + ls.size, budget))
-        ls.size = 0;
-    fn += 2 + sizeof libfile / sizeof libfile[0], fbytes += ls.size;
+    static const char *const takelib[2][2] = { { TAKELIB, "layers.library" }, { ASKLIB, "tintui.library" } };
+    struct ustat ls[2];                 /* 16.25: the libraries kept as files, read by the programs that ask */
+    for (int i = 0; i < 2; i++) {
+        if (sys_stat(takelib[i][0], &ls[i]) || !zv_fits(nent + fn + 10, vbytes + fbytes + ls[i].size, budget))
+            ls[i].size = 0;
+        fn++, fbytes += ls[i].size;
+    }
+    fn += 1 + sizeof libfile / sizeof libfile[0];
     mine_find();
     for (int i = 0; i < nmine; i++)
         if (zv_fits(nent + fn + 1, vbytes + fbytes + mine[i].size, budget))
@@ -1285,10 +1290,13 @@ int main(int argc, char **argv)
         zu32 ld, have;
         int e = zv_find(W.vol, 0, "LIBS:", &ld), fd;
         e = e ? zv_add(W.vol, 0, "Libs", 1, S_IFDIR | 0755, zlocal(sys_time()), 0, 0) : (int)ld;
-        if (e > 0 && ls.size && zv_find(W.vol, (u32)e, "layers.library", &have) && (fd = sys_open(TAKELIB, 0)) >= 0) {
-            if (zv_add(W.vol, (u32)e, "layers.library", 0, ls.mode, zlocal(ls.mtime), ls.size, &data) > 0 &&
-                sys_read(fd, data, ls.size) != (int)ls.size)
-                dprintf(2, "zine: %s: %s\n", TAKELIB, zwhy("cannot be read"));
+        for (int i = 0; e > 0 && i < 2; i++) {
+            const char *const *t = takelib[i];
+            if (!ls[i].size || !zv_find(W.vol, (u32)e, t[1], &have) || (fd = sys_open(t[0], 0)) < 0)
+                continue;
+            if (zv_add(W.vol, (u32)e, t[1], 0, ls[i].mode, zlocal(ls[i].mtime), ls[i].size, &data) > 0 &&
+                sys_read(fd, data, ls[i].size) != (int)ls[i].size)
+                dprintf(2, "zine: %s: %s\n", t[0], zwhy("cannot be read"));
             sys_close(fd);
         }
         for (u32 i = 0; e > 0 && i < sizeof libfile / sizeof libfile[0]; i++)
