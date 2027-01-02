@@ -113,5 +113,7 @@ send zine -t /tests/zine/gcalls window; echo window-rc=$?\r
 wait window-rc= 120
 send zine -t /tests/zine/gcalls fields; echo fields-rc=$?\r
 wait fields-rc= 120
+send zine -t /tests/zine/gcalls requests; echo requests-rc=$?\r
+wait requests-rc= 120
 send date; echo zine-null-done\r
 wait zine-null-done 20

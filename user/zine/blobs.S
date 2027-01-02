@@ -1009,6 +1009,11 @@ zs_AllocBitMap:
     CF  zs_SetVBuf, c_SetVBuf, 0
     CF  zs_WriteChars, c_WriteChars, 2, %d1, %d2
     CF  zs_GetVar, c_GetVar, 4, %d1, %d2, %d3, %d4
+    CF  zs_SetVar, c_SetVar, 4, %d1, %d2, %d3, %d4
+    CF  zs_DeleteVar, c_DeleteVar, 2, %d1, %d2
+    CF  zs_FindVar, c_FindVar, 2, %d1, %d2
+    CF  zs_StrToLong, c_StrToLong, 2, %d1, %d2
+    CF  zs_Cli, c_Cli, 0
     CFK zs_QBlit, %d0-%d1/%a0-%a1, c_QBlit, 1, %a1
     CFK zs_QBSBlit, %d0-%d1/%a0-%a1, c_QBSBlit, 1, %a1
     CF  zs_CurrentTime, c_CurrentTime, 2, %a0, %a1

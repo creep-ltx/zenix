@@ -27,7 +27,7 @@ ok() { echo "PASS $1"; }
 no() { echo "FAIL $1"; pass=0; }
 log=$(tr -d '\r' < $L)
 n=$(echo "$log" | grep -ac '^zine: back after [0-9]* s (0)')
-[ "$n" = 72 ] && ok "every session came back (the kernel's 'back' line 72 times)" || no "the kernel's 'back' line $n times, not 72 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zwb, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, the UTF-8 name, znext, zview, zrow, zintsrv, zlibs, zwrite, zcase twice, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zdetach, zsound, gcalls draw, ggels, gcalls gadget, gregs, gcalls ask, gcalls window, gcalls fields)"
+[ "$n" = 73 ] && ok "every session came back (the kernel's 'back' line 73 times)" || no "the kernel's 'back' line $n times, not 73 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zwb, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, the UTF-8 name, znext, zview, zrow, zintsrv, zlibs, zwrite, zcase twice, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zdetach, zsound, gcalls draw, ggels, gcalls gadget, gregs, gcalls ask, gcalls window, gcalls fields, gcalls requests)"
 echo "$log" | grep -aq '^count=20 ok=20' && ok "the console's shell ran zine twenty times and went on" || no "the console's loop: $(echo "$log" | grep -a '^count=')"
 # the best of three readings each: the process before may still be taken apart (some 9 KB)
 best() { echo "${3:-$log}" | grep -a "^$1 RAM free" | sed -n "$2p" | tr -dc '0-9\n' | sort -n | tail -1; }
@@ -227,6 +227,27 @@ NewModifyProp, ModifyProp
 the picture and the memory as before
 END
 echo "$log" | grep -aq '^fields-rc=0' && ok "gcalls fields ends with status 0" || no "gcalls fields: $(echo "$log" | grep -a '^fields-rc')"
+# step 5: requesters, a window moved and sized, GetScreenDrawInfo, dos' variables
+while read -r t; do
+    echo "$log" | grep -aq "^gcalls: requests: $t ok\$" && ok "a window's requesters and place: $t" || no "a window's requesters and place: $t: $(echo "$log" | grep -a "^gcalls: requests: $t\|^ZINE: gcalls" | tail -2)"
+done <<'END'
+shown, REQSET
+its window holds still
+its gadget
+GACT_ENDGADGET ends it, what it lay on whole again
+the window's gadget again
+two of them, NOISYREQ
+an empty one
+MoveWindow, the drag bar
+WindowLimits, SizeWindow, the size gadget
+not with another over it; ChangeWindowBox
+the picture whole again
+GetScreenDrawInfo
+the memory as before
+SetVar, FindVar, GetVar, DeleteVar
+StrToLong, Cli
+END
+echo "$log" | grep -aq '^requests-rc=0' && ok "gcalls requests ends with status 0" || no "gcalls requests: $(echo "$log" | grep -a '^requests-rc')"
 echo "$log" | grep -aq '^zine-null-done' || no "the script did not reach its end"
 # audit 2026-12-24 ZINE-01: the same stray write without memory protection: the kernel's own sum finds it
 echo "$log" | grep -aq "^zine: Zenix's memory was changed while the Amiga program had the machine" &&

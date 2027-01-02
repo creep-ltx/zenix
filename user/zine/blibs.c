@@ -1146,9 +1146,105 @@ s32 c_Seek(u32 fh, s32 pos, s32 mode)
 }
 
 /* GetVar(name d1, buffer d2, size d3, flags d4) (-906) (the autodoc; the guest's is g_GetVar, gdos.c): with the whole machine
- * there are no local variables, a global one is ENV:'s file of that name, written by the program itself. Up to the first
+ * a local variable is one the program set (SetVar), a global one is ENV:'s file of that name, written by the program itself. Up to the first
  * newline unless GVF_BINARY_VAR (0x400), 0-ended unless GVF_DONT_NULL_TERM (0x800) goes with it; the characters stored, IoErr the
  * variable's size; -1 with 205 when there is none, 115 for a size of 0 (16.65) */
+/* the process's local variables (pr_LocalVars: struct LocalVar is a Node, lv_Flags 14, lv_Value 16, lv_Len 20): FindVar(name d1,
+ * type d2) (-918), SetVar(name d1, buffer d2, size d3, flags d4) (-900), DeleteVar(name d1, flags d2) (-912), as the autodocs say: a
+ * local one unless GVF_GLOBAL_ONLY (0x100), which is ENV:'s file */
+u32 c_DeleteFile(const char *name);
+static u32 *lvars(void)
+{
+    u32 *l = (u32 *)(EB(ZO_ExecBase_ThisTask, u32) + ZO_Process_pr_LocalVars);
+    if (((u8 *)l)[8 - ZO_Process_pr_LocalVars] != 13)       /* (NT_PROCESS) */
+        return 0;
+    if (!l[0])
+        l[0] = (u32)(l + 1), l[2] = (u32)l;
+    return l;
+}
+u32 *c_FindVar(const char *name, u32 type)
+{
+    u32 *l = lvars(), *v = l && name ? (u32 *)l[0] : 0;
+    for (; v && v[0]; v = (u32 *)v[0]) {
+        const char *a = *(const char **)((u8 *)v + 10), *b = name;
+        while (*a && zu_up1((u8)*a) == zu_up1((u8)*b))
+            a++, b++;
+        if (!*a && !*b && ((u8 *)v)[8] == (type & 0x7F))
+            return v;
+    }
+    Z.ioerr = 205;
+    return 0;
+}
+static u32 envfile(char *p, const char *name)
+{
+    u32 n = name ? slen(name) : 0;
+    if (!n || n + 5 > ZPATH)
+        return 0;
+    zmemcpy(p, "ENV:", 4);
+    zmemcpy(p + 4, name, n + 1);
+    return n;
+}
+u32 c_DeleteVar(const char *name, u32 fl)
+{
+    char p[ZPATH];
+    u32 *v = fl & 0x100 ? 0 : c_FindVar(name, fl & 0xFF);
+    if (v) {
+        *(u32 *)v[1] = v[0], *(u32 *)(v[0] + 4) = v[1];
+        zx_FreeMem((u32)v, *(u32 *)((u8 *)v + 24));
+        return (u32)-1;
+    }
+    return fl & 0x200 || !envfile(p, name) ? 0 : c_DeleteFile(p);
+}
+u32 c_SetVar(const char *name, const char *buf, s32 size, u32 fl)
+{
+    char p[ZPATH];
+    u32 n = envfile(p, name), len = !buf ? 0 : size < 0 ? slen(buf) : (u32)size, *l;
+    if (!buf || !n)
+        return n ? c_DeleteVar(name, fl) : 0;
+    if (fl & 0x100) {
+        u32 fh = c_Open(p, MODE_NEWFILE);
+        s32 got = fh ? (s32)c_Write(fh, buf, (s32)len) : -1;
+        if (fh)
+            c_Close(fh);
+        return got == (s32)len ? (u32)-1 : 0;
+    }
+    u32 all = 28 + len + 1 + n + 1, *v = (l = lvars()) ? (u32 *)zx_AllocMem(all, 1 << 16) : 0;
+    if (!v) {
+        Z.ioerr = 103;
+        return 0;
+    }
+    char *t = (char *)(v + 7);
+    zmemcpy(t, buf, len), zmemcpy(t + len + 1, name, n + 1);
+    if (c_FindVar(name, fl & 0xFF))     /* (buf may be its value) */
+        c_DeleteVar(name, (fl & 0xFF) | 0x200);
+    ((u8 *)v)[8] = (u8)(fl & 0x7F), *(u32 *)((u8 *)v + 10) = (u32)(t + len + 1);
+    v[4] = (u32)t, v[5] = len, v[6] = all;
+    v[0] = l[0], v[1] = (u32)l, *(u32 *)(l[0] + 4) = (u32)v, l[0] = (u32)v;
+    return (u32)-1;
+}
+/* StrToLong(string d1, value d2) (-816): the characters used, -1 when there is no number; Cli() (-492) */
+s32 c_StrToLong(const char *s, s32 *v)
+{
+    const char *p = s;
+    u32 x = 0;
+    while (p && (*p == ' ' || *p == '\t'))
+        p++;
+    int neg = p && *p == '-';
+    if (p && (*p == '-' || *p == '+'))
+        p++;
+    if (!p || *p < '0' || *p > '9')
+        return -1;
+    while (*p >= '0' && *p <= '9')
+        x = x * 10 + (u32)(*p++ - '0');
+    *v = (s32)(neg ? 0 - x : x);
+    return (s32)(p - s);
+}
+u32 c_Cli(void)
+{
+    u32 t = EB(ZO_ExecBase_ThisTask, u32);
+    return ((u8 *)t)[8] == 13 ? *(u32 *)(t + ZO_Process_pr_CLI) << 2 : 0;
+}
+
 s32 c_GetVar(const char *name, char *buf, s32 size, u32 fl)
 {
     char p[ZPATH];
@@ -1156,6 +1252,17 @@ s32 c_GetVar(const char *name, char *buf, s32 size, u32 fl)
     if (name && buf && size < 1) {
         Z.ioerr = 115;                  /* ERROR_BAD_NUMBER */
         return -1;
+    }
+    u32 *v = name && buf && !(fl & 0x100) ? c_FindVar(name, fl & 0xFF) : 0;     /* (not GVF_GLOBAL_ONLY) */
+    if (v) {
+        u32 len = v[5], k = 0;
+        int bin = (fl & 0x400) != 0, nul = !(bin && (fl & 0x800));
+        for (; k < len && k < (u32)(size - nul) && (bin || ((char *)v[4])[k] != '\n'); k++)
+            buf[k] = ((char *)v[4])[k];
+        if (nul)
+            buf[k] = 0;
+        Z.ioerr = len;
+        return (s32)k;
     }
     if (n && buf && n + 5 <= sizeof p && !(fl & 0x200)) {   /* GVF_LOCAL_ONLY */
         zmemcpy(p, "ENV:", 4);
@@ -4275,7 +4382,7 @@ F(DeleteFile); F(Rename); F(AudioBeginIO); F(AudioAbortIO); F(ConBeginIO); F(Con
 X(Supervisor); X(Disable); X(Enable); X(Forbid); X(Permit); X(SetSR); X(GetCC); X(CacheClearU); X(ColdReboot); X(Exit);
 X(SuperState); X(UserState);
 F(RawIOInit); F(RawMayGetChar); F(RawPutChar); F(CreateIORequest); F(DeleteIORequest); F(AddPort); F(RemPort);
-F(FindPort); F(IsInteractive); F(WaitForChar); F(GetVar); F(FRead); F(FWrite); F(GetProgramName); F(GetArgStr); F(ReadArgs); F(FreeArgs);
+F(FindPort); F(IsInteractive); F(WaitForChar); F(GetVar); F(StrToLong); F(Cli); F(SetVar); F(DeleteVar); F(FindVar); F(FRead); F(FWrite); F(GetProgramName); F(GetArgStr); F(ReadArgs); F(FreeArgs);
 F(AllocDosObject); F(FreeDosObject); F(OpenFont); F(CloseFont); F(SetFont); F(AskFont); F(TextLength); F(Text);
 F(Move); F(SetAPen); F(SetBPen); F(SetDrMd); F(RectFill); F(SetRast); F(SetChipRev); F(GetBitMapAttr);
 F(BestModeIDA); F(LockPubScreen); F(UnlockPubScreen); F(GetScreenData); F(AllocScreenBuffer); F(FreeScreenBuffer);
@@ -4340,7 +4447,7 @@ static const u16 dos_lvo[] = { 78, 42, 48, 54, 60, 132, 144, 198, 312, 342, 354,
     156, 222, 72, 216, 324, 330, 576, 534, 798, 858, 228, 234,
     84, 90, 96, 102, 108, 114, 126, 210, 192, 372, 378, 384, 390, 402, 420, 870, 876, 882, 468, 474, 498, 138,
     738, 654, 660, 666, 690, 684, 642, 648, 174, 240, 186, 180, 396, 306, 318, 336,
-    612, 618, 624, 630, 636, 606, 600, 594, 120, 204, 564, 558, 294, 300, 366, 942, 906, 504, 768 };
+    612, 618, 624, 630, 636, 606, 600, 594, 120, 204, 564, 558, 294, 300, 366, 942, 906, 504, 768, 816, 492, 900, 912, 918 };
 static void (*const dos_fn[])(void) = { zs_Rename, zs_Read, zs_Write, zs_Input, zs_Output, zs_IoErr, zx_Exit, zs_Delay,
     zs_FPutC, zs_FPuts, zs_VFPrintf, zs_Flush, zs_SetIoErr, zs_PutStr, zs_VPrintf, zs_Open, zs_Close, zs_Seek,
     zs_LoadSeg, zs_UnLoadSeg, zs_Execute, zs_DeleteFile, zs_IsInteractive, zs_FRead, zs_FWrite, zs_GetProgramName,
@@ -4353,7 +4460,7 @@ static void (*const dos_fn[])(void) = { zs_Rename, zs_Read, zs_Write, zs_Input, 
     zs_AssignLock, zs_AssignPath, zs_AssignPath, zs_AssignAdd, zs_RemAssignList, zs_SystemTagList,
     zs_GetProgramDir, zs_SetProgramDir, zs_CreateDir, zs_WaitForChar, zs_GetCurrentDirName, zs_SetCurrentDirName,
     zs_SelectInput, zs_SelectOutput, zs_SetVBuf, zs_WriteChars, zs_GetVar, zs_RunCommand,
-    zs_LoadSeg /* (NewLoadSeg: AmigaOS has no tags for it) */ };
+    zs_LoadSeg /* (NewLoadSeg: AmigaOS has no tags for it) */, zs_StrToLong, zs_Cli, zs_SetVar, zs_DeleteVar, zs_FindVar };
 static const u16 int_lvo[] = { 30, 792, 78, 210, 612, 198, 66, 252, 246, 606, 204, 72, 150, 270, 60, 300,
     510, 516, 426, 768, 774, 780,
     474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294, 282, 348, 330, 264, 702, 54, 126, 132,
