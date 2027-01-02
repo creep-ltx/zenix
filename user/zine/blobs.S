@@ -804,7 +804,14 @@ zb_putch:
     CF  zs_SetIntVector, c_SetIntVector, 2, %d0, %a1
     CF  zs_AddIntServer, c_AddIntServer, 2, %d0, %a1
     CF  zs_RemIntServer, c_RemIntServer, 2, %d0, %a1
-    CF  zs_AllocMem, zx_AllocMem, 2, %d0, %d1
+/* AllocMem leaves the block's address in a1 too, as the ROM's does (measured on 3.1 and 3.2.1, with and without MEMF_CLEAR):
+ * Phoenix fills its block through a1 (d29 16.73) */
+    CF  zs_AllocMem_c, zx_AllocMem, 2, %d0, %d1
+    .globl  zs_AllocMem
+zs_AllocMem:
+    bsr.s   zs_AllocMem_c
+    move.l  %d0,%a1
+    rts
     CF  zs_AllocAbs, c_AllocAbs, 2, %d0, %a1
     CFK zs_FreeMem, %d0/%a1, zx_FreeMem, 2, %a1, %d0
     CFK zs_AvailMem, %d1/%a0, c_AvailMem, 1, %d1
@@ -842,7 +849,15 @@ zb_putch:
     CF  zs_RawDoFmt, c_RawDoFmt, 4, %a0, %a1, %a2, %a3
     CFK zs_TypeOfMem, %d1/%a1, c_TypeOfMem, 1, %a1
     CF  zs_CopyMem, c_CopyMem, 3, %a0, %a1, %d0
-    CF  zs_AllocVec, c_AllocVec, 2, %d0, %d1
+/* the block in a0, 4 bytes before it in a1, as the ROM leaves them (zalloc step 23) */
+    CF  zs_AllocVec_c, c_AllocVec, 2, %d0, %d1
+    .globl  zs_AllocVec
+zs_AllocVec:
+    bsr.s   zs_AllocVec_c
+    move.l  %d0,%a0
+    move.l  %d0,%a1
+    subq.l  #4,%a1
+    rts
     CF  zs_FreeVec, c_FreeVec, 1, %a1
     CF  zs_AslAlloc, c_AslAlloc, 2, %d0, %a0
     CF  zs_AslAllocFile, c_AslAllocFile, 0
@@ -873,7 +888,12 @@ zb_putch:
     CF  zs_SetRGB4, c_SetRGB4, 5, %a0, %d0, %d1, %d2, %d3
     CF  zs_LoadRGB4, c_LoadRGB4, 3, %a0, %a1, %d0
     CFK zs_InitBitMap, %d0/%a0-%a1, c_InitBitMap, 4, %a0, %d0, %d1, %d2
-    CFK zs_AllocRaster, %d1, c_AllocRaster, 2, %d0, %d1
+    CFK zs_AllocRaster_c, %d1, c_AllocRaster, 2, %d0, %d1
+    .globl  zs_AllocRaster
+zs_AllocRaster:                         /* (the block in a1, as AllocMem) */
+    bsr.s   zs_AllocRaster_c
+    move.l  %d0,%a1
+    rts
     CFK zs_FreeRaster, %d0, c_FreeRaster, 3, %a0, %d0, %d1
     CF  zs_FreeBitMap, c_FreeBitMap, 1, %a0
     CF  zs_InitRastPort, c_InitRastPort, 1, %a1
@@ -994,6 +1014,11 @@ zs_AllocBitMap:
     CF  zs_SetVBuf, c_SetVBuf, 0
     CF  zs_WriteChars, c_WriteChars, 2, %d1, %d2
     CF  zs_GetVar, c_GetVar, 4, %d1, %d2, %d3, %d4
+    CF  zs_SetVar, c_SetVar, 4, %d1, %d2, %d3, %d4
+    CF  zs_DeleteVar, c_DeleteVar, 2, %d1, %d2
+    CF  zs_FindVar, c_FindVar, 2, %d1, %d2
+    CF  zs_StrToLong, c_StrToLong, 2, %d1, %d2
+    CF  zs_Cli, c_Cli, 0
     CFK zs_QBlit, %d0-%d1/%a0-%a1, c_QBlit, 1, %a1
     CFK zs_QBSBlit, %d0-%d1/%a0-%a1, c_QBSBlit, 1, %a1
     CF  zs_CurrentTime, c_CurrentTime, 2, %a0, %a1

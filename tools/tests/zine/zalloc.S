@@ -7,8 +7,11 @@
  * Then a pool (16.22): CreatePool(MEMF_CLEAR, 4096, 1024); 316 and 100 bytes from it lie next to each other in one
  * puddle (the second 320 bytes after the first: no bookkeeping between them), cleared; a long written 4 bytes before
  * the second (Signals' write) breaks nothing; 2000 bytes (above the threshold) come from elsewhere; all three freed,
- * a fourth taken, DeletePool; AvailMem as at the start. Steps 17-21. */
+ * a fourth taken, DeletePool; AvailMem as at the start. Steps 17-21.
+ * Step 22: AllocMem leaves the block in a1 too, as the ROM does (Phoenix uses it); step 23: AllocVec in a0, and 4 bytes less in a1. */
 #include "zt.i"
+#define LVO_AllocVec    -684
+#define LVO_FreeVec     -690
 #define LVO_CreatePool  -696
 #define LVO_DeletePool  -702
 #define LVO_AllocPooled -708
@@ -48,6 +51,9 @@
     tst.l   %d0
     beq     9f
     move.l  %d0,%a4
+    moveq   #22,%d6                 /* the block in a1 too, as the ROM's AllocMem leaves it (16.73) */
+    cmp.l   %a1,%a4
+    bne     8f
     move.l  #0x40000,%d0
     moveq   #MEMF_CHIP,%d1
     jsr     LVO_AllocMem(%a6)
@@ -93,6 +99,19 @@
     jsr     LVO_FreeMem(%a6)
     tst.l   %d6
     bne     9f
+    moveq   #64,%d0                 /* AllocVec: the block in a0, a1 4 bytes before it */
+    moveq   #1,%d1
+    jsr     LVO_AllocVec(%a6)
+    move.l  %a0,%d3
+    move.l  %a1,%d4
+    addq.l  #4,%d4
+    moveq   #23,%d6
+    cmp.l   %d0,%d3
+    bne     9f
+    cmp.l   %d0,%d4
+    bne     9f
+    move.l  %d0,%a1
+    jsr     LVO_FreeVec(%a6)
     move.l  #0x10000,%d0            /* MEMF_CLEAR */
     move.l  #4096,%d1
     move.l  #1024,%d2

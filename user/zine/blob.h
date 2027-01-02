@@ -150,6 +150,7 @@ void zb_screen_frame(void);
 void zb_screen_tick(void);
 void zb_lof_frame(void);
 void zb_screen_report(void);
+u32 zb_line(void);
 void zb_wait_lines(u32 n);
 void zb_waitblit(void);
 void zb_blank_view(void);

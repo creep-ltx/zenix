@@ -22,6 +22,9 @@ u32 zl_call(void *base, s32 lvo, u32 *r);
 #define STACK 4096
 #define LAYERINFO 104
 #define NOBACKFILL 1
+#define WFLG_INREQUEST 0x4000u
+#define IDCMP_REQSET 0x80u
+#define IDCMP_REQCLEAR 0x1000u
 #define RAWMOUSE 2                      /* IECLASS_RAWMOUSE */
 
 struct gstate G;
@@ -87,15 +90,16 @@ u8 *gx_dri_rp(u8 *rp) { (void)rp; return 0; }
 void gx_drew(u8 *rp, int x0, int y0, int x1, int y1) { (void)rp, (void)x0, (void)y0, (void)x1, (void)y1; }
 void gx_gdirty(struct gw *g, int x0, int y0, int x1, int y1) { (void)g, (void)x0, (void)y0, (void)x1, (void)y1; }
 u32 gx_now(void) { return T->n; }
-struct gw *gx_req_find(const struct gw *p, const u8 *r) { (void)p, (void)r; return 0; }
 
 /* ---- the windows ---- */
 struct tw {
     struct gw g;                        /* (first: ggad.c's) */
     struct tw *next;                    /* the one opened before it */
     u32 task;                           /* who opened it */
+    u32 size;                           /* this allocation */
     u32 save, savesz, p0;               /* what was under it; its screen's first plane then */
     s16 x, y;                           /* its place on the screen */
+    s16 px, py;                         /* where the frame was pressed */
     u8 bare;                            /* a window taken in for its gadgets: no frame, its RastPort the screen's */
     u8 act;                             /* the active one when last worked (its frame is drawn so) */
     u8 rel[32];                         /* for ggad.c: a GimmeZeroZero window's inside, in the window's own coordinates */
@@ -108,7 +112,7 @@ static struct ptr sp;                   /* the pointer's sprite, and the screen 
 static u32 spon;
 static u8 *Lay;
 volatile u8 tw_go;                      /* something to work (tintui.S looks at it) */
-static u8 busy, said_gt, said_bar;
+static u8 busy, said_gt, said_bar, said_on;
 static struct gw *drawn;                /* the window gx_rp was asked for last */
 
 static int screen_open(const u8 *s)
@@ -130,9 +134,26 @@ struct gw *gx_gw_of(u8 *w)              /* (none once its screen is closed: noth
     struct tw *t = find(w);
     return t && screen_open(t->g.scr) ? &t->g : 0;
 }
-struct gw *gx_req_gw(u8 *w, u8 *req, const u8 *gad)     /* (a Requester's gadgets are not here yet) */
+struct gw *gx_req_find(const struct gw *p, const u8 *r)     /* p's Requester r that is shown; r 0: any */
 {
-    return req && gad && P16(gad, GG_Type) & GTYP_REQGADGET ? 0 : gx_gw_of(w);
+    for (struct tw *t = list; t; t = t->next)
+        if (t->g.parent == p && (!r || t->g.req == r))
+            return &t->g;
+    return 0;
+}
+/* the gadget calls' window: the requester gad is in (a program may leave the req argument out), or req's, else w's; 0 for a
+ * requester's gadget while it is not shown (gintui.c has the same) */
+struct gw *gx_req_gw(u8 *w, u8 *req, const u8 *gad)
+{
+    struct gw *g = gx_gw_of(w);
+    for (struct tw *t = list; g && gad && t; t = t->next)
+        if (t->g.parent == g) {
+            const u8 *q = (const u8 *)P32(t->g.w, WD_FirstGadget);
+            for (int k = 0; q && k < 512; k++, q = (const u8 *)P32(q, GG_Next))
+                if (q == gad)
+                    return &t->g;
+        }
+    return !g || !gad || !(P16(gad, GG_Type) & GTYP_REQGADGET) || !req ? g : gx_req_find(g, req);
 }
 struct gw *gx_gw_rp(u8 *rp) { (void)rp; return drawn; }
 u16 gx_wpen(const struct gw *g, int i) { return g->pens[i]; }
@@ -143,7 +164,17 @@ u8 *gx_rp(struct gw *g)                 /* a RastPort of the library's own on th
     P32(R->rp, RP_Layer) = (u32)g->layer, P32(R->rp, RP_BitMap) = (u32)g->bm;
     return R->rp;
 }
-void gx_post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr) { T->idcmp(g->w, cls, (u16)code, (u16)qual, 0, iaddr); }
+void gx_post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr)
+{
+    if (g->parent) {                    /* a requester's: its window hears it, keys and the buttons only when it asks for them */
+        if (cls & (IDCMP_RAWKEY | IDCMP_VANILLAKEY | IDCMP_MOUSEBUTTONS | IDCMP_MENUPICK) && !(P16(g->req, RQ_Flags) & NOISYREQ))
+            return;
+        if (cls == IDCMP_GADGETUP && iaddr && P16(iaddr, GG_Activation) & GACT_ENDGADGET)
+            g->reqend = 1;
+        g = g->parent;
+    }
+    T->idcmp(g->w, cls, (u16)code, (u16)qual, 0, iaddr);
+}
 
 /* GadTools' gadgets: gt_is is nobody's here, and ggad.c leaves the marked ones out (GTYP_OUT) */
 int gt_is(const u8 *gad) { (void)gad; return 0; }
@@ -170,7 +201,7 @@ static u8 *scr_font(u8 *s)
 
 /* the screen's pens as its DrawInfo has them: SA_Pens (~0 ends), the missing ones the new look's; without them the old look, as
  * measured on 3.1 (libs/zscreen.c has the same) */
-static void pens(struct tw *t, const u8 *s)
+static void pens(u8 *dri, u16 *pn, const u8 *s)
 {
     static const u8 newlook[13] = { 0, 1, 1, 2, 1, 3, 1, 0, 2, 1, 2, 1, 1 }, old[13] = { 0, 1, 1, 1, 1, 1, 0, 0, 1, 0, 1, 1, 1 };
     const u16 *given = (const u16 *)P32(s, TT_PENS);
@@ -181,8 +212,8 @@ static void pens(struct tw *t, const u8 *s)
     if (n == 12)                        /* (no end: the array is gone) */
         n = 0;
     for (u32 i = 0; i < 13; i++)
-        t->pens[i] = yes ? i < n ? given[i] & 255 : newlook[i] : i == 7 ? 0 : old[i] ? line : on;
-    P32(t->dri, 18) = yes != 0;         /* DRIF_NEWLOOK */
+        pn[i] = yes ? i < n ? given[i] & 255 : newlook[i] : i == 7 ? 0 : old[i] ? line : on;
+    P32(dri, 18) = yes != 0;            /* DRIF_NEWLOOK */
 }
 
 static u8 *layer(struct tw *t, u32 x0, u32 y0, u32 x1, u32 y1, u32 keep)
@@ -223,6 +254,18 @@ static void under(struct tw *t, int back)
             if (n > 1)
                 d[n - 1] = (u8)((d[n - 1] & ~m1) | (p[n - 1] & m1));
         }
+}
+
+static void keep(struct tw *t)
+{
+    t->savesz = (((u32)(t->x + t->g.cw - 1) >> 3) - ((u32)t->x >> 3) + 1) * t->g.ch * t->g.depth;
+    if ((t->save = gx_alloc(t->savesz, MEMF_PUBLIC)))
+        under(t, 0);
+}
+/* is its screen open, with the BitMap it was drawn in? */
+static int there(const struct tw *t)
+{
+    return screen_open(t->g.scr) && P32(t->g.scr + SC_RastPort, RP_BitMap) == (u32)t->g.bm && P32(t->g.bm, ZO_BitMap_Planes) == t->p0;
 }
 
 int tw_any(void) { return list != 0; }
@@ -266,22 +309,22 @@ static int room(void)
     }
     return R != 0;
 }
-static struct tw *tw_new(u8 *w)
+static struct tw *tw_new(u8 *w, u32 more)
 {
     u8 *s = (u8 *)P32(w, WD_WScreen);
     if (!s || !screen_open(s) || !room())
         return 0;
-    struct tw *t = (struct tw *)gx_alloc(sizeof *t, MEMF_PUBLIC | MEMF_CLEAR);
+    struct tw *t = (struct tw *)gx_alloc(sizeof *t + more, MEMF_PUBLIC | MEMF_CLEAR);
     if (!t) {
         room_end();
         return 0;
     }
     struct gw *g = &t->g;
-    t->task = me();
+    t->task = me(), t->size = sizeof *t + more;
     g->w = w, g->scr = s, g->bm = (u8 *)P32(s + SC_RastPort, RP_BitMap), g->dri = t->dri, g->pens = t->pens;
     g->depth = P8(g->bm, ZO_BitMap_Depth) < 8 ? P8(g->bm, ZO_BitMap_Depth) : 8;
     t->p0 = P32(g->bm, ZO_BitMap_Planes);
-    pens(t, s);
+    pens(t->dri, t->pens, s);
     return t;
 }
 static void tw_free(struct tw *t)
@@ -289,7 +332,7 @@ static void tw_free(struct tw *t)
     layer_end(t->g.ilayer ? (u8 *)P32(t->g.irp, RP_Layer) : 0);
     layer_end(t->g.layer);
     freem(t->save, t->savesz);
-    freem((u32)t, sizeof *t);
+    freem((u32)t, t->size);
     room_end();
 }
 static void listed(struct tw *t)
@@ -306,10 +349,10 @@ static void listed(struct tw *t)
 static void finish(u8 *w, const u8 *nw, const u32 *tags)
 {
     s32 x = 0, y = 0, W = 0, H = 0, iw = 0, ih = 0;
-    u32 fl = 0, title = 0, gads = 0, stitle = 0, dpen = 255, bpen = 255, placed = nw != 0;
+    u32 fl = 0, title = 0, gads = 0, stitle = 0, dpen = 255, bpen = 255, placed = nw != 0, lim[4] = { 0, 0, 0, 0 };
     if (nw)
         x = S16(nw, 0), y = S16(nw, 2), W = S16(nw, 4), H = S16(nw, 6), dpen = P8(nw, 8), bpen = P8(nw, 9), fl = P32(nw, 14),
-        gads = P32(nw, 18), title = P32(nw, 26);
+        gads = P32(nw, 18), title = P32(nw, 26), lim[0] = P16(nw, 38), lim[1] = P16(nw, 40), lim[2] = P16(nw, 42), lim[3] = P16(nw, 44);
     for (const u32 *t = tags; t && t[0]; t += 2) {
         u32 d = t[1];
         if (t[0] == 2) {
@@ -339,11 +382,12 @@ static void finish(u8 *w, const u8 *nw, const u32 *tags)
         case 9: gads = d; break;
         case 0xB: title = d; break;
         case 0xC: stitle = d; break;
+        case 0xF: case 0x10: case 0x11: case 0x12: lim[t[0] - 0x80000072u] = d; break;
         case 0x13: iw = (s32)d; break;
         case 0x14: ih = (s32)d; break;
         }
     }
-    struct tw *t = tw_new(w);
+    struct tw *t = tw_new(w, 0);
     if (!t)
         return;
     struct gw *g = &t->g;
@@ -374,9 +418,7 @@ static void finish(u8 *w, const u8 *nw, const u32 *tags)
     if (x < 0) x = 0;
     if (y < 0) y = 0;
     t->x = (s16)x, t->y = (s16)y, g->cw = (u16)W, g->ch = (u16)H;
-    t->savesz = (((u32)(x + W - 1) >> 3) - ((u32)x >> 3) + 1) * (u32)H * g->depth;
-    if ((t->save = gx_alloc(t->savesz, MEMF_PUBLIC)))
-        under(t, 0);
+    keep(t);
     g->layer = layer(t, (u32)x, (u32)y, (u32)(x + W - 1), (u32)(y + H - 1), 0);
     u8 *il = g->layer && fl & WFLG_GIMMEZEROZERO ?
         layer(t, (u32)(x + bl), (u32)(y + bt), (u32)(x + W - 1 - br), (u32)(y + H - 1 - bb), 1) : 0;
@@ -401,6 +443,8 @@ static void finish(u8 *w, const u8 *nw, const u32 *tags)
     P32(w, WD_IFont) = (u32)f;
     P8(w, WD_BorderLeft) = (u8)bl, P8(w, WD_BorderTop) = (u8)bt, P8(w, WD_BorderRight) = (u8)br, P8(w, WD_BorderBottom) = (u8)bb;
     S16(w, WD_LeftEdge) = (s16)x, S16(w, WD_TopEdge) = (s16)y, P16(w, WD_Width) = (u16)W, P16(w, WD_Height) = (u16)H;
+    for (int i = 0; i < 4; i++)         /* (0: as it is opened) */
+        P16(w, WD_MinWidth + 2 * i) = (u16)(lim[i] ? lim[i] : i & 1 ? (u32)H : (u32)W);
     P16(w, WD_GZZWidth) = (u16)(W - bl - br), P16(w, WD_GZZHeight) = (u16)(H - bt - bb);
     P32(w, WD_Flags) = (fl & ~WFLG_WINDOWACTIVE) | (P32(w, WD_Flags) & WFLG_WINDOWACTIVE);
     P32(w, WD_Title) = title, P32(w, WD_ScreenTitle) = stitle;
@@ -492,7 +536,7 @@ static u32 tw_ev(const void *ie)
     if (!t)
         return 0;
     struct gw *g = &t->g;
-    u32 want = g->agad || g->press;
+    u32 want = g->agad || g->press || P32(w, WD_FirstRequest);
     for (u32 k = 0; k < R->ring.n && !want; k++)
         want = R->ring.e[k].w == (u32)w;
     if (!want && cls == RAWMOUSE && c == LMB)
@@ -553,7 +597,7 @@ void tw_frame(void)
 void tw_ptr_gone(void) { spon = 0; }
 
 /* ---- the program's own call: what was put aside ---- */
-static int fg_at(const struct tw *t, int x, int y)      /* 1 the close gadget, 2 another part of the frame, 0 neither */
+static int fg_at(const struct tw *t, int x, int y)      /* 1 the close gadget, 2 depth or zoom, 3 the drag bar, 4 the size gadget, 0 none */
 {
     const u8 *w = t->g.w;
     u32 fl = P32(w, WD_Flags);
@@ -561,15 +605,18 @@ static int fg_at(const struct tw *t, int x, int y)      /* 1 the close gadget, 2
     if (t->bare || x < 0 || y < 0 || x >= W || y >= H)
         return 0;
     if ((fl & WFLG_SIZEGADGET) && x >= W - BF_SIZE_W && y >= H - BF_SIZE_H)
-        return 2;
+        return 4;
     if (y < gh && gh > 6) {
         if ((fl & WFLG_CLOSEGADGET) && x < BF_CLOSE_W)
             return 1;
         if (x >= W - (fl & WFLG_DEPTHGADGET ? BF_WIDE_W : 0) - (fl & WFLG_HASZOOM ? BF_WIDE_W : 0))
             return 2;
     }
-    return (fl & WFLG_DRAGBAR) && y < bt ? 2 : 0;
+    return (fl & WFLG_DRAGBAR) && y < bt ? 3 : 0;
 }
+void tw_SizeWindow(u8 *w, s16 dx, s16 dy);
+void tw_MoveWindow(u8 *w, s16 dx, s16 dy);
+void tw_EndRequest(u8 *r, u8 *w);
 static void one(const struct tev *e)
 {
     struct tw *t = find((u8 *)e->w);
@@ -580,6 +627,14 @@ static void one(const struct tev *e)
     int x = e->x - t->x, y = e->y - t->y;
     u32 fl = P32(w, WD_Flags);
     S16(w, WD_MouseX) = (s16)x, S16(w, WD_MouseY) = (s16)y;
+    /* the newest requester has it all, but for the release of what the window holds, and its close gadget, which works as on
+     * AmigaOS; one not shown holds the window still */
+    if (P32(w, WD_FirstRequest) && !(e->code == (LMB | UP) && (g->agad || g->press || g->swallow)) && !(e->code == LMB && fg_at(t, x, y) == 1)) {
+        if (!(g = gx_req_find(g, (const u8 *)P32(w, WD_FirstRequest))))
+            return;
+        t = (struct tw *)g, x -= g->rx, y -= g->ry;
+        S16(g->w, WD_MouseX) = (s16)x, S16(g->w, WD_MouseY) = (s16)y;
+    }
     if (e->code == MOVE) {
         if (g->agad)
             gx_gad_motion(g, x, y, e->qual);
@@ -589,9 +644,9 @@ static void one(const struct tev *e)
         int f = fg_at(t, x, y);
         if (f) {
             gx_gad_end(g);
-            g->press = (u8)f;
+            g->press = (u8)f, t->px = e->x, t->py = e->y;
             if (f == 2 && !said_bar++)
-                gx_say("the program's windows stay where they are in this mode: the drag bar, the depth, zoom and size gadgets do nothing");
+                gx_say("a window's depth and zoom gadgets do nothing in this mode");
         } else if (gx_gad_button(g, 1, x, y, e->qual))
             g->swallow = 1;
         else
@@ -602,6 +657,10 @@ static void one(const struct tev *e)
         if (f) {
             if (f == 1 && fg_at(t, x, y) == 1)
                 gx_post(g, IDCMP_CLOSEWINDOW, 0, e->qual, 0);
+            else if (f == 3)            /* (moved when let go: no outline follows the pointer) */
+                tw_MoveWindow(w, (s16)(e->x - t->px), (s16)(e->y - t->py));
+            else if (f == 4)
+                tw_SizeWindow(w, (s16)(e->x - t->px), (s16)(e->y - t->py));
         } else if (!gx_gad_button(g, 0, x, y, e->qual) && !sw)
             gx_post(g, IDCMP_MOUSEBUTTONS, LMB | UP, e->qual, 0);
     } else if ((e->code & 0x7F) == RMB) {       /* (as binput.c) */
@@ -619,6 +678,8 @@ static void one(const struct tev *e)
         else
             gx_post(g, IDCMP_RAWKEY, e->code, e->qual, 0);
     }
+    if (g->parent && g->reqend)
+        tw_EndRequest(g->req, w);
 }
 static void work(void)
 {
@@ -635,7 +696,7 @@ static void work(void)
     while (tt_take(&R->ring, &e, task))
         one(&e), last = e.w;
     for (struct tw *t = list; t; t = t->next)   /* a string gadget ends with its window's turn */
-        if (t->task == task && !t->act && t->g.agad && t->g.amode == AM_STR && screen_open(t->g.scr))
+        if (t->task == task && !(t->g.parent ? (struct tw *)t->g.parent : t)->act && t->g.agad && t->g.amode == AM_STR && screen_open(t->g.scr))
             gx_gad_end(&t->g);
     struct tw *t = last ? find((u8 *)last) : 0;
     if (t)
@@ -687,11 +748,10 @@ u32 tw_waitport(u8 *port)
 }
 
 /* ---- Intuition's calls ---- */
-void tw_close(u8 *w)                    /* before the blob frees the Window */
+static void drop(struct tw *t)
 {
-    struct tw *t = find(w), **p = &list;
-    if (!t)
-        return;
+    struct tw **p = &list;
+    u8 *w = t->g.w;
     u16 i = irq_off();
     while (*p != t)
         p = &(*p)->next;
@@ -704,9 +764,26 @@ void tw_close(u8 *w)                    /* before the blob frees the Window */
         } else
             k++;
     irq_on(i);
-    if (t->save && screen_open(t->g.scr) && P32(t->g.scr + SC_RastPort, RP_BitMap) == (u32)t->g.bm && P32(t->g.bm, ZO_BitMap_Planes) == t->p0)
+    if (t->save && there(t))
         under(t, 1);
     tw_free(t);
+}
+static void req_close(struct gw *c)
+{
+    u8 *r = c->req;
+    gx_gad_end(c);
+    P16(r, RQ_Flags) &= (u16)~REQACTIVE;
+    P32(r, RQ_ReqLayer) = 0;
+    drop((struct tw *)c);
+}
+void tw_close(u8 *w)                    /* before the blob frees the Window */
+{
+    struct tw *t = find(w);
+    if (!t)
+        return;
+    for (struct gw *c; (c = gx_req_find(&t->g, 0)); )
+        req_close(c);
+    drop(t);
 }
 /* a bare window gets its first gadgets: a layer for what the library draws, the program's own RastPort stays the screen's */
 static void take_in(u8 *w)
@@ -714,7 +791,7 @@ static void take_in(u8 *w)
     struct tw *t = 0;
     for (u32 i = 0; w && !find(w) && i < *T->nwin && !t; i++)
         if (T->wins[i] == w)
-            t = tw_new(w);
+            t = tw_new(w, 0);
     if (!t)
         return;
     t->bare = 1, t->act = (P32(w, WD_Flags) & WFLG_WINDOWACTIVE) != 0;
@@ -767,11 +844,236 @@ void tw_RefreshWindowFrame(u8 *w)
     if (g && !((struct tw *)g)->bare)
         frame(g);
 }
-void tw_MoveWindow(u8 *w, s16 dx, s16 dy)       /* (a window with a frame stays where it is) */
+/* does a window opened later, or a requester, lie on the box? */
+static int covered(const struct tw *t, s32 x, s32 y, s32 W, s32 H)
 {
-    struct tw *t = find(w);
-    if (w && (!t || t->bare))
-        S16(w, WD_LeftEdge) += dx, S16(w, WD_TopEdge) += dy;
+    const u8 *w = t->g.w;
+    for (u32 i = 0; i < *T->nwin; i++) {
+        const u8 *o = T->wins[i];
+        if (o != w && P32(o, WD_WScreen) == (u32)t->g.scr && (s16)(P16(o, TT_WSEQ) - P16(w, TT_WSEQ)) > 0 &&
+            S16(o, WD_LeftEdge) < x + W && S16(o, WD_LeftEdge) + S16(o, WD_Width) > x &&
+            S16(o, WD_TopEdge) < y + H && S16(o, WD_TopEdge) + S16(o, WD_Height) > y)
+            return 1;
+    }
+    return gx_req_find(&t->g, 0) != 0;
+}
+static void blit(const u8 *s, s32 sx, s32 sy, u8 *d, s32 dx, s32 dy, s32 W, s32 H)
+{
+    GFX(-30, [A(0)] = (u32)s, [D(0)] = (u32)sx, [D(1)] = (u32)sy, [A(1)] = (u32)d, [D(2)] = (u32)dx, [D(3)] = (u32)dy, [D(4)] = (u32)W,
+        [D(5)] = (u32)H, [D(6)] = 0xC0, [D(7)] = 0xFF, [A(2)] = 0);
+}
+static void bounds(u8 *l, s32 x, s32 y, s32 W, s32 H)
+{
+    S16(l, LY_MinX) = (s16)x, S16(l, LY_MinX + 2) = (s16)y, S16(l, LY_MinX + 4) = (s16)(x + W - 1), S16(l, LY_MinX + 6) = (s16)(y + H - 1);
+}
+/* a window with a frame to another place and size, what is in it going with it. Nothing while another lies on it or would: their
+ * layers do not clip each other, and what each keeps of the screen would be wrong */
+static void place(struct tw *t, s32 x, s32 y, s32 W, s32 H)
+{
+    struct gw *g = &t->g;
+    u8 *w = g->w, *s = g->scr;
+    s32 bl = P8(w, WD_BorderLeft), bt = P8(w, WD_BorderTop), br = P8(w, WD_BorderRight), bb = P8(w, WD_BorderBottom);
+    s32 sw = P16(s, SC_Width), sh = P16(s, SC_Height), ow = g->cw, oh = g->ch;
+    W = W < bl + br + 8 ? bl + br + 8 : W, H = H < bt + bb + 4 ? bt + bb + 4 : H;
+    W = W > sw ? sw : W, H = H > sh ? sh : H;
+    x = x > sw - W ? sw - W : x, y = y > sh - H ? sh - H : y;
+    x = x < 0 ? 0 : x, y = y < 0 ? 0 : y;
+    int sized = W != ow || H != oh;
+    if ((!sized && x == t->x && y == t->y) || !there(t))
+        return;
+    if (covered(t, t->x, t->y, ow, oh) || covered(t, x, y, W, H)) {
+        if (!said_on++)
+            gx_say("a window that another one lies on stays where it is in this mode");
+        return;
+    }
+    u8 *tmp = t->save ? (u8 *)GFX(-918, [D(0)] = (u32)ow, [D(1)] = (u32)oh, [D(2)] = g->depth, [D(3)] = 0, [A(0)] = 0) : 0;    /* AllocBitMap */
+    if (!tmp)
+        return;
+    blit(g->bm, t->x, t->y, tmp, 0, 0, ow, oh);
+    under(t, 1);
+    freem(t->save, t->savesz);
+    t->x = (s16)x, t->y = (s16)y, g->cw = (u16)W, g->ch = (u16)H;
+    keep(t);
+    bounds(g->layer, x, y, W, H);
+    if (g->ilayer) {
+        bounds((u8 *)P32(g->irp, RP_Layer), x + bl, y + bt, W - bl - br, H - bt - bb);
+        bounds(t->rel, bl, bt, W - bl - br, H - bt - bb);
+    }
+    if (sized) {                        /* what was inside, pen 0 where it has grown */
+        u8 *rp = gx_rp(g);
+        c_SetAPen(rp, 0), c_RectFill(rp, 0, 0, (s16)(W - 1), (s16)(H - 1));
+        ow = (W < ow ? W : ow) - br, oh = (H < oh ? H : oh) - bb;
+    }
+    blit(tmp, 0, 0, g->bm, x, y, ow, oh);
+    GFX(-228, 0);
+    GFX(-924, [A(0)] = (u32)tmp);       /* FreeBitMap */
+    int grown = W > P16(w, WD_Width) || H > P16(w, WD_Height);
+    S16(w, WD_LeftEdge) = (s16)x, S16(w, WD_TopEdge) = (s16)y, P16(w, WD_Width) = (u16)W, P16(w, WD_Height) = (u16)H;
+    P16(w, WD_GZZWidth) = (u16)(W - bl - br), P16(w, WD_GZZHeight) = (u16)(H - bt - bb);
+    if (sized) {
+        frame(g);
+        gx_gads_draw(g, (u8 *)P32(w, WD_FirstGadget), -1);
+        gx_post(g, IDCMP_NEWSIZE, 0, 0, 0);
+    }
+    gx_post(g, IDCMP_CHANGEWINDOW, 0, 0, 0);
+    if (grown && !(P32(w, WD_Flags) & 0x20000))         /* WFLG_NOCAREREFRESH */
+        gx_post(g, IDCMP_REFRESHWINDOW, 0, 0, 0);
+}
+static s32 inlim(const u8 *w, s32 v, u32 lo, u32 hi)    /* (the limits hold only one with a size gadget, measured on 3.1: d57 23.61) */
+{
+    if (!(P32(w, WD_Flags) & WFLG_SIZEGADGET))
+        return v;
+    return v < P16(w, lo) ? P16(w, lo) : v > P16(w, hi) ? P16(w, hi) : v;
+}
+void tw_ChangeWindowBox(u8 *w, s16 x, s16 y, s16 W, s16 H)
+{
+    struct tw *t = (struct tw *)gx_gw_of(w);
+    if (!w || W < 1 || H < 1)
+        return;
+    W = (s16)inlim(w, W, WD_MinWidth, WD_MaxWidth), H = (s16)inlim(w, H, WD_MinHeight, WD_MaxHeight);
+    if (t && !t->bare) {
+        place(t, x, y, W, H);
+        return;
+    }
+    int sized = W != S16(w, WD_Width) || H != S16(w, WD_Height);        /* a bare one has only its numbers */
+    S16(w, WD_LeftEdge) = x, S16(w, WD_TopEdge) = y, S16(w, WD_Width) = W, S16(w, WD_Height) = H;
+    if (t)
+        t->x = x, t->y = y, t->g.cw = (u16)W, t->g.ch = (u16)H, bounds(t->g.layer, x, y, W, H);
+    if (sized)
+        T->idcmp(w, IDCMP_NEWSIZE, 0, 0, 0, 0);
+}
+void tw_MoveWindow(u8 *w, s16 dx, s16 dy)
+{
+    if (w)
+        tw_ChangeWindowBox(w, (s16)(S16(w, WD_LeftEdge) + dx), (s16)(S16(w, WD_TopEdge) + dy), S16(w, WD_Width), S16(w, WD_Height));
+}
+void tw_SizeWindow(u8 *w, s16 dx, s16 dy)
+{
+    if (w)
+        tw_ChangeWindowBox(w, S16(w, WD_LeftEdge), S16(w, WD_TopEdge), (s16)(S16(w, WD_Width) + dx), (s16)(S16(w, WD_Height) + dy));
+}
+u32 tw_WindowLimits(u8 *w, u16 a, u16 b, u16 c, u16 d)  /* 0: as it is; FALSE when one leaves the window's size out (it is not taken) */
+{
+    const u16 v[4] = { a, b, c, d };
+    u32 good = 1;
+    for (int i = 0; w && i < 4; i++) {
+        u16 now = P16(w, i & 1 ? WD_Height : WD_Width);
+        if (v[i] && (i < 2 ? v[i] > now : v[i] < now))
+            good = 0;
+        else if (v[i])
+            P16(w, WD_MinWidth + 2 * i) = v[i];
+    }
+    return good;
+}
+
+/* GetScreenDrawInfo (-690), FreeScreenDrawInfo (-696): a DrawInfo of its own for each that asks, with the pens the frames have */
+#define DRIALL (DRI_SIZEOF + 13 * 2)
+u32 tw_GetScreenDrawInfo(u8 *s)
+{
+    u8 *d = s ? (u8 *)gx_alloc(DRIALL, MEMF_PUBLIC | MEMF_CLEAR) : 0;
+    if (!d)
+        return 0;
+    u16 *pn = (u16 *)(d + DRI_SIZEOF), m = P16(s + SC_ViewPort, 32);    /* vp_Modes */
+    pens(d, pn, s);
+    pn[12] = 0xFFFF;
+    P16(d, 0) = 2, P16(d, 2) = 12, P32(d, 4) = (u32)pn, P32(d, 8) = (u32)scr_font(s);
+    P16(d, 12) = P8(P32(s + SC_RastPort, RP_BitMap), ZO_BitMap_Depth);
+    P16(d, 14) = m & 0x8000 ? 22 : m & 0x20 ? 11 : 44, P16(d, 16) = m & 4 ? 22 : 44;
+    return (u32)d;
+}
+void tw_FreeScreenDrawInfo(u8 *s, u8 *d) { (void)s, freem((u32)d, DRIALL); }
+
+/* ---- the program's own requesters: shown over their window by a tw of their own, whose Window (behind it) only the library sees.
+ * One without a size is an empty one that holds the window still; one with gadgets that cannot be shown is refused. ---- */
+void tw_InitRequester(u8 *r)
+{
+    for (u32 i = 0; r && i < RQ_SIZE; i++)
+        r[i] = 0;
+}
+static int req_open(u8 *r, struct tw *p)
+{
+    s32 x = S16(r, RQ_LeftEdge), y = S16(r, RQ_TopEdge), W = S16(r, RQ_Width), H = S16(r, RQ_Height), pw = p->g.cw, ph = p->g.ch;
+    u16 fl = P16(r, RQ_Flags);
+    if (fl & POINTREL)                  /* its middle at the pointer, plus RelLeft and RelTop */
+        x = T->x - p->x + S16(r, RQ_RelLeft) - W / 2, y = T->y - p->y + S16(r, RQ_RelTop) - H / 2;
+    W = W > pw ? pw : W, H = H > ph ? ph : H;   /* (inside the window) */
+    x = x + W > pw ? pw - W : x, y = y + H > ph ? ph - H : y;
+    x = x < 0 ? 0 : x, y = y < 0 ? 0 : y;
+    struct tw *t = there(p) ? tw_new(p->g.w, WD_SIZEOF) : 0;
+    if (!t)
+        return 0;
+    struct gw *g = &t->g;
+    u8 *w = (u8 *)(t + 1);
+    memcpy(w, p->g.w, WD_SIZEOF);
+    P32(w, WD_Flags) = WFLG_BORDERLESS | WFLG_WINDOWACTIVE | WFLG_RMBTRAP | (P32(w, WD_Flags) & WFLG_REPORTMOUSE);
+    P32(w, WD_BorderLeft) = 0, P32(w, WD_Title) = 0, P32(w, WD_FirstRequest) = 0;
+    P16(w, WD_Width) = (u16)W, P16(w, WD_Height) = (u16)H;
+    P32(w, WD_FirstGadget) = P32(r, RQ_ReqGadget);
+    g->w = w, g->parent = &p->g, g->req = r, g->rx = (s16)x, g->ry = (s16)y;
+    t->task = p->task, t->bare = t->act = 1;
+    t->x = (s16)(p->x + x), t->y = (s16)(p->y + y), g->cw = (u16)W, g->ch = (u16)H;
+    keep(t);
+    if (!(g->layer = layer(t, (u32)t->x, (u32)t->y, (u32)(t->x + W - 1), (u32)(t->y + H - 1), 1))) {
+        tw_free(t);
+        return 0;
+    }
+    P32(g->layer, 40) = (u32)p->g.w;
+    g->rp = (u8 *)P32(g->layer, 12);
+    P32(r, RQ_ReqLayer) = (u32)g->layer;
+    listed(t);
+    u8 *rp = gx_rp(g);
+    const u8 *im = (const u8 *)P32(r, fl & USEREQIMAGE ? RQ_ReqImage : RQ_ImageBMap);
+    if (fl & PREDRAWN) {
+        if ((im = (const u8 *)P32(r, RQ_ImageBMap)))
+            g_BltBitMapRastPort(im, 0, 0, rp, 0, 0, (s16)W, (s16)H, 0xC0);
+        return 1;
+    }
+    if (!(fl & 0x40))                   /* NOREQBACKFILL */
+        c_SetAPen(rp, P8(r, RQ_BackFill)), c_RectFill(rp, 0, 0, (s16)(W - 1), (s16)(H - 1));
+    if (fl & USEREQIMAGE && im)
+        gx_image(rp, im, 0, 0);
+    if (P32(r, RQ_ReqBorder))
+        c_DrawBorder(rp, (const u8 *)P32(r, RQ_ReqBorder), 0, 0);
+    if (P32(r, RQ_ReqText))
+        gx_itext(rp, (const u8 *)P32(r, RQ_ReqText), 0, 0);
+    gt_look((const u8 *)P32(r, RQ_ReqGadget));
+    gx_gads_draw(g, (u8 *)P32(r, RQ_ReqGadget), -1);
+    return 1;
+}
+u32 tw_Request(u8 *r, u8 *w)
+{
+    take_in(w);
+    struct gw *g = gx_gw_of(w);
+    if (!r || !g)
+        return 0;
+    if (P16(r, RQ_Flags) & REQACTIVE)
+        return 1;
+    gx_gad_end(g);
+    if (S16(r, RQ_Width) > 0 && S16(r, RQ_Height) > 0 ? !req_open(r, (struct tw *)g) : P32(r, RQ_ReqGadget) != 0)
+        return 0;
+    P32(r, RQ_RWindow) = (u32)w, P16(r, RQ_Flags) |= REQACTIVE;
+    P32(r, 0) = P32(w, WD_FirstRequest);        /* OlderRequest */
+    P32(w, WD_FirstRequest) = (u32)r;
+    P16(w, WD_ReqCount)++;
+    P32(w, WD_Flags) |= WFLG_INREQUEST;
+    gx_post(g, IDCMP_REQSET, 0, 0, 0);
+    return 1;
+}
+void tw_EndRequest(u8 *r, u8 *w)
+{
+    struct gw *g = gx_gw_of(w), *c;
+    for (u32 *p = g && r ? &P32(w, WD_FirstRequest) : 0; p && *p; p = (u32 *)*p)
+        if (*p == (u32)r) {
+            *p = P32(r, 0);
+            P16(w, WD_ReqCount)--;
+            if ((c = gx_req_find(g, r)))
+                req_close(c);
+            P16(r, RQ_Flags) &= (u16)~REQACTIVE;
+            if (!P32(w, WD_FirstRequest))
+                P32(w, WD_Flags) &= ~WFLG_INREQUEST;
+            gx_post(g, IDCMP_REQCLEAR, 0, 0, 0);
+            return;
+        }
 }
 
 extern void tz_Wait(void), tz_WaitPort(void), tz_GetMsg(void), tz_SetSignal(void), tz_CloseWindow(void);

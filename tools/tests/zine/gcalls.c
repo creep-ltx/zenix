@@ -2645,19 +2645,34 @@ static void check_windows(void)
     /* a window with nothing to see: as always, and the library is not loaded for it */
     u8 *w = wt_open(s, 10, 10, 100, 50, 8, 0x1800, 0, 0), *v;
     as_click(50, 30);
-    ok("window: a bare one", w && !wt_lib() && as_sum((u8 *)s) == was && *(u32 *)(w + 50) == s + 84 && wt_is(w, 8, 0) && wt_code == 0x68 && as_spr() == 0xB80, (u32)w, wt_cls);
+    ok("window: a bare one", w && *(u16 *)(w + 98) == 1 && !wt_lib() && as_sum((u8 *)s) == was && *(u32 *)(w + 50) == s + 84 && wt_is(w, 8, 0) && wt_code == 0x68 && as_spr() == 0xB80, (u32)w, wt_cls);
     while (wt_msg(w, 10)) ;
-    C(Int, -72, _r[A0] = (u32)w);
-
-    /* a title, the close gadget, a drag bar; a boolean gadget with a border and a text, a toggle with an image, a disabled one, one of GadTools' */
+    /* gadgets added to it load the library: its RastPort stays the screen's, they lie at the window's place */
     static s16 xy[] = { 0, 0, 39, 0, 39, 11, 0, 11, 0, 0 };
     static u8 bd[16], it[20];
-    static u16 im[20] __attribute__((aligned(4)));
     bd[4] = 1, bd[6] = 1, bd[7] = 5, *(u32 *)(bd + 8) = (u32)xy;
+    u8 *a = wt_g(0, -1, 20, 30, 40, 12, 0, 3, 1);
+    *(u32 *)(a + 18) = (u32)bd;
+    C(Int, -150, _r[A0] = (u32)w, _r[D0] = 0x48);       /* ModifyIDCMP */
+    u32 rv = C(Int, -438, _r[A0] = (u32)w, _r[A1] = (u32)a, _r[D0] = 0, _r[D1] = (u32)-1, _r[A2] = 0);  /* AddGList */
+    C(Int, -432, _r[A0] = (u32)a, _r[A1] = (u32)w, _r[A2] = 0, _r[D0] = (u32)-1);                       /* RefreshGList */
+    int good = wt_lib() && rv == 0 && *(u32 *)(w + 50) == s + 84 && wt_pix(s, 30, 40) == 1 && wt_pix(s, 69, 51) == 1;
+    as_click(40, 46);
+    ok("window: gadgets added to a bare one", good && wt_is(w, 0x40, (u32)a), rv, wt_cls);
+    C(Int, -72, _r[A0] = (u32)w);
+    for (int k = 0; k < 2; k++) {       /* (what is drawn into such a window stays) */
+        u32 *p = *(u32 **)((u8 *)s + 192 + 4 * k);
+        for (u32 i = 0; i < 2000; i++)
+            p[i] = i * 0x9E3779B9u + (u32)k;
+    }
+
+    /* a title, the close gadget, a drag bar; a boolean gadget with a border and a text, a toggle with an image, a disabled one, one of GadTools' */
+    static u16 im[20] __attribute__((aligned(4)));
     it[0] = 2, *(s16 *)(it + 4) = 4, *(s16 *)(it + 6) = 2, *(u32 *)(it + 12) = (u32)"OK";
     *(u16 *)(im + 2) = 16, im[3] = 4, im[4] = 1, *(u32 *)(im + 5) = (u32)(im + 10), ((u8 *)im)[14] = 1;
     im[10] = im[13] = 0xFFFF, im[11] = im[12] = 0x8001;
-    u8 *a = wt_g(0, 1, 20, 30, 40, 12, 0, 3, 1), *b = wt_g(1, 2, 80, 30, 16, 4, 4, 0x101, 1);
+    wt_g(0, 1, 20, 30, 40, 12, 0, 3, 1);
+    u8 *b = wt_g(1, 2, 80, 30, 16, 4, 4, 0x101, 1);
     u8 *d = wt_g(2, 3, 20, 50, 40, 12, 0x100, 1, 1), *e = wt_g(3, -1, 80, 50, 40, 12, 0, 1, 0x101);
     (void)d, (void)e;
     *(u32 *)(a + 18) = (u32)bd, *(u32 *)(a + 26) = (u32)it, *(u32 *)(b + 18) = (u32)im;
@@ -2675,7 +2690,8 @@ static void check_windows(void)
     ok("window: the pointer", as_spr() != 0xB80 && as_col(17) == 0xE44, as_spr(), as_col(17));
 
     wt_hold(50, 65, 52, 66);
-    int good = wt_is(w, 0x20, (u32)a), in = wt_pix(s, 60, 68);
+    good = wt_is(w, 0x20, (u32)a);
+    int in = wt_pix(s, 60, 68);
     u32 sig = 1u << (*(u8 **)(w + 86))[15], got = C(Sys, -318, _r[D0] = sig);      /* Wait: woken for the gadget */
     good = good && in == 3 && got == sig && wt_is(w, 0x40, (u32)a) && wt_pix(s, 60, 68) == 0 && *(s16 *)(w + 14) == 32 && *(s16 *)(w + 12) == 36;
     ok("window: GADGETDOWN, GADGETUP", good, wt_cls, (u32)in);
@@ -2704,7 +2720,7 @@ static void check_windows(void)
     *(u32 *)(g + 18) = 0;
     v = wt_open(s, 120, 90, 160, 90, 0x668, 0x140E, "Two", g);
     wt_msg(w, 3);
-    u32 rv = v ? *(u32 *)(v + 50) : 0;
+    rv = v ? *(u32 *)(v + 50) : 0;
     ((u8 *)rv)[25] = 2;
     C(Gfx, -324, _r[A1] = rv, _r[D0] = 0, _r[D1] = 0);
     good = v && *(u32 *)(v + 58) && wt_pix(s, 124, 101) == 2 && wt_pix(s, 123, 101) != 2 && wt_pix(s, 110, 35) == 0 && *(u32 *)((u8 *)Int + 52) == (u32)v;
@@ -2726,14 +2742,16 @@ static void check_windows(void)
     ok("window: the picture whole again", as_sum((u8 *)s) == was && as_runs() && as_spr() == 0xB80, as_sum((u8 *)s), was);
     m0 = C(Sys, -216, _r[D1] = 0);
 
-    /* gadgets added to a bare one: its RastPort stays the screen's, they lie at the window's place */
+    /* one smaller than its screen, now that the library is there: its own RastPort, what is drawn lies at its place */
     w = wt_open(s, 10, 12, 100, 50, 0x48, 0x1800, 0, 0);
     *(u32 *)(a + 0) = 0;
     rv = C(Int, -438, _r[A0] = (u32)w, _r[A1] = (u32)a, _r[D0] = 0, _r[D1] = (u32)-1, _r[A2] = 0);      /* AddGList */
     C(Int, -432, _r[A0] = (u32)a, _r[A1] = (u32)w, _r[A2] = 0, _r[D0] = (u32)-1);                       /* RefreshGList */
-    good = rv == 0 && *(u32 *)(w + 50) == s + 84 && wt_pix(s, 30, 42) == 1 && wt_pix(s, 69, 53) == 1;
+    good = rv == 0 && *(u32 *)(w + 50) != s + 84 && wt_pix(s, 30, 42) == 1 && wt_pix(s, 69, 53) == 1;
+    C(Gfx, -324, _r[A1] = *(u32 *)(w + 50), _r[D0] = 0, _r[D1] = 0);
+    good = good && wt_pix(s, 10, 12) == 1 && wt_pix(s, 11, 12) == 0;
     as_click(40, 48);
-    ok("window: gadgets added to a bare one", good && wt_is(w, 0x40, (u32)a), rv, wt_cls);
+    ok("window: a small one draws at its place", good && wt_is(w, 0x40, (u32)a), rv, wt_cls);
     C(Int, -72, _r[A0] = (u32)w);
     w = wt_open(s, 20, 30, 200, 100, 0x40, 0x100E, "Three", a);
     C(Int, -66, _r[A0] = s);            /* the screen first */
@@ -2767,6 +2785,10 @@ static void check_fields(void)
     u8 *w = wt_open(s, 20, 30, 200, 100, 0x478, 0x100E, "Fields", a), *v;
     if (!w)
         return;
+    as_tick = 0;
+    as_wait(50);
+    u32 fr = as_tick;
+    ok("fields: a frame for each WaitTOF", fr >= 49 && fr <= 51, fr, 0);
     as_click(95, 62);                   /* in the text's box, behind its end */
     int good = wt_is(w, 0x20, (u32)a), cur = wt_pix(s, 81, 61);
     as_key(0x32, 0);                    /* x */
@@ -2835,6 +2857,130 @@ static void check_fields(void)
     pr("gcalls: fields end\n", 0, 0, 0);
 }
 
+/* "requests": requesters of the program's own, a window moved and sized, GetScreenDrawInfo; dos' variables and StrToLong */
+static int rq_quiet(u8 *w, int x, int y) { as_click(x, y); return !wt_msg(w, 45); }
+static void check_requests(void)
+{
+    u32 s = wt_begin(), was = as_sum((u8 *)s), m0 = 0;
+    static u32 r1[28], r2[28], lp[2];
+    static s16 xy[] = { 1, 1, 98, 1, 98, 48, 1, 48, 1, 1 };
+    static u8 bd[16], it[20];
+    char buf[32];
+    u8 *w = 0, *v;
+    for (int round = 0; round < 2; round++) {           /* (the second only for the memory) */
+        u8 *a = wt_g(0, -1, 20, 30, 40, 12, 0, 1, 1), *c = wt_g(1, 2, 10, 10, 30, 12, 0, 3, 0x1001), *e = wt_g(2, -1, 60, 30, 30, 12, 0, 5, 0x1001);
+        if (round)
+            m0 = C(Sys, -216, _r[D1] = 0);
+        w = wt_open(s, 20, 30, 200, 100, 0x20016EE, 0x100F, "Requests", a);
+        if (!w)
+            return;
+        u32 rp = *(u32 *)(w + 50), sum = as_sum((u8 *)s);
+        bd[4] = 1, bd[7] = 5, *(u32 *)(bd + 8) = (u32)xy, it[0] = 3, *(s16 *)(it + 4) = 12, *(s16 *)(it + 6) = 34, *(u32 *)(it + 12) = (u32)"Well?";
+        C(Int, -138, _r[A0] = (u32)r1);                 /* InitRequester */
+        C(Int, -138, _r[A0] = (u32)r2);
+        s16 *q = (s16 *)r1;
+        q[2] = 50, q[3] = 20, q[4] = 100, q[5] = 50, r1[4] = (u32)c, r1[5] = (u32)bd, r1[6] = (u32)it, ((u8 *)r1)[30] = 2;
+        u32 yes = C(Int, -240, _r[A0] = (u32)r1, _r[A1] = (u32)w);              /* Request */
+        int good = (u16)yes == 1 && wt_is(w, 0x80, 0) && *(u32 *)(w + 36) == (u32)r1 && q[14] & 0x2000 && r1[8] && r1[18] == (u32)w && *(u32 *)(w + 24) & 0x4000;
+        int px = wt_pix(s, 70, 50), ln = wt_pix(s, 71, 51), n3 = 0;
+        for (int y = 84; y < 92; y++)
+            for (int x = 82; x < 122; x++)
+                n3 += wt_pix(s, x, y) == 3;
+        if (round) {
+            C(Int, -120, _r[A0] = (u32)r1, _r[A1] = (u32)w);
+            C(Int, -72, _r[A0] = (u32)w);
+            break;
+        }
+        ok("requests: shown, REQSET", good && px == 2 && ln == 1 && n3 > 20, yes, (u32)n3);
+        good = rq_quiet(w, 50, 65) && rq_quiet(w, 130, 95);
+        as_click(28, 35);               /* but for its close gadget, as on AmigaOS */
+        good = good && wt_is(w, 0x200, 0);
+        as_key(0x20, 0);
+        ok("requests: its window holds still", good && !wt_msg(w, 40), wt_cls, wt_ia);
+        as_click(90, 65);
+        ok("requests: its gadget", wt_is(w, 0x20, (u32)c) && wt_is(w, 0x40, (u32)c) && !wt_msg(w, 3), wt_cls, wt_ia);
+        as_click(140, 85);
+        good = wt_is(w, 0x40, (u32)e) && wt_is(w, 0x1000, 0) && !*(u32 *)(w + 36) && !(q[14] & 0x2000) && !(*(u32 *)(w + 24) & 0x4000);
+        ok("requests: GACT_ENDGADGET ends it, what it lay on whole again", good && as_sum((u8 *)s) == sum, wt_cls, as_sum((u8 *)s));
+        as_click(50, 65);
+        ok("requests: the window's gadget again", wt_is(w, 0x40, (u32)a), wt_cls, wt_ia);
+
+        q[14] = 4;                      /* NOISYREQ, and a second one over it */
+        ((s16 *)r2)[2] = 60, ((s16 *)r2)[3] = 30, ((s16 *)r2)[4] = 30, ((s16 *)r2)[5] = 20, ((u8 *)r2)[30] = 3;
+        C(Int, -240, _r[A0] = (u32)r1, _r[A1] = (u32)w);
+        C(Int, -240, _r[A0] = (u32)r2, _r[A1] = (u32)w);
+        good = wt_is(w, 0x80, 0) && wt_is(w, 0x80, 0) && r2[0] == (u32)r1 && wt_pix(s, 85, 65) == 3 && rq_quiet(w, 85, 65);
+        C(Int, -120, _r[A0] = (u32)r2, _r[A1] = (u32)w);        /* EndRequest */
+        good = good && wt_is(w, 0x1000, 0) && *(u32 *)(w + 36) == (u32)r1;
+        as_click(130, 95);
+        good = good && wt_is(w, 8, 0) && wt_code == 0x68 && wt_is(w, 8, 0);
+        as_key(0x20, 0);
+        good = good && wt_is(w, 0x400, 0);
+        while (wt_msg(w, 10)) ;
+        C(Int, -120, _r[A0] = (u32)r1, _r[A1] = (u32)w);
+        ok("requests: two of them, NOISYREQ", good && wt_is(w, 0x1000, 0) && as_sum((u8 *)s) == sum, wt_cls, as_sum((u8 *)s));
+        C(Int, -138, _r[A0] = (u32)r2);
+        yes = C(Int, -240, _r[A0] = (u32)r2, _r[A1] = (u32)w);
+        good = (u16)yes && wt_is(w, 0x80, 0) && as_sum((u8 *)s) == sum && rq_quiet(w, 50, 65);
+        C(Int, -120, _r[A0] = (u32)r2, _r[A1] = (u32)w);
+        as_click(50, 65);
+        ok("requests: an empty one", good && wt_is(w, 0x1000, 0) && wt_is(w, 0x40, (u32)a), yes, wt_cls);
+
+        ((u8 *)rp)[25] = 3;
+        C(Gfx, -306, _r[A1] = rp, _r[D0] = 150, _r[D1] = 70, _r[D2] = 155, _r[D3] = 72);
+        C(Int, -168, _r[A0] = (u32)w, _r[D0] = 30, _r[D1] = 20);                /* MoveWindow */
+        good = wt_is(w, 0x2000000, 0) && !wt_msg(w, 3) && *(s16 *)(w + 4) == 50 && *(s16 *)(w + 6) == 50 && wt_pix(s, 50, 50) == 2 && wt_pix(s, 200, 120) == 3;
+        as_click(80, 85);
+        good = good && wt_is(w, 0x40, (u32)a) && *(s16 *)(w + 14) == 30;
+        wt_hold(140, 55, 130, 40);      /* by the drag bar; further than it can go: as far as it can */
+        good = good && wt_is(w, 0x2000000, 0) && *(s16 *)(w + 4) == 40 && *(s16 *)(w + 6) == 35 && wt_pix(s, 190, 105) == 3;
+        C(Int, -168, _r[A0] = (u32)w, _r[D0] = 900, _r[D1] = (u32)-900);
+        ok("requests: MoveWindow, the drag bar", good && wt_is(w, 0x2000000, 0) && *(s16 *)(w + 4) == 120 && *(s16 *)(w + 6) == 0 && wt_pix(s, 270, 70) == 3, (u32)*(s16 *)(w + 4), (u32)*(s16 *)(w + 6));
+        yes = C(Int, -318, _r[A0] = (u32)w, _r[D0] = 120, _r[D1] = 60, _r[D2] = 260, _r[D3] = 20);      /* WindowLimits: the last one leaves it out */
+        good = !yes && *(u16 *)(w + 16) == 120 && *(u16 *)(w + 18) == 60 && *(u16 *)(w + 20) == 260 && *(u16 *)(w + 22) == 100;
+        C(Int, -288, _r[A0] = (u32)w, _r[D0] = (u32)-150, _r[D1] = (u32)-20);   /* SizeWindow: no smaller than 120 */
+        good = good && wt_is(w, 2, 0) && *(u16 *)(w + 8) == 120 && *(u16 *)(w + 10) == 80 && wt_is(w, 0x2000000, 0) && !wt_msg(w, 3) && wt_pix(s, 239, 79) == 1;
+        wt_hold(235, 76, 255, 86);      /* by its gadget */
+        good = good && wt_is(w, 2, 0) && *(u16 *)(w + 8) == 140 && *(u16 *)(w + 10) == 90 && wt_is(w, 0x2000000, 0) && wt_is(w, 4, 0) && wt_pix(s, 259, 89) == 1;
+        ok("requests: WindowLimits, SizeWindow, the size gadget", good && wt_pix(s, 145, 35) == 0, (u32)*(u16 *)(w + 8), wt_cls);
+        v = wt_open(s, 200, 50, 60, 60, 0x8, 0x1000, "Over", 0);
+        C(Int, -168, _r[A0] = (u32)w, _r[D0] = (u32)-30, _r[D1] = 0);
+        good = v && !wt_msg(w, 3) && *(s16 *)(w + 4) == 120;
+        C(Int, -72, _r[A0] = (u32)v);
+        C(Int, -486, _r[A0] = (u32)w, _r[D0] = 10, _r[D1] = 15, _r[D2] = 130, _r[D3] = 70);     /* ChangeWindowBox */
+        ok("requests: not with another over it; ChangeWindowBox", good && wt_is(w, 2, 0) && *(s16 *)(w + 4) == 10 && *(u16 *)(w + 8) == 130 && wt_pix(s, 139, 84) == 1, (u32)*(s16 *)(w + 4), wt_cls);
+        while (wt_msg(w, 10)) ;
+        C(Int, -72, _r[A0] = (u32)w);
+        as_wait(2);
+        ok("requests: the picture whole again", as_sum((u8 *)s) == was, as_sum((u8 *)s), was);
+
+        const u8 *d = (const u8 *)C(Int, -690, _r[A0] = s);     /* GetScreenDrawInfo */
+        const u16 *pn = d ? *(const u16 *const *)(d + 4) : 0;
+        u32 pw = C(Sys, -198, _r[D0] = 16, _r[D1] = 1);
+        good = d && *(const u16 *)d >= 1 && *(const u16 *)(d + 2) >= 9 && pn[*(const u16 *)(d + 2)] == 0xFFFF && pn[2] == 1 && pn[3] == 2 && *(const u32 *)(d + 8) && *(const u16 *)(d + 12) == 2;
+        C(Sys, -210, _r[A1] = pw, _r[D0] = 16);
+        C(Int, -696, _r[A0] = s, _r[A1] = (u32)d);
+        ok("requests: GetScreenDrawInfo", good, (u32)d, d ? *(const u16 *)(d + 2) : 0);
+    }
+    ok("requests: the memory as before", m0 == C(Sys, -216, _r[D1] = 0), m0, C(Sys, -216, _r[D1] = 0));
+
+    u32 yes = C(Dos, -900, _r[D1] = (u32)"zvar", _r[D2] = (u32)"one two", _r[D3] = (u32)-1, _r[D4] = 0);        /* SetVar, a local one */
+    const u8 *lv = (const u8 *)C(Dos, -918, _r[D1] = (u32)"ZVAR", _r[D2] = 0);          /* FindVar */
+    u32 n = C(Dos, -906, _r[D1] = (u32)"zvar", _r[D2] = (u32)buf, _r[D3] = 32, _r[D4] = 0), io = C(Dos, -132);
+    int good = yes && lv && *(const u32 *)(lv + 20) == 7 && n == 7 && io == 7 && wt_str(buf, "one two");
+    C(Dos, -900, _r[D1] = (u32)"zvar", _r[D2] = (u32)"longer than that", _r[D3] = 6, _r[D4] = 0);
+    good = good && C(Dos, -906, _r[D1] = (u32)"zvar", _r[D2] = (u32)buf, _r[D3] = 4, _r[D4] = 0) == 3 && wt_str(buf, "lon") && C(Dos, -132) == 6;
+    C(Dos, -900, _r[D1] = (u32)"zvar", _r[D2] = (u32)"env", _r[D3] = (u32)-1, _r[D4] = 0x100);      /* and a global one of the same name */
+    good = good && C(Dos, -912, _r[D1] = (u32)"zvar", _r[D2] = 0) && !C(Dos, -918, _r[D1] = (u32)"zvar", _r[D2] = 0) &&
+           C(Dos, -906, _r[D1] = (u32)"zvar", _r[D2] = (u32)buf, _r[D3] = 32, _r[D4] = 0) == 3 && wt_str(buf, "env");
+    ok("requests: SetVar, FindVar, GetVar, DeleteVar", good, n, io);
+    n = C(Dos, -816, _r[D1] = (u32)" -1234x", _r[D2] = (u32)lp);        /* StrToLong */
+    u32 no = C(Dos, -816, _r[D1] = (u32)"x1", _r[D2] = (u32)(lp + 1));
+    ok("requests: StrToLong, Cli", n == 6 && lp[0] == (u32)-1234 && no == (u32)-1 && !lp[1] && C(Dos, -492), n, lp[0]);
+    wt_end(s);
+    pr("gcalls: requests end\n", 0, 0, 0);
+}
+
 int gmain(void)
 {
     __asm__ volatile("move.l 4.w,%0" : "=a"(Sys));
@@ -2843,7 +2989,7 @@ int gmain(void)
     Gfx = (void *)C(Sys, -552, _r[A1] = (u32)"graphics.library");
     if (!Dos || !Int || !Gfx)
         return 20;
-    const u8 *as = (const u8 *)C(Dos, -534);            /* GetArgStr: "over", "ask", "window", "draw", "patch", "view", "take" or nothing */
+    const u8 *as = (const u8 *)C(Dos, -534);            /* GetArgStr: "over", "ask", "window", "fields", "requests", "draw", "patch", "view", "take" or nothing */
     if (as && as[0] == 'o') {
         check_onepic();
         check_over();
@@ -2860,6 +3006,10 @@ int gmain(void)
     }
     if (as && as[0] == 'w') {
         check_windows();
+        return 0;
+    }
+    if (as && as[0] == 'r' && as[1] == 'e') {
+        check_requests();
         return 0;
     }
     if (as && as[0] == 'f') {

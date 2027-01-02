@@ -3171,7 +3171,7 @@ Nineteen more Aminet demos were run (2027-01-01, FS-UAE). Black or garbled on Am
 Tjo. PartyMassacre shows its text in ZINE and nothing on AmigaOS.
 Stonehenge 2017's parts P1-P5 and First Contact's main part run to their end (return code 0), P6 to its credits.
 
-### 16.73 windows, buttons and questions (design, 2027-01-02; approved the same day, docs/decisions.md; steps 1 to 4 built)
+### 16.73 windows, buttons and questions (design, 2027-01-02; approved the same day, docs/decisions.md; steps 1 to 6 built)
 
 **Why.** A dozen of the tried programs stop at, or go on without, something Intuition draws: Tear Down The Wall, Mindwarp,
 Liga3, Manos, Cosmic Pirates, The Tale of Sir Henry, Nat-Kicker, E11-Smart, xiii-Oxy, vnt-fa, HeliOS's preferences. They open a screen of
@@ -3332,7 +3332,6 @@ xiii-Oxy does not fit the emulated A1200's memory in one piece, with the build b
 
 **Built: step 4** (2027-01-02): string and proportional gadgets, `ActivateGadget`, `ModifyProp`, `NewModifyProp`. `ggad.c` does them as in the window mode
 (typing, Return, Tab to the next, Right Amiga+X and Q, numbers; a knob dragged, a page for a click beside it, FOLLOWMOUSE); `twin.c` gives the calls.
-Steps 5 and 6 are not built.
 - **`ActivateGadget` answers 0** unless the window is the active one, the gadget is an enabled string gadget and no other is held, as its autodoc says (the
   window mode does not look at the window).
 - **A string gadget ends when its window is no longer the active one**, without a message.
@@ -3344,6 +3343,56 @@ something to see: Tankkk has its window's frame, title and pointer now and its t
 stops at `SizeWindow` (step 5) as before. The other 13 do not load the library, and end and look as before
 (AGA_Puzzle black and Phoenix crashing, as before). New ones: Frontiera shows its star map with the two scroll bars in its window's border;
 Gladiator's question about its fonts is asked; UPaint3 stops at `InitRequester` (step 5). **Never run on the A1200.**
+
+**What AllocMem leaves in the registers** (2027-01-02). Phoenix (1995) writes 3 KB through a1 after `AllocMem`. The ROM's leaves the block there, with
+every size and attribute tried (measured with a small program on 3.1 and 3.2.1); ZINE left what its C code had last, so the 3 KB went somewhere in
+ZINE or the program. What that broke depended on where things lay: a crash in one build, a machine that started again now and then in the next.
+`AllocMem` now leaves the block in a1, `AllocVec` leaves it in a0 and 4 bytes less in a1, as the ROM's, in the window mode too: 20 bytes of zine.blob.
+`zalloc` checks both. Phoenix shows its textured walls and ended by itself in six runs of six; before, 18 runs of 18 crashed or started the machine again.
+
+**Built: step 5** (2027-01-02): `InitRequester`, `Request`, `EndRequest`, `MoveWindow`, `SizeWindow`, `ChangeWindowBox`, `WindowLimits`, `GetScreenDrawInfo`,
+`FreeScreenDrawInfo`, in `twin.c`. In the blob, dos `SetVar`, `FindVar`, `DeleteVar` (the program's local variables; a global one is the file in ENV:),
+`StrToLong` and `Cli`; `GetVar` looks at the local ones first.
+- **A requester is drawn in a layer of its own** over its window, and what it lies on is kept. It is kept inside the window. The newest one gets all input;
+  the window hears keys and buttons only with NOISYREQ. GACT_ENDGADGET ends it. One without a size only holds the window still. When there is no memory
+  to show it, `Request` answers FALSE. GadTools gadgets in one are left out, as in a window.
+- **Moving and sizing take the contents along.** They do nothing while a later window or a requester lies on the window or would (said once), as layers of
+  two windows do not clip each other. The window stays on its screen; NEWSIZE, CHANGEWINDOW and, when it grew, REFRESHWINDOW are sent. The limits hold
+  only for a window with a size gadget (23.61).
+- **The drag bar and the size gadget work** (the design said they would not: it came almost free): the window goes where the mouse button is
+  let go, no outline is drawn. The depth and zoom gadgets do nothing, which is said once.
+- **`GetScreenDrawInfo`** makes a DrawInfo for each call (version 2, 12 pens: those the frames have), `FreeScreenDrawInfo` frees it.
+
+*Size:* tintui.library 43,528 bytes (39,080), zine.blob 189,712 (188,376; all but 20 bytes of it the dos calls). *Verified* in FS-UAE: `gcalls requests`
+in `tools/zine-emu-test.sh` (15 checks). **Never run on the A1200.**
+
+**Built: step 6** (2027-01-02): the programs side by side with AmigaOS 3.2.1 (68030, a clean installation), and what that and a 68040 and 68060 showed.
+
+| Program | ZINE and AmigaOS |
+|---|---|
+| Liga3, Frontiera, E11-Smart's alert | the same picture |
+| Analyzer | the same but for its list's rows (9 lines apart, 11 on AmigaOS); "best1" typed into its file requester's name field, the same in both |
+| Mindwarp, thewall, UPaint3, AlphaQuad | their window is on the Workbench: black in ZINE |
+| Manos | ends with 20: it wants reqtools.library |
+| Nat-Kicker | runs its parts and shows its clouds in ZINE; on AmigaOS only its notes in a window on the Workbench were caught; not compared further |
+
+- **Mindwarp and thewall wait behind a window nobody sees.** Mindwarp's launcher waits for a pick from its menu, thewall's for its "Demo!" button, a GadTools
+  one. A Workbench, GadTools' gadgets and menus are outside this section, so they stay as they are; ZINE now says once after the program that it
+  opened a window on the Workbench, which this mode has not.
+- **A window smaller than its screen has its own RastPort** and is drawn at its place also when it has no frame and no gadgets, once tintui.library is there
+  (Analyzer's requester cleared the whole screen). The library is never loaded for that.
+- **A window has its DetailPen and BlockPen**, the screen's for 255: an old proportional gadget is drawn with them (Analyzer's scroll bars were all dark).
+- **The close gadget works under a requester**, as on AmigaOS. `AllocRaster` leaves the block in a1 as `AllocMem` does; `regs_check.py` looks at that too.
+- **`WaitTOF` could be over in the middle of the frame.** ZINE read the beam's line in two halves; when line 255 ended between them it saw line 0. On an
+  emulated 68040 30 calls took 16 frames, and the 68060 failed the same checks (clicks and keys came too late for the test). The same reading was in
+  `VBeamPos`, `WaitBOVP`, `WaitBlit`, `Delay` and the disk's time limit. They share one now (`zb_line`), which looks again at such a line. This is older than
+  16.73 and holds for every program with one task.
+
+*The programs again*: 26 that open windows or screens, against the pictures of the builds before. 11 are the same to the pixel; the others' pictures move or
+are drawn at random, and three of them were looked at (Frontiera, Diamonds, Nat-Kicker: another moment or another star map).
+
+*Size:* zine.blob 189,948 bytes (189,712), tintui.library 43,572 (43,528). *Verified* in FS-UAE: `gcalls window` (18 checks), `fields` (8) and `requests` (15) on
+the 68020, 68040 and 68060; `tools/zine-emu-test.sh` (252 passes) and ZINE's other tests. **Never run on the A1200.**
 
 ## 17. Questions for the owner (what ZINE should be)
 
