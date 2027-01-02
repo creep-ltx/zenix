@@ -3296,8 +3296,10 @@ tests one pointer more. `FreeSprite(0)` clears the sprite's place, `SetPointer` 
 `tools/zine-emu-test.sh` (events by IND_WRITEEVENT from a vertical blank server; the planes' sum, the sprite's words, the colours and which list runs
 checked; free memory the same after as before), and there zcalls and znext with the file taken away, answered as before;
 `gcalls ask me` in `tools/zine-input-test.sh` (a typed Left Amiga+V, the emulated mouse button, Ctrl+Esc with a question up). *Seen by hand:*
-the same on the ECS A3000; E11-Smart's warning alert, answered with the left button: the demo goes on, and stops at dos `NewLoadSeg`, which this mode
-lacks. Mindwarp is black as before (it is for step 3). **Never run on the A1200.**
+the same on the ECS A3000; E11-Smart's warning alert, answered with the left button: the demo goes on (it stopped at dos `NewLoadSeg` first: below). Mindwarp is black as before (it is for step 3). **Never run on the A1200.**
+
+**dos `NewLoadSeg`** (-768, 2027-01-02) answers as `LoadSeg` (AmigaOS has no tags for it): 8 bytes of zine.blob. E11-Smart loads its second part with it
+and runs on (seen on the emulated A1200). `zexec` checks it.
 
 ## 17. Questions for the owner (what ZINE should be)
 

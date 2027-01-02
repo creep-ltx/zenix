@@ -12,6 +12,7 @@
  *   9  "zpart hand": a part that puts another segment list in cli_Module, as a decruncher does: DOSTRUE, 0
  *  10  SystemTagList (16.28): "zpart >NIL: one x": 5, its return code; "nosuchpart x": -1
  *  11  RunCommand (16.70): LoadSeg of zpart, cli_Module set as a Shell does, "nest": 3, its return code; unloaded
+ *  12  NewLoadSeg (16.73) of zpart, no tags; a name that is not there: 0, IoErr() 205; unloaded
  *   8  the marks deleted, AvailMem as at the start (every part's segments and stack freed: for "hand" the list in
  *      cli_Module when it ended, as the Shell unloads it)
  * Exit 0 when everything held; else the return code names the step (and a line says it). PC-relative code. */
@@ -25,6 +26,7 @@
 #define LVO_SystemTagList -606
 #define LVO_LoadSeg     -150
 #define LVO_UnLoadSeg   -156
+#define LVO_NewLoadSeg  -768
 #define LVO_RunCommand  -504
 #define LVO_FindTask    -294
 #define MODE_OLDFILE    1005
@@ -181,6 +183,27 @@ main:
     bne     fail
     lea     m_runc(%pc),%a0
     bsr     puts
+    /* 12: NewLoadSeg */
+    moveq   #12,%d6
+    lea     n_part(%pc),%a0
+    move.l  %a0,%d1
+    moveq   #0,%d2
+    jsr     LVO_NewLoadSeg(%a6)
+    move.l  %d0,%d1
+    beq     fail
+    jsr     LVO_UnLoadSeg(%a6)
+    lea     c_none(%pc),%a0
+    move.l  %a0,%d1
+    moveq   #0,%d2
+    jsr     LVO_NewLoadSeg(%a6)
+    tst.l   %d0
+    bne     fail
+    jsr     LVO_IoErr(%a6)
+    move.l  #205,%d1
+    cmp.l   %d1,%d0
+    bne     fail
+    lea     m_newl(%pc),%a0
+    bsr     puts
     /* 8: the marks deleted, the memory as at the start */
     moveq   #8,%d6
     lea     f_one(%pc),%a0
@@ -283,6 +306,7 @@ m_sys:    .asciz "zexec: SystemTagList answered 5 and -1\n"
 n_part:   .asciz "zpart"
 a_nest:   .asciz "nest\n"
 m_runc:   .asciz "zexec: RunCommand answered 3\n"
+m_newl:   .asciz "zexec: NewLoadSeg answered as LoadSeg\n"
 m_mem:    .asciz "zexec: memory as at the start\n"
 m_fail:   .asciz "zexec: failed (the return code names the step)\n"
     .even
