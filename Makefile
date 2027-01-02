@@ -2423,6 +2423,8 @@ $(BUILD)/zlibs/ZENIX: tools/mkahimode.py | $(BUILD)
 	@mkdir -p $(BUILD)/zlibs
 	python3 tools/mkahimode.py $@
 $(BUILD)/pkg/list: tools/ahi-build.sh
+# D140: ScummVM, an optional package (tools/scummvm-build.sh: fetched, patched and built outside the tree)
+$(BUILD)/pkg/list: tools/scummvm-build.sh ports/scummvm/scummvm.diff ports/scummvm/opltables.c ports/scummvm/scummvm.app $(wildcard ports/scummvm/zenix/*) $(BUILD)/libc.a $(BUILD)/crt0.o
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(BUILD)/zlibs/zenix.audio $(BUILD)/zlibs/ZENIX
 # diskfont (15.5): take-over's bfont.c built with ZFONT_LIB (its files through dos) and the desktop's font reader
 $(BUILD)/zlibs/diskfont.library: user/zine/libs/diskfont.c user/zine/libs/dfhook.h user/zine/bfont.c display/server/amifont.c display/server/amifont.h user/zine/libs/diskfont.S user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)
@@ -2711,6 +2713,12 @@ $(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-sheet.zx $(BUILD)/zenith-office-
 	    else tools/ahi-build.sh $(BUILD)/ahi 2>$(BUILD)/ahi.why; r=$$?; fi; echo $$r > $(BUILD)/ahi.rc; \
 	    if [ $$r = 2 ]; then echo "pkg/list: the optional package ahi is left out: $$(tail -1 $(BUILD)/ahi.why)"; $(if $(RELEASE),echo "pkg/list: a release build (RELEASE=1) stops here: build ahi or leave it out on purpose with ZENIX_AHI=0" >&2; exit 1;) \
 	    elif [ $$r = 1 ]; then cat $(BUILD)/ahi.why >&2; exit 1; fi
+	@if [ "$(ZENIX_SCUMMVM)" = 0 ]; then r=3; echo "pkg/list: the optional package scummvm is left out: ZENIX_SCUMMVM=0"; \
+	    else TOOLPREFIX=$(TOOLPREFIX) tools/scummvm-build.sh $(BUILD) $(BUILD)/scummvm 2>$(BUILD)/scummvm.why; r=$$?; fi; echo $$r > $(BUILD)/scummvm.rc; \
+	    if [ $$r = 2 ]; then echo "pkg/list: the optional package scummvm is left out: $$(tail -1 $(BUILD)/scummvm.why)"; $(if $(RELEASE),echo "pkg/list: a release build (RELEASE=1) stops here: build scummvm or leave it out on purpose with ZENIX_SCUMMVM=0" >&2; exit 1;) \
+	    elif [ $$r = 1 ]; then cat $(BUILD)/scummvm.why >&2; exit 1; fi
+	@[ "$$(cat $(BUILD)/scummvm.rc)" != 0 ] || { tools/check-68020-60.sh $(BUILD)/scummvm/scummvm.elf && \
+	    tools/mkzexe.py --split $(BUILD)/scummvm/scummvm.elf $(BUILD)/scummvm/scummvm.zx 131072; }
 	NETDRVS="$(NETDRVS)" python3 tools/mkzup.py packages $(BUILD) "$(UAPPS)"
 # the system bundle: the kernel and the base group only (DESIGN D22 3.1 and 4.4: everything else is installed live,
 # zup -f; copied to BOOT:Zenix/zenix-update.zup, docs/man/zenixboot.txt)

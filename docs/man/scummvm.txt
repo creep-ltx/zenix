@@ -1,0 +1,82 @@
+SCUMMVM(1)		Zenix manual
+
+NAME
+    scummvm - old point and click adventure games, from their own files
+
+SYNOPSIS
+    scummvm [options] [game]
+    scummvm -p folder sky
+
+DESCRIPTION
+    Plays a game with a program of its own instead of the game's: you need
+    the game's data files, from its disks or CD. This build plays one
+    game, Beneath a Steel Sky (sky), which its makers give away:
+    www.scummvm.org, "Games". Take the PC version, floppy or CD, and
+    unpack it in a folder. No game is in the package.
+
+    With no game named, ScummVM's own window opens: "Add Game..." finds
+    the game in its folder and remembers it, "Start" plays it. With -p
+    and the game's name it starts at once.
+
+    It plays in a window when the desktop has more than 256 colours (a
+    graphics card), and otherwise on a screen of its own in 256 colours,
+    which takes the AGA chips; an older chipset without a card cannot
+    show it. It is part of the package scummvm.
+
+KEYS
+    Esc         skip a scene
+    F5          save, load and the game's settings
+    Ctrl-F5     ScummVM's own menu
+    Alt-Enter   between a window and a screen of its own
+    Ctrl-Q      quit
+
+    The left button walks and looks, the right button uses.
+
+OPTIONS
+    The ones of use here; scummvm --help shows them all.
+
+    -p, --path=FOLDER       where the game's files are
+    -f, --fullscreen        a screen of its own, whatever the desktop is.
+                beside a desktop on a graphics card the monitor then
+                shows the Amiga's own picture; where the card cannot do
+                that it says so and plays in a window
+    -F, --no-fullscreen     a window
+    --aspect-ratio          as high as on a PC's monitor (a window on a
+                card: 200 lines become 240)
+    -a, --add               remember the games found in -p's folder
+    -t, --list-targets      the games remembered
+    -x, --save-slot=N       start from a saved game
+    -e, --music-driver=null no music: most of the work on a slow CPU
+    --output-rate=N         sounds a second, 8000 to 28000 (22050); 11025
+                takes about half the work
+    -m, -s, -r N            music, effects, speech: 0 to 255
+    -n, --subtitles         text with the speech
+    -h, --help              all options
+    -v, --version           the version and how it was built
+
+EXIT STATUS
+    0 after quitting, 1 after an error (no such game, no picture, an
+    unknown option).
+
+FILES
+    ~/.config/scummvm/scummvm.ini       settings and the games remembered
+    ~/.local/share/scummvm/saves        saved games
+    /usr/share/scummvm/sky.cpt          what the engine needs beside the
+                                        game's files
+
+NOTES
+    The music is made by an emulated sound chip (AdLib) and is most of the
+    work. It needs a fast 68030 at the least, and a 68060 for the full
+    sound rate; about 4 MB of memory. When the CPU cannot keep up, the
+    sound has gaps; the game waits for nothing.
+    ScummVM 2.5.1 is the last version whose licence allows it in a
+    program together with Zenix's own libraries. Other games' engines are
+    not in this build.
+
+EXAMPLES
+    scummvm -p ~/games/sky sky
+    scummvm -p ~/games/sky --add        then: scummvm sky
+    scummvm -f --output-rate=11025 sky
+
+SEE ALSO
+    zine(1), zenith(1), zpkg(8)

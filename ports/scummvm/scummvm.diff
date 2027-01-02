@@ -1,0 +1,204 @@
+diff --color -ur a/audio/softsynth/opl/mame.cpp b/audio/softsynth/opl/mame.cpp
+--- a/audio/softsynth/opl/mame.cpp
++++ b/audio/softsynth/opl/mame.cpp
+@@ -380,12 +380,15 @@
+ 	}
+ }
+ 
++/* (Zenix: the tables' numbers were worked out when this was built: ports/scummvm/opltables.c) */
++#include "opl-tables.h"
++
+ /* ---------- calcrate Envelope Generator & Phase Generator ---------- */
+ 
+ /* return : envelope output */
+-inline uint OPL_CALC_SLOT(OPL_SLOT *SLOT) {
++inline uint OPL_CALC_SLOT(OPL_SLOT *SLOT, int step = 1) {
+ 	/* calcrate envelope generator */
+-	if ((SLOT->evc += SLOT->evs) >= SLOT->eve) {
++	if ((SLOT->evc += SLOT->evs * step) >= SLOT->eve) {
+ 		switch (SLOT->evm) {
+ 		case ENV_MOD_AR: /* ATTACK -> DECAY1 */
+ 			/* next DR */
+@@ -547,6 +550,67 @@
+ 	}
+ }
+ 
++/* (Zenix) The melody channels one at a time over a whole block, for a 68060's small cache: a sine of 512 words times
++ * the level, the envelopes and the LFOs looked at every fourth sample, and nothing for a channel that is silent. */
++enum { ZBLOCK = 128 };
++static int16 zWave[4][512];
++
++static void zInit() {
++	for (int i = 0; i < 512; i++) {
++		int q = i & 255, v = oplQuarter[q > 128 ? 256 - q : q];
++		zWave[0][i] = i < 256 ? v : -v;
++		zWave[1][i] = i < 256 ? v : 0;
++		zWave[2][i] = v;
++		zWave[3][i] = q < 128 ? v : 0;
++	}
++}
++
++inline bool zOff(const OPL_SLOT *SLOT) { return !SLOT->evs && SLOT->evc >= EG_OFF; }
++
++static void zChannel(OPL_CH *CH, int *mix, int n, uint amsCnt, uint vibCnt) {
++	OPL_SLOT *A = &CH->SLOT[SLOT1], *B = &CH->SLOT[SLOT2];
++	if (zOff(B) && (!CH->CON || zOff(A)))
++		return;
++	const int16 *wa = zWave[(A->wavetable - SIN_TABLE) / SIN_ENT], *wb = zWave[(B->wavetable - SIN_TABLE) / SIN_ENT];
++	uint ca = A->Cnt, cb = B->Cnt;
++	int f1 = CH->op1_out[0], f2 = CH->op1_out[1];
++	const int fb = CH->FB;
++	for (; n > 0; n -= 4) {
++		int k = n < 4 ? n : 4;
++		ams = ams_table[(amsCnt += amsIncr * k) >> AMS_SHIFT];
++		vib = vib_table[(vibCnt += vibIncr * k) >> VIB_SHIFT];
++		uint ea = OPL_CALC_SLOT(A, k), eb = OPL_CALC_SLOT(B, k);
++		int va = ea < (uint)(EG_ENT - 1) ? oplLevel[ea >> 2] : 0, vb = eb < (uint)(EG_ENT - 1) ? oplLevel[eb >> 2] : 0;
++		uint ia = va ? A->vib ? (A->Incr * vib) >> VIB_RATE_SHIFT : A->Incr : 0;
++		uint ib = vb ? B->vib ? (B->Incr * vib) >> VIB_RATE_SHIFT : B->Incr : 0;
++		if (!va) {                              /* only the second operator */
++			f2 = f1 = 0;
++			if (vb)
++				for (int j = 0; j < k; j++) {
++					cb += ib;
++					mix[j] += (wb[(cb >> 15) & 511] * vb) >> 4;
++				}
++		} else if (CH->CON) {
++			for (int j = 0; j < k; j++) {
++				ca += ia, cb += ib;
++				int o = fb ? (wa[((ca + ((f1 + f2) >> fb)) >> 15) & 511] * va) >> 4 : (wa[(ca >> 15) & 511] * va) >> 4;
++				f2 = f1, f1 = o;
++				mix[j] += o + ((wb[(cb >> 15) & 511] * vb) >> 4);
++			}
++		} else {
++			for (int j = 0; j < k; j++) {
++				ca += ia, cb += ib;
++				int o = fb ? (wa[((ca + ((f1 + f2) >> fb)) >> 15) & 511] * va) >> 4 : (wa[(ca >> 15) & 511] * va) >> 4;
++				f2 = f1, f1 = o;
++				mix[j] += (wb[((cb + o) >> 15) & 511] * vb) >> 4;
++			}
++		}
++		mix += k;
++	}
++	A->Cnt = ca, B->Cnt = cb;
++	CH->op1_out[0] = f1, CH->op1_out[1] = f2;
++}
++
+ /* ---------- calcrate rythm block ---------- */
+ #define WHITE_NOISE_db 6.0
+ inline void OPL_CALC_RH(FM_OPL *OPL, OPL_CH *CH) {
+@@ -669,9 +733,7 @@
+ /* ---------- generic table initialize ---------- */
+ static int OPLOpenTable(void) {
+ 	int s,t;
+-	double rate;
+ 	int i,j;
+-	double pom;
+ 
+ #ifdef __DS__
+ 	DS::fastRamReset();
+@@ -704,8 +766,7 @@
+ 	}
+ 	/* make total level table */
+ 	for (t = 0; t < EG_ENT - 1; t++) {
+-		rate = ((1 << TL_BITS) - 1) / pow(10.0, EG_STEP * t / 20);	/* dB -> voltage */
+-		TL_TABLE[         t] =  (int)rate;
++		TL_TABLE[         t] = oplTL[t];		/* dB -> voltage */
+ 		TL_TABLE[TL_MAX + t] = -TL_TABLE[t];
+ 	}
+ 	/* fill volume off area */
+@@ -717,9 +778,7 @@
+ 	/* degree 0 = degree 180                   = off */
+ 	SIN_TABLE[0] = SIN_TABLE[SIN_ENT /2 ] = &TL_TABLE[EG_ENT - 1];
+ 	for (s = 1;s <= SIN_ENT / 4; s++) {
+-		pom = sin(2 * M_PI * s / SIN_ENT); /* sin     */
+-		pom = 20 * log10(1 / pom);	   /* decibel */
+-		j = int(pom / EG_STEP);         /* TL_TABLE steps */
++		j = oplSin[s];                  /* TL_TABLE steps */
+ 
+ 		/* degree 0   -  90    , degree 180 -  90 : plus section */
+ 		SIN_TABLE[          s] = SIN_TABLE[SIN_ENT / 2 - s] = &TL_TABLE[j];
+@@ -740,26 +799,23 @@
+ 	/* envelope counter -> envelope output table */
+ 	for (i=0; i < EG_ENT; i++) {
+ 		/* ATTACK curve */
+-		pom = pow(((double)(EG_ENT - 1 - i) / EG_ENT), 8) * EG_ENT;
+-		/* if (pom >= EG_ENT) pom = EG_ENT-1; */
+-		ENV_CURVE[i] = (int)pom;
++		ENV_CURVE[i] = oplAttack[i];
+ 		/* DECAY ,RELEASE curve */
+ 		ENV_CURVE[(EG_DST >> ENV_BITS) + i]= i;
+ 	}
+ 	/* off */
+ 	ENV_CURVE[EG_OFF >> ENV_BITS]= EG_ENT - 1;
++	zInit();
+ 	/* make LFO ams table */
+ 	for (i=0; i < AMS_ENT; i++) {
+-		pom = (1.0 + sin(2 * M_PI * i / AMS_ENT)) / 2; /* sin */
+-		AMS_TABLE[i]         = (int)((1.0 / EG_STEP) * pom); /* 1dB   */
+-		AMS_TABLE[AMS_ENT + i] = (int)((4.8 / EG_STEP) * pom); /* 4.8dB */
++		AMS_TABLE[i]         = oplAms[i];       /* 1dB   */
++		AMS_TABLE[AMS_ENT + i] = oplAms[AMS_ENT + i]; /* 4.8dB */
+ 	}
+ 	/* make LFO vibrate table */
+ 	for (i=0; i < VIB_ENT; i++) {
+ 		/* 100cent = 1seminote = 6% ?? */
+-		pom = (double)VIB_RATE * 0.06 * sin(2 * M_PI * i / VIB_ENT); /* +-100sect step */
+-		VIB_TABLE[i]         = (int)(VIB_RATE + (pom * 0.07)); /* +- 7cent */
+-		VIB_TABLE[VIB_ENT + i] = (int)(VIB_RATE + (pom * 0.14)); /* +-14cent */
++		VIB_TABLE[i]         = oplVib[i];       /* +- 7cent */
++		VIB_TABLE[VIB_ENT + i] = oplVib[VIB_ENT + i]; /* +-14cent */
+ 	}
+ 	return 1;
+ }
+@@ -1061,6 +1117,18 @@
+ 		vib_table = OPL->vib_table;
+ 	}
+ 	R_CH = rythm ? &S_CH[6] : E_CH;
++	if (!rythm) {
++		static int mix[ZBLOCK];
++		for (int n; length > 0; length -= n) {
++			n = MIN<int>(length, ZBLOCK);
++			memset(mix, 0, n * sizeof(int));
++			for (CH = S_CH; CH < E_CH; CH++)
++				zChannel(CH, mix, n, amsCnt, vibCnt);
++			amsCnt += amsIncr * n, vibCnt += vibIncr * n;
++			for (i = 0; i < n; i++)
++				*buf++ = CLIP(mix[i], OPL_MINOUT, OPL_MAXOUT) >> OPL_OUTSB;
++		}
++	}
+ 	for (i = 0; i < length; i++) {
+ 		/*            channel A         channel B         channel C      */
+ 		/* LFO */
+diff --color -ur a/configure b/configure
+--- a/configure
++++ b/configure
+@@ -3786,6 +3786,9 @@
+ 			;;
+ 		esac
+ 		;;
++	zenix)
++		append_var DEFINES "-DDISABLE_DOSBOX_OPL"
++		;;
+ 	*)
+ 		echo "support for $_backend backend not implemented in configure script yet"
+ 		exit 1
+diff --color -ur a/engines/engine.cpp b/engines/engine.cpp
+--- a/engines/engine.cpp
++++ b/engines/engine.cpp
+@@ -83,6 +83,7 @@
+ static bool defaultErrorHandler(const char *msg) {
+ 	bool handled = false;
+ 
++#ifndef __zenix__       /* (there the message goes to the terminal and the program ends) */
+ 	// Unless this error -originated- within the debugger itself, we
+ 	// now invoke the debugger, if available / supported.
+ 	if (g_engine) {
+@@ -104,6 +105,7 @@
+ #endif
+ 
+ 	}
++#endif
+ 
+ 	return handled;
+ }

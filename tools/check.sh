@@ -47,6 +47,7 @@ HOST="$HOST write-host-test"; EMU="$EMU write-test"        # (D127 20-21: Zenith
 HOST="$HOST pix-host-test"; EMU="$EMU pixel-test"          # (D134: the icon and font editor)
 HOST="$HOST bench-host-test"; EMU="$EMU bench-test"        # (D136: the benchmark)
 HOST="$HOST adf-host-test"; EMU="$EMU zine-disks-test"    # (D138: sets of disk images)
+EMU="$EMU scummvm-test"                                   # (D140; its game's files: ZENIX_SKY)
 HOST="$HOST lcopy-host-test"                                # (kernel/lcopy.h: memcpy, memmove, memset)
 DEFMODE=fast
 LISTS_ONLY=0

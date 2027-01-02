@@ -188,6 +188,7 @@ the source, the commit, what the layer does and how to update.
 | `lua/` | Lua 5.4.9 (MIT), `/bin/lua` (DESIGN D52) |
 | `pdpmake/` | pdpmake 2.0.4 (public domain, the Unlicense), `/bin/make` (DESIGN D52) |
 | `tcc/` | TinyCC (LGPL-2.1) with a 68k back end of Zenix's own in `zenix/`, `/bin/tcc` (DESIGN D52) |
+| `scummvm/` | Zenix's part of ScummVM 2.5.1 (DESIGN D140): its backend in `zenix/`, a patch, the tables of its sound chip; ScummVM itself is fetched at build time and is not here |
 | `frotz/` | Frotz 2.55 (GPL-2.0-or-later), the Z-machine interpreter, `/bin/frotz`, with one public-domain story in `stories/` (games package) |
 | `bsdgames/` | twelve games from NetBSD 10.2 (BSD), in the games package |
 | `netsurf/` | NetSurf 3.11 and its libraries (GPL-2.0, MIT) with QuickJS-ng (MIT): the engine of `zenith-web` (DESIGN D82); `zenix/` is the Zenith front end, `patches/` what the build copy is changed by, `gen/` the files upstream's generators write, `netsurf.mk` its part of the Makefile |

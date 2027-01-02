@@ -826,6 +826,10 @@ def std_packages(build, uapps):
         oa = os.path.join(build, "ahi")         # ahi.device for ZINE's programs (D141): there when .rc says 0
         if os.path.exists(oa + ".rc") and open(oa + ".rc").read().strip() == "0":
             names.append(ahi_package(out, oa, vnum, sx("ahi")))
+        taken.add("scummvm.txt")                # ScummVM (D140), made the same way; its page is in its own package
+        sv = os.path.join(build, "scummvm")
+        if os.path.exists(sv + ".rc") and open(sv + ".rc").read().strip() == "0":
+            names.append(scummvm_package(out, sv, vnum, sx("scummvm"), pages["scummvm.txt"]))
         rest = sorted(f for f in pages if f not in taken)
         make_package(out, "base-man", vnum, sx("base-man"), mandirs + [("f", 0o644, 0, 0, pages[f], "/usr/man/" + f) for f in rest],
                      deps=[("base", vnum)], desc="the manual pages of the base system and of what is not a command",
@@ -903,6 +907,23 @@ def ahi_package(out, oa, vnum, vstr):
                  desc="AHI (build %s): ahi.device, sound for programs in ZINE (LGPL 2)" % ver,
                  takes=("utils", "man"))      # as every package outside the base group
     return "ahi"
+
+
+def scummvm_package(out, sv, vnum, vstr, page):
+    """the package scummvm from tools/scummvm-build.sh's folder (docs/d140-scummvm.md 8); no game is in it"""
+    d = lambda p: ("d", 0o755, 0, 0, None, p)
+    f = lambda src, path, mode=0o644: ("f", mode, 0, 0, src, path)
+    top = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ents = [d("/bin"), f(os.path.join(sv, "scummvm.zx"), "/bin/scummvm", 0o755),
+            d("/usr"), d("/usr/man"), f(page, "/usr/man/scummvm.txt"),
+            d("/usr/share"), d("/usr/share/licenses"), f(os.path.join(sv, "LICENSE"), "/usr/share/licenses/scummvm"),
+            d("/usr/share/scummvm"), f(os.path.join(sv, "sky.cpt"), "/usr/share/scummvm/sky.cpt"),
+            d("/usr/share/zenith"), d("/usr/share/zenith/apps"),
+            f(os.path.join(top, "ports/scummvm/scummvm.app"), "/usr/share/zenith/apps/scummvm.app")]
+    make_package(out, "scummvm", vnum, vstr, ents, deps=[("base", vnum)],
+                 desc="ScummVM 2.5.1, old adventure games: Beneath a Steel Sky (GPL 2)",
+                 takes=("utils", "man"))      # as every package outside the base group
+    return "scummvm"
 
 
 # ---- bundles ----

@@ -174,6 +174,7 @@ In the games package (`zpkg -S games`; roadmap block 7 item 7, "fun"; DESIGN D52
 | [frotz](man/frotz.txt) | play interactive fiction: Z-machine stories, with All Things Devours (public domain) (Frotz 2.55, GPL 2+, `ports/frotz`) |
 | [gridrun](man/gridrun.txt) | a light-cycle duel on the desktop, with sound and music: a Lua script over the zenix module (ours) |
 | [zintro](man/zintro.txt) | the Zenix intro: a logo, copper bars, stars, a turning shape and a scroller on a screen of its own, with a module of our own through sndd (DESIGN D55) |
+| [scummvm](man/scummvm.txt) | ScummVM 2.5.1: old adventure games from their own files, here Beneath a Steel Sky (DESIGN D140; the package `scummvm`) |
 | [zenix-lua](man/zenix-lua.txt) | Lua's `zenix` module in /bin/lua: a window, pictures, keys and mouse, samples and modules through sndd, time (ours) |
 | [adventure](man/adventure.txt), [wump](man/wump.txt) | Colossal Cave; hunt the Wumpus (NetBSD's, BSD licence, `ports/bsdgames`) |
 | [robots](man/robots.txt), [worm](man/worm.txt), [tetris](man/tetris.txt), [hangman](man/hangman.txt) | the terminal games, over Zenix's own small curses (NetBSD's) |

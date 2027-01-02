@@ -157,7 +157,7 @@ commit messages and the branch names.
 | D137 | A graphics card's screens and windows (8, 16 and 32 bits a pixel) for Amiga programs in Zenith | [d137-zine-rtg.md](d137-zine-rtg.md) |
 | D138 | Running disk images (ADF): steps 1 and 2 approved | [d138-adf.md](d138-adf.md) |
 | D139 | The blitter, sprites and the joystick for ordinary programs: built | [d139-chips-for-programs.md](d139-chips-for-programs.md) |
-| D140 | ScummVM for Zenix: a study, nothing built | [d140-scummvm.md](d140-scummvm.md) |
+| D140 | ScummVM for Zenix: an optional package with Beneath a Steel Sky's engine | [d140-scummvm.md](d140-scummvm.md) |
 | D141 | AHI sound for Amiga programs in ZINE: a driver that plays through audio.device | [d141-ahi.md](d141-ahi.md) |
 
 ## Goal
@@ -813,10 +813,10 @@ Programs may use the machine's chips without root, through calls that check what
 sprites on a screen of its own (D55), the joystick for the program in front. Built, with more colours at one line (step 4) and, with the desktop on a graphics card, the monitor on the Amiga's picture while such a screen is in
 front (step 5). See [d139-chips-for-programs.md](d139-chips-for-programs.md).
 
-## D140. ScummVM for Zenix, a study (2026-12-31)
+## D140. ScummVM for Zenix (2026-12-31, built 2027-01-02)
 
-What the partner's wish takes: version 2.5.1 (the last whose licence goes with ours), its size measured (1.7 MB with one engine), a C++ compiler
-first, its speed on a real 68k unknown. Nothing built. See [d140-scummvm.md](d140-scummvm.md).
+The partner's wish, as an optional package with the engine of Beneath a Steel Sky: version 2.5.1 (the last whose licence goes with ours), fetched
+and built outside the tree with a C++ compiler, its backend over the display and sound servers' ordinary client libraries. See [d140-scummvm.md](d140-scummvm.md).
 
 ## D141. AHI sound for Amiga programs (2027-01-02)
 
