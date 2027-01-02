@@ -329,8 +329,50 @@ static void put_glyph(u8 *mask, const u8 *bits, int bpr, int gh, int gr0, int px
     }
 }
 
+/* a run of 8 x 8 glyphs on a bitmap of planes: put together in fast RAM and written as a whole (bm_mask), four bytes at a
+ * time. A glyph at a time it was a byte a plane a line, each as slow as four in chip RAM, and off an 8-pixel column a
+ * read of two bytes as well (docs/d136-bench.md 9) */
+static u8 m8_[4 + 8 * MB], *const m8 = m8_ + 4;     /* (a glyph cut at the left starts a byte before) */
+static void run8(struct bm *b, int x, int y, const u8 *s, u32 n, int fg, int bg, int attr, const struct rect *clip)
+{
+    int count = 0;
+    for (u32 i = 0; i < n; count++)
+        next_cp(s, n, &i);
+    if (attr & TA_INV) { int t = fg; fg = bg; bg = t; }
+    struct rect t = { (s16)x, (s16)y, (s16)(x + 8 * count < 8192 ? x + 8 * count : 8192), (s16)(y + 8) },
+                all = { 0, 0, (s16)b->w, (s16)b->h }, c;
+    if (!r_and(&c, clip, &t) || !r_and(&c, &c, &all))
+        return;
+    int r0 = c.y0 - y, rows = c.y1 - c.y0;
+    for (int sx = c.x0; sx < c.x1;) {           /* a strip of at most MB bytes */
+        int bx0 = sx >> 3, ex = (bx0 + MB) * 8 < c.x1 ? (bx0 + MB) * 8 : c.x1, nb = ((ex + 7) >> 3) - bx0, px = x - bx0 * 8;
+        memset(m8, 0, (u32)rows * MB);
+        for (u32 i = 0; i < n && px < nb * 8; px += 8) {
+            const u8 *g = font_glyph(next_cp(s, n, &i));
+            if (px <= -8)
+                continue;
+            int q = px >> 3, sh = px & 7;       /* (px < 0: q -1, only the right part lands) */
+            u8 *m = m8 + q;
+            for (int r = r0; r < r0 + rows; r++, m += MB) {
+                u8 v = g[r];
+                if (attr & TA_BOLD)
+                    v = (u8)(v | v >> 1);
+                if ((attr & TA_UNDER) && r == 7)
+                    v = 0xFF;
+                if (q >= 0)
+                    m[0] |= (u8)(v >> sh);
+                if (sh && q + 1 < nb)
+                    m[1] |= (u8)(v << (8 - sh));
+            }
+        }
+        bm_mask(b, bx0, c.y0, rows, m8, MB, sx, ex, fg, bg);
+        sx = ex;
+    }
+    nglyphs += (u32)count;
+}
+
 /* n bytes of UTF-8 at (x, y) in font f, fg on bg (TA_*), clipped to clip and the bitmap: font 0 a glyph at a time
- * (bm_text, a terminal's cells), font 1 through the mask */
+ * (bm_text) or a run at once (run8), font 1 through the mask */
 void font_run(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int fg, int bg, int attr, const struct rect *clip)
 {
     if (f == DPYF_CELL) {               /* (font_id: loaded) */
@@ -344,6 +386,10 @@ void font_run(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int fg, int
     u8 *mask = mbuf;
 #endif
     if (!F) {
+        if (n > 2 && b->p && b->bpr && b->depth <= 8) {
+            run8(b, x, y, s, n, fg, bg, attr, clip);
+            return;
+        }
         for (u32 i = 0; i < n;) {
             u32 cp = next_cp(s, n, &i);
             if (x + 8 > clip->x0 && x < clip->x1)

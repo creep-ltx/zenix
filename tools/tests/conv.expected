@@ -43,5 +43,5 @@ zpkg-name yes
 zpkg-error yes
 help-pipe none
 less-R colour
-conventions: --help 195, --version 195, unknown options refused 140
+conventions: --help 196, --version 196, unknown options refused 141
 conv-done

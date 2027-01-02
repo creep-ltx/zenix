@@ -153,7 +153,7 @@ commit messages and the branch names.
 | D133 | **MicroKnight 7 x 7 in the text consoles**: 91 x 36 on PAL, the default since 2026-12-26; `console-font zenix-8x8` in `/etc/screen` is the old look | [d133-console-7x7.md](d133-console-7x7.md) |
 | D134 | An icon and font editor for Zenith, `zenith-pixel` | [d134-pixel.md](d134-pixel.md) |
 | D135 | The mouse's scroll wheel: read by the kernel, a step a key code to the window under the pointer | below |
-| D136 | A benchmark, `bench` | [d136-bench.md](d136-bench.md) |
+| D136 | A benchmark, `bench`, and the desktop's, `deskbench` | [d136-bench.md](d136-bench.md) |
 | D137 | A graphics card's screens and windows (8, 16 and 32 bits a pixel) for Amiga programs in Zenith | [d137-zine-rtg.md](d137-zine-rtg.md) |
 | D138 | Running disk images (ADF): steps 1 and 2 approved | [d138-adf.md](d138-adf.md) |
 | D139 | The blitter, sprites and the joystick for ordinary programs: built | [d139-chips-for-programs.md](d139-chips-for-programs.md) |

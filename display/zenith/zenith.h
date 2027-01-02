@@ -64,7 +64,10 @@ int started_any(void);
 void panel_open(void);
 void panel_place(void);                 /* the panel's height from the theme's font, its width the screen's */
 void screen_changed(void);              /* zenith.c: a new screen size or theme: the panel and the wallpaper follow */
-void panel_draw(void);
+void panel_draw(void);                  /* (what changed of it, now) */
+void panel_later(void);                 /* at the end of the events at hand (panel_due) */
+void panel_whole(void);                 /* the same, all of it (a theme, a size) */
+void panel_due(void);
 void panel_tick(void);                  /* the clock: only its own area drawn again when its text changed */
 int panel_wait(void);                   /* ticks the loop may wait before the clock's next change is due (<= 50) */
 extern struct zc_cfg clock_cfg;         /* the clock's settings (zclock.h; settings_read) */

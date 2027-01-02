@@ -90,6 +90,27 @@ static void fill16(dpx *p, dpx *ln, int n)
     fill32(p, *ln, n & 15);
 }
 #endif
+/* n longs from s to d; with MOVE16, whole lines where both lie alike in theirs (it writes a line without reading it in
+ * first, and past the cache, onto a card, one line is less than four longs) */
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+static void copy32(u32 *d, const u32 *s, int n)
+{
+#if defined(__m68k__)
+    if (dp_fast16 && n >= 35 && !(((u32)d ^ (u32)s) & 15) && !((u32)d & 3)) {
+        int a = (int)(-(u32)d >> 2 & 3);
+        for (n -= a; a > 0; a--)
+            *d++ = *s++;
+        u32 k = (u32)n >> 5;
+        __asm__ volatile("nop\n1:\tmove16 (%1)+,(%0)+\n\tmove16 (%1)+,(%0)+\n\tmove16 (%1)+,(%0)+\n\tmove16 (%1)+,(%0)+\n"
+                         "\tmove16 (%1)+,(%0)+\n\tmove16 (%1)+,(%0)+\n\tmove16 (%1)+,(%0)+\n\tmove16 (%1)+,(%0)+\n"
+                         "\tsubq.l #1,%2\n\tbne.s 1b"
+                         : "+a"(d), "+a"(s), "+d"(k) : : "memory", "cc");
+        n &= 31;
+    }
+#endif
+    cpy32(d, s, n);
+}
+#endif
 void dp_fill(const struct dpmap *b, const struct fbr *r, dpx rgb)
 {
     rgb &= 0xFFFFFFu;
@@ -183,7 +204,7 @@ void dp_copy(const struct dpmap *s, int sx, int sy, const struct dpmap *d, const
         int k = up ? h - 1 - j : j;
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
         if (!same_row) {                /* D70 stage 12: a scroll's rows, eight longs a loop (libz's memmove is slower) */
-            cpy32(at(d, r->x0, r->y0 + k), at(s, sx, sy + k), r->x1 - r->x0);
+            copy32(at(d, r->x0, r->y0 + k), at(s, sx, sy + k), r->x1 - r->x0);
             continue;
         }
 #endif
@@ -1418,7 +1439,7 @@ static void pack(const struct dpcard *c, u8 *d, const dpx *src, int n, int X, in
     case RGBFB_A8R8G8B8:
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
         if (((unsigned long)d & 3) == 0)
-            cpy32((u32 *)(void *)d, src, n);    /* the deep bitmap's own bytes: X R G B */
+            copy32((u32 *)(void *)d, src, n);   /* the deep bitmap's own bytes: X R G B */
         else
             memcpy(d, src, (unsigned long)n * 4);
         return;

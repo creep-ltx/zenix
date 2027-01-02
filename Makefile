@@ -75,7 +75,7 @@ UAPPS := diskd init sh ls cat echo pwd ps free wc grep uname hello spin crash ba
           tac rev nl fold paste comm expand mktemp realpath base64 md5sum cal time timeout kill pgrep watch tree mount umount eject mkfs_zenixfs fsck_zenixfs \
           nice renice priotest reboot bootconf cu awk svctest useradd userdel gpasswd sudo zup sigtest ptytest gcontest dpytest zdesk term netstat nettest ifconfig route ping host telnet irc mail sftp ftp \
           rz cryptotest ssh ssh-keygen wget sntp zpkg sumi maki markdown ahiru ctop zine unlha zinstall conmirror keymap screenprefs mouseprefs pidisplay files show ttf2font \
-          play modplay lsusb lsblk lua make zld zas tcc zdb \
+          play modplay lsusb lsblk deskbench lua make zld zas tcc zdb \
           frotz adventure arithmetic banner fortune hangman number rain robots tetris worm worms wump zintro
 UCFLAGS := -m68020-60 $(UFLOAT) -ffreestanding -fno-builtin -nostdlib \
            -O2 -g -Wall -Wextra -fno-strict-aliasing -fno-common -ffunction-sections -fdata-sections
@@ -117,7 +117,7 @@ STACK_init := 4096
 # -O2. About a quarter of their code (audit 2026-11-23: the room the one-system command line takes on the demo floppy)
 COLDAPPS := mkdir rmdir ln echo pwd ps free uname uptime date clear kill dmesg sleep true false env hostname id whoami \
             touch umount eject reboot ifconfig route ping host netstat df chmod stat which printf basename dirname readlink \
-            expr pgrep tree cal time seq du find man mount login su passwd sync useradd userdel gpasswd conmirror lsusb lsblk \
+            expr pgrep tree cal time seq du find man mount login su passwd sync useradd userdel gpasswd conmirror lsusb lsblk deskbench \
             fdisk mkfs_zenixfs zinstall zup ssh-keygen screenprefs input beep zdb
 $(COLDAPPS:%=$(BUILD)/%.uo) $(COLDAPPS:%=$(BUILD)/%.po): UCFLAGS += -Os
 # init is cold code (it waits for its children all its life): -Os, which also pays for /etc/daemons (DESIGN D24 7)
@@ -346,7 +346,7 @@ $(BUILD)/kernel.elf $(BUILD)/kernel-zfs.elf $(KMODS) &: $(KOBJS) $(KZOBJS) $(KPA
 # 606 since D57 23.33 (2026-12-28, a guest's writes to Paula's registers done for it: 0.4 KB).
 # 605 since 2026-12-29 (DESIGN D135, the mouse's wheel: 450 bytes of kernel.bin),
 # 604 for the memory copies eight long words a round and the names fsd remembers (930 bytes).
-RAMDISK_K := 602
+RAMDISK_K := 601
 # 637 since DESIGN D72 (2026-12-15, the kit as a shared library: ZEXL programs bound to a ZLB1 library at load, and
 # the per-process CPU count: 1.5 KB of kernel.bin; the RAM floppy had 284 bytes left).
 # 639 since DESIGN D57 (2026-12-07, ZINE's guest mode: K1-K3 and SYS_guest, 1.2 KB of kernel.bin).
@@ -466,8 +466,8 @@ $(BUILD)/zenix-ram.adf: $(BUILD)/bootblock.bin $(BUILD)/kernel.bin $(BUILD)/root
 # (mkroot.sh LEAN: the 12 KB mke2fs wants for a moment are not needed).
 INSTALLAPPS := init login sh ls cat sync mount umount mkdir mkfs_ext2 mkfs_zenixfs fsck_ext2 fsck_zenixfs fdisk reboot zfsd zinstall
 # 606 since 2026-12-27 (dmesg left out: the kernel had outgrown disk 1 again, seen only by the nightly's zinstall-test).
-# 605 since 2026-12-28 (D57 23.33), 604 and then 603 since 2026-12-29 (D135, lcopy.h), 602 and then 601 since 2026-12-31 (D139, D69 18). Always smaller than RAMDISK_K: then a kernel that fits the RAM floppy (every build checks that) fits disk 1 too.
-RAMDISK_INSTALL_K := 601
+# 605 since 2026-12-28 (D57 23.33), 604 and then 603 since 2026-12-29 (D135, lcopy.h), 602 and then 601 since 2026-12-31 (D139, D69 18), 600 since 2027-01-02 (libz.c's memset). Always smaller than RAMDISK_K: then a kernel that fits the RAM floppy (every build checks that) fits disk 1 too.
+RAMDISK_INSTALL_K := 600
 ifneq ($(shell [ $(RAMDISK_INSTALL_K) -lt $(RAMDISK_K) ] && echo y),y)
 $(error RAMDISK_INSTALL_K ($(RAMDISK_INSTALL_K)) must be below RAMDISK_K ($(RAMDISK_K)): the install floppy holds the same kernel)
 endif
@@ -755,6 +755,11 @@ $(BUILD)/gfxcard.uelf: $(BUILD)/gfxcard.uo $(BUILD)/screenfile.no $(BUILD)/crt0.
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/gfxcard.uo $(BUILD)/screenfile.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 $(BUILD)/screenfile.no: display/lib/screenfile.c display/screenfile.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
+# deskbench (docs/d136-bench.md 9): what a person does to the desktop, timed
+$(BUILD)/deskbench.uo: display/deskbench.c display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -c $< -o $@
+$(BUILD)/deskbench.uelf: $(BUILD)/deskbench.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/deskbench.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 $(BUILD)/dpytest.uo: display/test/dpytest.c display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -DDIW_V=$(DIWV) -Os -c $< -o $@
 $(BUILD)/dpytest.uelf: $(BUILD)/dpytest.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld

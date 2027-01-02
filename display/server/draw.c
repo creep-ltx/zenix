@@ -289,10 +289,11 @@ static int bm_alloc2(struct bm *b, int w, int h, int depth, int clear)
         b->bpr = 0;
         b->depth = DEEP;
         b->stride = (u32)w * 4;
-        b->lead = 0;
         u32 n = b->stride * (u32)h;
-        if (!n || !(b->p = malloc(n)))  /* (malloc's: a process has 16 regions, and Zenith keeps many pictures) */
+        if (!n || !(b->p = malloc(n + 12)))     /* (malloc's: a process has 16 regions, and Zenith keeps many pictures) */
             return b->p = 0, -ENOMEM;
+        b->lead = (u8)(-(unsigned long)b->p & 12);      /* (on a cache line's boundary, as a card is: deep.c's copy32) */
+        b->p += b->lead;
         memset(b->p, 0, n);
         b->kept = 1;
         chip_used += n;
@@ -330,7 +331,7 @@ void bm_free(struct bm *b)
     if (DEEP_BM(b)) {                   /* (malloc's, bm_alloc) */
         if (b->kept)
             chip_used -= b->stride * b->h;
-        free(b->p);
+        free(b->p - b->lead);
         b->p = 0;
         return;
     }
@@ -400,16 +401,57 @@ static void cpu_rect(struct bm *b, const struct rect *r, int plane, int how)  /*
         u8 *l = b->p + (u32)y * b->stride + (u32)plane * b->bpr;
         /* (dpy-speed: the edge bytes masked, the ones between written whole without a read - chip RAM is slow to
          * read - not each byte's mask and operation chosen again) */
-        l[bx0] = how == 0 ? (u8)(l[bx0] & ~m0) : how == 1 ? (u8)(l[bx0] | m0) : (u8)(l[bx0] ^ m0);
+        if (how != 2) {                 /* (an edge byte covered whole is written whole with the rest) */
+            int a = bx0 + (m0 != 0xFF), e = bx1 + (m1 == 0xFF && bx0 != bx1);
+            if (m0 != 0xFF)
+                l[bx0] = how ? (u8)(l[bx0] | m0) : (u8)(l[bx0] & ~m0);
+            else if (bx0 == bx1)
+                l[bx0] = how ? 0xFF : 0;
+            if (bx0 == bx1)
+                continue;
+            if (e > a)
+                memset(l + a, how ? 0xFF : 0, (u32)(e - a));
+            if (m1 != 0xFF)
+                l[bx1] = how ? (u8)(l[bx1] | m1) : (u8)(l[bx1] & ~m1);
+            continue;
+        }
+        l[bx0] ^= m0;
         if (bx0 == bx1)
             continue;
-        if (how == 2)
-            for (int x = bx0 + 1; x < bx1; x++)
-                l[x] = (u8)~l[x];
-        else
-            memset(l + bx0 + 1, how ? 0xFF : 0, (u32)(bx1 - bx0 - 1));
-        l[bx1] = how == 0 ? (u8)(l[bx1] & ~m1) : how == 1 ? (u8)(l[bx1] | m1) : (u8)(l[bx1] ^ m1);
+        for (int x = bx0 + 1; x < bx1; x++)
+            l[x] = (u8)~l[x];
+        l[bx1] ^= m1;
     }
+}
+/* who fills, the CPU or the blitter: a fast CPU writes chip RAM 32 bits at a time and is done when the text wants the
+ * same pixels, where the blitter's 16 are waited for; a slow one leaves it to the blitter. Not guessed from the CPU's
+ * name: both fill 4 KB here once, the best of three, and the CPU has to be clearly faster (docs/d136-bench.md 9) */
+static int cpu_fills;
+void fill_measure(void)
+{
+    static u8 done;
+    struct bm t = { 0 };
+    if (done || !use_blit || bm_alloc(&t, 512, 16, 4) < 0)
+        return;
+    done = 1;
+    u32 best[2] = { ~0u, ~0u };
+    struct rect r = { 0, 0, 512, 16 };
+    for (int i = 0; i < 6; i++) {
+        blit_idle();
+        u32 t0 = sys_hrtime();
+        if (i & 1)
+            for (int k = 0; k < 4; k++)
+                cpu_rect(&t, &r, k, 1);
+        else {
+            blit_rect(&t, &r, 0, MT_SET, 4);
+            blit_idle();
+        }
+        t0 = sys_hrtime() - t0;
+        if (t0 < best[i & 1])
+            best[i & 1] = t0;
+    }
+    bm_free(&t);
+    cpu_fills = best[1] * 3 < best[0] * 2;
 }
 void bm_fill(struct bm *b, const struct rect *rr, int pen)
 {
@@ -429,14 +471,16 @@ void bm_fill(struct bm *b, const struct rect *rr, int pen)
         fb_fill(&(struct fbmap){ b->p, b->stride }, FBR(r), pen);
         return;
     }
-    int all = (1 << b->depth) - 1;
-    if (use_blit && ((pen & all) == 0 || (pen & all) == all)) {
+    int all = (1 << b->depth) - 1, bl = use_blit && !cpu_fills;
+    if (use_blit && !bl)
+        blit_idle();
+    if (bl && ((pen & all) == 0 || (pen & all) == all)) {
         blit_rect(b, &r, 0, pen & 1 ? MT_SET : MT_CLR, b->depth);  /* (every plane the same: one record) */
         return;
     }
     for (int k = 0; k < b->depth; k++) {
         int on = pen >> k & 1;
-        if (use_blit)
+        if (bl)
             blit_rect(b, &r, k, on ? MT_SET : MT_CLR, 1);
         else
             cpu_rect(b, &r, k, on);
@@ -936,6 +980,9 @@ static u32 ovcap;
 #define OVBAND 32
 /* r of the deep screen onto the card with the pointer (its two planes made ARGB when they or its colours changed),
  * the overlay band blended in on the way */
+#ifdef ZT_PROFILE
+u32 pput[6];                            /* ticks: the columns found, copied aside, pushed from there; pixels so; the rest pushed straight; its pixels */
+#endif
 static void deep_put(const struct rect *r)
 {
     struct dpcard c = { card.base, card.bpr, card.w, card.h, card.format, card.bpp, card.q, 0, card.pw, card.ph,
@@ -952,7 +999,7 @@ static void deep_put(const struct rect *r)
                 b.y1 = (s16)(y + OVBAND);
             if ((u32)(b.x1 - b.x0) * (u32)(b.y1 - b.y0) > ovcap) {     /* (a wider screen than the last) */
                 free(ovbuf);
-                ovbuf = malloc((u32)scr.w * OVBAND * 4);
+                ovbuf = malloc(((u32)scr.w + 8) * OVBAND * 4 + 12);
                 ovcap = ovbuf ? (u32)scr.w * OVBAND : 0;
             }
             if (!ovbuf) {               /* (no memory: the band without its overlays) */
@@ -967,7 +1014,13 @@ static void deep_put(const struct rect *r)
             cx[0] = b.x0;
             cx[1] = b.x1;
 #else
+#ifdef ZT_PROFILE
+            u32 tc = sys_hrtime();
+#endif
             int ns = ovl_cols(&b, cx), x = b.x0;
+#ifdef ZT_PROFILE
+            pput[0] += sys_hrtime() - tc;
+#endif
 #endif
             for (int k = 0; k < ns; k++) {
                 struct rect g = b, o = b;
@@ -978,15 +1031,24 @@ static void deep_put(const struct rect *r)
                 o.x0 = cx[2 * k];
                 o.x1 = cx[2 * k + 1];
                 x = o.x1;
-                /* the piece's own map: pixel (x, y) of the screen at ovbuf[(y - o.y0) * ow + x - o.x0] */
-                u32 ow = (u32)(o.x1 - o.x0);
-                struct dpmap m = { (dpx *)((unsigned long)ovbuf - ((u32)o.y0 * ow + (u32)o.x0) * 4), ow };
-                dp_copy(DPM(&scr), o.x0, o.y0, &m, FBR(o));
+                /* the piece's own map: pixel (x, y) of the screen at [(y - o.y0) * ow + x - o.x0], x in a cache line
+                 * where the screen has it (copy32) */
+                u32 in = (u32)o.x0 & 3, ow = ((u32)(o.x1 - o.x0) + in + 3) & ~3u;
+                struct dpmap m = { (dpx *)((((unsigned long)ovbuf + 12) & ~15ul) + in * 4 - ((u32)o.y0 * ow + (u32)o.x0) * 4), ow };
 #ifdef ZT_PROFILE
                 u32 t0 = sys_hrtime();
+                pput[1] -= t0;
+                dp_copy(DPM(&scr), o.x0, o.y0, &m, FBR(o));
+                pput[1] += t0 = sys_hrtime();
                 ovl_draw(&m, &o);
                 prof[1] += sys_hrtime() - t0;
+                pput[2] -= sys_hrtime();
+                dp_put(&c, &m, FBR(o), &p, pen_rgb);
+                pput[2] += sys_hrtime();
+                pput[3] += (u32)(o.x1 - o.x0) * (u32)(o.y1 - o.y0);
+                continue;
 #else
+                dp_copy(DPM(&scr), o.x0, o.y0, &m, FBR(o));
                 ovl_draw(&m, &o);
 #endif
                 dp_put(&c, &m, FBR(o), &p, pen_rgb);
@@ -1003,7 +1065,14 @@ static void deep_put(const struct rect *r)
 }
 static void deep_put_band(const struct dpcard *c, const struct rect *r, const struct dpptr *p)
 {
+#ifdef ZT_PROFILE
+    pput[4] -= sys_hrtime();
+    pput[5] += (u32)(r->x1 - r->x0) * (u32)(r->y1 - r->y0);
+#endif
     dp_put(c, DPM(&scr), FBR(*r), p, pen_rgb);
+#ifdef ZT_PROFILE
+    pput[4] += sys_hrtime();
+#endif
 }
 static void ptr_cache(void)
 {
@@ -1202,6 +1271,10 @@ void fb_show(void)
     int n = ndirty;
     memcpy(d, dirty, sizeof d);
     ndirty = 0;
+#ifdef PUSH_TRACE                       /* (make UDIAG=-DPUSH_TRACE: every show's rectangles, in dmesg) */
+    for (int i = 0; i < n; i++)
+        dprintf(1, "displayd: push %u %d,%d %dx%d\n", sys_hrtime() / 709u % 100000u, d[i].x0, d[i].y0, d[i].x1 - d[i].x0, d[i].y1 - d[i].y0);
+#endif
     ptr_ox = ptr_x;
     ptr_oy = ptr_y;
     int band = card.q > 2 ? 64 / card.q : 32;  /* D66: 32 of the card's lines, whatever the scale */
@@ -1391,6 +1464,7 @@ void bm_copy(struct bm *s, int sx, int sy, struct bm *d, const struct rect *dr)
         if (use_blit) blit_rect(d, &r, k, MT_CLR, 1); else cpu_rect(d, &r, k, 0);
 }
 
+typedef u32 __attribute__((aligned(1), may_alias)) long_any;    /* (at any address: a 68020 reads it so) */
 /* an image with a mask (one plane of the image's size, 1 where drawn): pixel by pixel through the mask (icons and
  * gadgets, a few hundred pixels); without one a plain copy */
 void bm_image(const struct bm *img, const u8 *mask, int sx, int sy, struct bm *d, const struct rect *dr)
@@ -1426,22 +1500,41 @@ void bm_image(const struct bm *img, const u8 *mask, int sx, int sy, struct bm *d
         return;
     }
     blit_idle();
+    /* a row at a time, 32 pixels of a plane at once: the row's mask and the image's (chip RAM) fetched once into fast
+     * RAM, then only the destination's longs the mask touches, read only where it covers a part of one */
+    static u8 rowb[2][640 / 8 + 24];     /* (an image of planes is at most 640 wide: displayd.c, DPY_IMAGE) */
+    int b0 = sx >> 3, nb = ((sx + (r.x1 - r.x0) + 7) >> 3) - b0, x0 = r.x0 & ~31;
+    if (nb > 640 / 8 + 1)
+        return;
+    memset(rowb, 0, sizeof rowb);
+#define AT32(row, bit) ((u32)((*(const long_any *)((row) + ((bit) >> 3)) << ((bit) & 7)) | ((row)[((bit) >> 3) + 4] >> (8 - ((bit) & 7)))))
+    int off = 8 * 8 + (sx & 7) - (r.x0 - x0);   /* x0's pixel in rowb: the row itself starts at byte 8 */
     for (int y = r.y0; y < r.y1; y++) {
-        int iy = sy + y - r.y0;
-        const u8 *ml = mask + (u32)iy * img->bpr;
-        for (int x = r.x0; x < r.x1; x++) {
-            int ix = sx + x - r.x0;
-            if (!(ml[ix >> 3] >> (7 - (ix & 7)) & 1))
-                continue;
-            u8 m = (u8)(0x80 >> (x & 7));
-            for (int k = 0; k < d->depth; k++) {
-                u8 *dl = d->p + (u32)y * d->stride + (u32)k * d->bpr + (x >> 3);
-                int bit = k < img->depth ? img->p[(u32)iy * img->stride + (u32)k * img->bpr + (ix >> 3)] >>
-                                           (7 - (ix & 7)) & 1 : 0;
-                *dl = bit ? (u8)(*dl | m) : (u8)(*dl & ~m);
+        u32 iy = (u32)(sy + y - r.y0);
+        memcpy(rowb[0] + 8, mask + iy * img->bpr + b0, (u32)nb);
+        for (int k = 0; k < d->depth; k++) {
+            int have = k < img->depth;
+            if (have)
+                memcpy(rowb[1] + 8, img->p + iy * img->stride + (u32)k * img->bpr + b0, (u32)nb);
+            u32 *dl = (u32 *)(void *)(d->p + (u32)y * d->stride + (u32)k * d->bpr + (x0 >> 3));
+            for (int x = x0, bit = off; x < r.x1; x += 32, bit += 32, dl++) {
+                u32 m = AT32(rowb[0], bit);
+                if (x < r.x0)
+                    m &= ~0u >> (r.x0 - x);
+                if (r.x1 - x < 32)
+                    m &= ~(~0u >> (r.x1 - x));
+                if (!m)
+                    continue;
+                u32 v = have ? AT32(rowb[1], bit) & m : 0;
+                if ((x >> 3) + 4 > d->bpr) {    /* (a line of an odd number of words: its last one alone) */
+                    u16 *w = (u16 *)(void *)dl;
+                    *w = (u16)((*w & ~(m >> 16)) | v >> 16);
+                } else
+                    *dl = m == ~0u ? v : (*dl & ~m) | v;
             }
         }
     }
+#undef AT32
 }
 
 /* one 8 x 8 glyph at (x, y) in pens fg on bg, clipped to clip (and the bitmap): a byte per plane per line, as the
@@ -1555,12 +1648,22 @@ void bm_mask(struct bm *b, int bx0, int y0, int rows, const u8 *mask, int ms, in
         for (int k = 0; k < b->depth; k++, l += b->bpr) {
             u8 a = m1[k], z = m2[k];
             int q = q0;
-            l[q] = (u8)((l[q] & ~lm) | (((g[q - bx0] & a) ^ z) & lm));
-            if (q0 == q1)
+            if (lm != 0xFF)
+                l[q] = (u8)((l[q] & ~lm) | (((g[q - bx0] & a) ^ z) & lm)), q++;
+            if (lm != 0xFF && q0 == q1)
                 continue;
-            for (q++; q < q1; q++)
+            int e = rm != 0xFF ? q1 : q1 + 1;
+            for (; q < e && ((unsigned long)(l + q) & 3); q++)
                 l[q] = (u8)((g[q - bx0] & a) ^ z);
-            l[q] = (u8)((l[q] & ~rm) | (((g[q - bx0] & a) ^ z) & rm));
+            if (q + 4 <= e) {           /* (chip RAM takes four bytes in the time of one) */
+                u32 a4 = a ? ~0u : 0, z4 = z ? ~0u : 0;
+                for (; q + 4 <= e; q += 4)
+                    *(u32 *)(void *)(l + q) = (*(const long_any *)(g + q - bx0) & a4) ^ z4;
+            }
+            for (; q < e; q++)
+                l[q] = (u8)((g[q - bx0] & a) ^ z);
+            if (rm != 0xFF && q1 >= q)
+                l[q1] = (u8)((l[q1] & ~rm) | (((g[q1 - bx0] & a) ^ z) & rm));
         }
     }
 }

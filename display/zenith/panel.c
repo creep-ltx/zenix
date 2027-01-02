@@ -146,7 +146,7 @@ static void app_menus(void)
 void panel_menus_changed(void)
 {
     amenu_win = -1;
-    panel_draw();
+    panel_later();
 }
 
 /* ---- the panel ---- */
@@ -195,20 +195,60 @@ int row_height(int id)                  /* what the row adds to the top of windo
     struct dpymenurow r;
     return zt_lk.panel_menus == 2 && dpy_call(DPY_WM_MENUROW, (u32)id, (u32)&r, 0, 0) == 0 ? r.h : 0;
 }
-void panel_draw(void)
+/* The panel is drawn in two passes: the first only looks (a sum of what each of the three zones would show: the menus, the
+ * windows' buttons, the right end), the second draws the zones that differ from what is there. (A window's coming or going
+ * is three events, each of which drew all of the panel: on a wide screen more pixels than the window had.) */
+static int looking, zone, zedge[2], zwas[2];
+static u32 zsum[3], zsumwas[3];
+static int panel_all = 1, panel_owed;   /* all of it to be drawn; a change not drawn yet (panel_due) */
+static void sum(u32 v) { zsum[zone] = (zsum[zone] << 5 | zsum[zone] >> 27) + v * 2u + 1u; }
+static void sums(int a, int b, int c, int d) { sum((u32)a), sum((u32)b), sum((u32)c), sum((u32)d); }
+static int p_bg(int cls, int ox, int oy_, int ow, int oh, int x, int y, int w, int h)
 {
-    if (panel_id <= 0)
+    static int was;                     /* (whether this theme has a picture: the look asks by drawing nothing) */
+    if (!looking)
+        was = zt_bg_draw(panel_id, cls, ox, oy_, ow, oh, x, y, w, h);
+    return was;
+}
+static void p_fill(int x, int y, int w, int h, unsigned rgb)
+{
+    if (!looking)
+        zt_fill(panel_id, x, y, w, h, rgb);
+}
+static void p_text(int f, int x, int y, unsigned fg, int bg, const char *s, int n)
+{
+    if (!looking) {
+        zt_text(panel_id, f, x, y, fg, bg, s, n);
         return;
-    if (amenu_win != focus_id)
-        app_menus();
+    }
+    sums(f, x, (int)fg, n);
+    while (n-- > 0)
+        sum((u8)*s++);
+}
+static void p_part(int part, int x, int y, int w, int h)
+{
+    if (looking)
+        sums(part, x, y, w);
+    else
+        zt_part(panel_id, part, x, y, w, h);
+}
+static void p_icon(int id, int size, int x, int y)
+{
+    if (looking)
+        sums(id, size, x, y);
+    else
+        zt_icon_draw(panel_id, id, size, x, y);
+}
+static void panel_pass(void)
+{
     nhits = 0;
     unsigned bg = zt_th.col[ZC_PANEL], fg = zt_th.col[ZC_PANEL_TEXT], dim = zt_th.col[ZC_DIM];
     int tbg = (int)bg;                  /* (D112 step 7: text on the panel's picture is blended) */
-    if (zt_bg_draw(panel_id, ZTBG_PANEL, 0, oy(), dpy_w, panel_h - 1, 0, oy(), dpy_w, panel_h - 1))
+    if (p_bg(ZTBG_PANEL, 0, oy(), dpy_w, panel_h - 1, 0, oy(), dpy_w, panel_h - 1))
         tbg = -1;
     else
-        zt_fill(panel_id, 0, oy(), dpy_w, panel_h - 1, bg);
-    zt_fill(panel_id, 0, zt_lk.panel_pos ? 0 : panel_h - 1, dpy_w, 1, zt_th.col[ZC_BORDER]);
+        p_fill(0, oy(), dpy_w, panel_h - 1, bg);
+    p_fill(0, zt_lk.panel_pos ? 0 : panel_h - 1, dpy_w, 1, zt_th.col[ZC_BORDER]);
     int x = pad(), gap = 3 * PU, x0 = x;
     titles_drawn = titles_shown();
     static int said = -1;
@@ -217,21 +257,21 @@ void panel_draw(void)
     if (!titles_drawn) {                /* (D122: the panel's title instead of the menus) */
         const char *pt = zt_lk.panel_title[0] ? zt_lk.panel_title : "Zenith";
         int n = fit(ZF_UI, pt, (int)strlen(pt), dpy_w / 2), w = zt_textw(ZF_UI, pt, n);
-        zt_text(panel_id, ZF_UI, x, ty(ZF_UI), fg, tbg, pt, n);
+        p_text(ZF_UI, x, ty(ZF_UI), fg, tbg, pt, n);
         x += w + gap;
         goto right;
     }
     int logo = zt_icon("zenith", 16), lp = zt_iconpx(16);   /* (D70 stage 8: the theme's mark before the name) */
     if (logo) {
-        zt_icon_draw(panel_id, logo, 16, x, oy() + (panel_h - 1 - lp) / 2);
+        p_icon(logo, 16, x, oy() + (panel_h - 1 - lp) / 2);
         x += lp + PU + PU / 2;
     }
     int w = zt_textw(ZF_UI, "Zenith", 6);
-    zt_text(panel_id, ZF_UI, x, ty(ZF_UI), logo ? fg : zt_th.col[ZC_ACCENT], tbg, "Zenith", 6);  /* (the mark is
+    p_text(ZF_UI, x, ty(ZF_UI), logo ? fg : zt_th.col[ZC_ACCENT], tbg, "Zenith", 6);  /* (the mark is
                                          * the accent; the accent as text is too faint on some themes' panels) */
     hit(x0 - pad(), x + w + pad(), H_ZENITH, 0);
     x += w + gap;
-    if (mopen_now() < 0)
+    if (looking && mopen_now() < 0)
         row_get(-1);
     for (int m = 0; !row.n && mtext(m); m++) {    /* the focused program's menus */
         const char *t = mtext(m);
@@ -239,12 +279,13 @@ void panel_draw(void)
         w = zt_textw(ZF_UI, t + off, n);
         if (x + w > dpy_w / 2)
             break;
-        zt_text(panel_id, ZF_UI, x, ty(ZF_UI), off ? dim : fg, tbg, t + off, n);
+        p_text(ZF_UI, x, ty(ZF_UI), off ? dim : fg, tbg, t + off, n);
         hit(x - pad(), x + w + pad(), H_MENU, m);
         x += w + gap;
     }
     /* the right: the workspaces in use (the current one in the accent), the clock (D73: the date, the zone) */
 right:;
+    zone = 2;
     u32 now = sys_time();
     char clock[96];
     int cn = zc_text(&clock_cfg, now, clock, sizeof clock);
@@ -252,7 +293,7 @@ right:;
     int cw = zt_textw(ZF_UI, clock, cn), rx = dpy_w - pad() - cw;
     clk_x = rx;
     clk_w = cw;
-    zt_text(panel_id, ZF_UI, rx, ty(ZF_UI), fg, tbg, clock, cn);
+    p_text(ZF_UI, rx, ty(ZF_UI), fg, tbg, clock, cn);
     hit(rx - pad() / 2, rx + cw + pad(), H_CLOCK, 0);
     static int said_x = -1, said_w;
     if (verbose && (said_x != rx || said_w != cw)) {   /* (the tests: where the clock's own area is) */
@@ -269,12 +310,15 @@ right:;
         char c = (char)('0' + n);
         int dw = zt_textw(ZF_SMALL, &c, 1);
         rx -= dw + pad();
-        zt_text(panel_id, ZF_SMALL, rx, ty(ZF_SMALL), n == cur_ws ? fg : dim, tbg, &c, 1);
+        p_text(ZF_SMALL, rx, ty(ZF_SMALL), n == cur_ws ? fg : dim, tbg, &c, 1);
         hit(rx - pad() / 2, rx + dw + pad() / 2, H_WS, n);
     }
     rx -= gap;
     /* the middle: a button for each window of this workspace */
+    zone = 1;
     x += gap;
+    zedge[0] = x - PU;
+    zedge[1] = rx;
     int by = PU / 2 < 1 ? 1 : PU / 2, bh = panel_h - 1 - 2 * by;
     for (int j = 0; j < NZW; j++) {
         struct zw *z = &zws[j];
@@ -296,15 +340,57 @@ right:;
         if (n < len && room > dots)     /* (D122: cut with "..", never hard) */
             n = fit(ZF_UI, t, len, room - dots);
         if (cur)
-            zt_part(panel_id, ZP_BUTTON_P, x, oy() + by, bw, bh);
+            p_part(ZP_BUTTON_P, x, oy() + by, bw, bh);
         unsigned bc = cur ? zt_th.col[ZC_TEXT] : z->min ? dim : fg;
-        zt_text(panel_id, ZF_UI, x + pad(), ty(ZF_UI), bc, cur ? -1 : tbg, t, n);
+        p_text(ZF_UI, x + pad(), ty(ZF_UI), bc, cur ? -1 : tbg, t, n);
         if (n < len)
-            zt_text(panel_id, ZF_UI, x + pad() + zt_textw(ZF_UI, t, n), ty(ZF_UI), bc, cur ? -1 : tbg, "..", 2);
+            p_text(ZF_UI, x + pad() + zt_textw(ZF_UI, t, n), ty(ZF_UI), bc, cur ? -1 : tbg, "..", 2);
         hit(x, x + bw, H_WIN, z->id);
         x += bw + PU;
     }
+}
+static void panel_paint(int clipped)    /* (clipped: the caller has set what is drawn, an expose's part) */
+{
+    panel_owed = 0;
+    if (panel_id <= 0)
+        return;
+    if (amenu_win != focus_id)
+        app_menus();
+    zsum[0] = zsum[1] = zsum[2] = 0;
+    zone = 0;
+    looking = 1;
+    panel_pass();
+    looking = 0;
+    int x0 = dpy_w, x1 = 0;
+    for (int i = 0; i < 3; i++)
+        if (panel_all || zsum[i] != zsumwas[i]) {
+            int a = !i ? 0 : zedge[i - 1] < zwas[i - 1] ? zedge[i - 1] : zwas[i - 1];
+            int b = i == 2 ? dpy_w : zedge[i] > zwas[i] ? zedge[i] : zwas[i];
+            if (a < x0) x0 = a;
+            if (b > x1) x1 = b;
+        }
+    if (!clipped) {                     /* (an expose's part alone says nothing of the rest) */
+        memcpy(zsumwas, zsum, sizeof zsum);
+        memcpy(zwas, zedge, sizeof zwas);
+        if (panel_all)
+            x0 = 0, x1 = dpy_w;
+        panel_all = 0;
+        if (x0 >= x1)
+            return;
+        dpy_clip_base(panel_id, x0, 0, x1 - x0, panel_h);
+    }
+    panel_pass();
     dpy_flush();
+    if (!clipped)
+        dpy_clip_base(panel_id, 0, 0, 0, 0);
+}
+void panel_draw(void) { panel_paint(0); }
+void panel_later(void) { panel_owed = 1; }      /* drawn when the events at hand are done (panel_due) */
+void panel_whole(void) { panel_all = panel_owed = 1; }
+void panel_due(void)
+{
+    if (panel_owed)
+        panel_paint(0);
 }
 /* D73 5: only the clock's area is drawn again (its background, the text at its right), in one batch; a text wider
  * than the area draws the whole panel once (the window buttons give way) */
@@ -834,6 +920,7 @@ void menu_row(int id, int button, int x, int y)
 }
 void menu_keyboard(void)
 {
+    panel_due();
     if (menu_open()) {
         int k = kbd;
         menu_close();
@@ -910,6 +997,8 @@ void menu_key(int code)
 
 void panel_event(const struct dpyev *e)
 {
+    if (e->type != EV_EXPOSE)
+        panel_due();                    /* (the places clicked on are those shown) */
     if ((int)e->win == panel_id && e->type == EV_UI) {
         panel_ui();
         return;
@@ -926,7 +1015,7 @@ void panel_event(const struct dpyev *e)
             menu_paint();
         else if ((int)e->win == panel_id) {     /* (D70 29: only the exposed part touched) */
             dpy_clip_base(panel_id, e->x, e->y, e->w, e->h);
-            panel_draw();
+            panel_paint(1);
             dpy_clip_base(panel_id, 0, 0, 0, 0);
         }
         return;

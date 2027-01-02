@@ -439,10 +439,14 @@ static u32 hold_win[NWIN_MAX / 32];     /* the windows (slots) still to draw: a 
 #define HOLD_SET(i) (hold_win[(i) >> 5] |= 1u << ((i) & 31))
 #define HOLD_CLR(i) (hold_win[(i) >> 5] &= ~(1u << ((i) & 31)))
 static u32 hold_t0;                     /* since when */
-static u8 hold_on;
+static u8 hold_on;                      /* 1: a theme switch; 2: any other expose (below) */
 #define HOLD_MAX 5600000u               /* E-clock ticks: about 8 s (a program that does not draw is not waited
                                          * longer; the session on FS-UAE's 14 MHz 68020 takes 4-6 s to draw its own
                                          * windows again after a theme it decoded first) */
+/* 2 (docs/d136-bench.md 9): a window that opened or came free is not shown empty and then again with its inside: what
+ * a program was asked to draw is waited for, at most this long, and the card gets the screen once. (On a 68060 of 50 MHz
+ * a large window was two pushes of 0.4 s.) */
+#define HOLD_SHORT 85000u               /* E-clock ticks: 120 ms */
 _Static_assert(NWIN_MAX == 64, "hold_win: two words of bits");
 static int held(void)
 {
@@ -451,7 +455,7 @@ static int held(void)
     for (int i = 0; i < NWIN; i++)
         if (!wins[i].id)
             HOLD_CLR(i);                /* (closed meanwhile) */
-    if (HOLD_ANY && (u32)(sys_hrtime() - hold_t0) < HOLD_MAX)
+    if (HOLD_ANY && (u32)(sys_hrtime() - hold_t0) < (hold_on == 2 ? HOLD_SHORT : HOLD_MAX))
         return 1;
 #ifdef ZT_PROFILE
     dprintf(1, "displayd: prof hold %u windows left 0x%x%08x\n", (u32)(sys_hrtime() - hold_t0), hold_win[1], hold_win[0]);
@@ -496,6 +500,11 @@ void ev_win(int s, int type, int code, int arg, int x, int y, int w, int h)
         expose_wait |= 1u << wi->cl;
     }
 #ifdef ZENITH
+    if (type == EV_EXPOSE && rtg && !shadowing && !hold_on) {
+        hold_on = 2;
+        hold_win[0] = hold_win[1] = 0;
+        hold_t0 = sys_hrtime();
+    }
     if (type == EV_EXPOSE && hold_on)
         HOLD_SET(s);
 #endif
@@ -2515,6 +2524,7 @@ static void kernel_events(void)
             case GEV_ACQUIRE:           /* every key counts as up; the screen was never touched */
                 shown_on = 1;
                 use_blit = !rtg;        /* (the blitter reaches no card) */
+                fill_measure();         /* (once: the CPU's fills or the blitter's) */
                 ptx = e->x;             /* (D61: the screen's own pixels) */
                 pty = e->y;
                 if (rtg && !scr_shown())
@@ -3255,7 +3265,7 @@ static int req(struct umsg *m)
         u32 bad = ~0u;
         expose_wait &= ~(1u << cl);
 #ifdef ZENITH
-        if (hold_on && theme_read(cl))  /* (stage 11: a draw from before the theme's event does not count) */
+        if (hold_on == 2 || (hold_on && theme_read(cl)))  /* (stage 11: a draw from before the theme's event does not count) */
             HOLD_CLR(w - wins);
 #endif
         drag_hide();
@@ -3272,6 +3282,10 @@ static int req(struct umsg *m)
         struct dpycanvas c;
         if (!(w = win_get((int)a[0])) || w->cl != cl)
             return -ENOENT;
+#ifdef ZENITH
+        if (hold_on == 2)
+            HOLD_CLR(w - wins);
+#endif
         memset(&c, 0, sizeof c);
         if ((a[1] & 1) || peer(m, PEER_RD, a[1], DPYCANVAS_FIRST) < 0)
             return -EFAULT;
@@ -3328,6 +3342,10 @@ static int req(struct umsg *m)
         struct dpypixels q;
         if (!(w = win_get((int)a[0])) || w->cl != cl)
             return -ENOENT;
+#ifdef ZENITH
+        if (hold_on == 2)
+            HOLD_CLR(w - wins);
+#endif
         if (peer(m, PEER_RD, a[1], DPYPIXELS_FIRST) < 0)
             return -EFAULT;
         memset(&q, 0, sizeof q);
@@ -3763,7 +3781,11 @@ static int req(struct umsg *m)
 #endif
 #ifdef ZT_PROFILE                       /* (make UDIAG=-DZT_PROFILE: where a Zenith change's time goes, E-clock ticks) */
         if (a[1] & 1) {
+#ifdef ZENITH
             extern unsigned dp_nvisit, dp_nover;
+#else
+            static unsigned dp_nvisit, dp_nover;
+#endif
             dprintf(1, "displayd: prof show %u ovl %u paint %u frame %u requests %u blends %u of %u pushed %u hook %u "
                     "bands %u draw %u\n", prof[0], prof[1], prof[2], prof[3], prof[4], dp_nover, dp_nvisit, prof[5],
                     prof[6], prof[7], prof[8]);
@@ -3771,6 +3793,11 @@ static int req(struct umsg *m)
                     oprof[O_FILL], oprof[O_TEXT], oprof[O_COPY], oprof[O_IMAGE], oprof[O_RFILL], oprof[O_RTEXT],
                     oprof[O_RIMAGE], oprof[O_NINE]);
             memset(oprof, 0, sizeof oprof);
+#ifdef ZENITH
+            extern u32 pput[6];
+            dprintf(1, "displayd: prof put columns %u aside %u asideput %u asidepx %u straight %u straightpx %u\n", pput[0], pput[1], pput[2], pput[3], pput[4], pput[5]);
+            memset(pput, 0, sizeof pput);
+#endif
             dprintf(1, "displayd: prof text runs %u: glyphs looked up %u, boxes filled %u, ink %u; O_RTEXT %u in %u "
                     "calls\n", tprofx[3], tprofx[0], tprofx[1], tprofx[2], tprofx[4], tprofx[5]);
             memset(tprofx, 0, sizeof tprofx);

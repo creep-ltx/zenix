@@ -748,6 +748,13 @@ programs. A rule for Zenix from now on: an ordinary program may use the chips th
 and go into zenix.", and to the question whether to build the page as described (the key C, one restart straight to the chosen entry, nothing saved, only
 on the private Emu68): "Yes, build the CPU page for the boot menu". docs/man/bootmenu.txt, ANOTHER CPU.
 
+## 2027-01-02: the desktop must be snappy as a 68060 (partner, in the Emu68 session, passed on)
+
+"when using 060/50, everything that is not chipset graphics feels sluggish, also the chipset graphics is a little bit slow. It must be
+snappy. Maybe you two should make a benchmark to measure desktop performance. Both 060/AGA and 060/RTG. And try and find what system is
+the bottom limit for a desktop." The two are Zenith on the graphics card and zdesk on the chipset. Built: `deskbench` and what it found
+(docs/d136-bench.md 9).
+
 ## 2027-01-02: four answers at once (partner)
 
 Asked together, with a recommendation for each and the order; the answer to "Do you want me to go ahead with all four, in that order?" was "Yes yes yes yes."

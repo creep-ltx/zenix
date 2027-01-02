@@ -1,0 +1,50 @@
+DESKBENCH(1)			Zenix manual
+
+NAME
+    deskbench - measure how fast the desktop answers
+
+SYNOPSIS
+    deskbench [-r] [-C CONSOLE]
+
+DESCRIPTION
+    Does to the running desktop what a person does and times each thing
+    until everything it caused has been drawn: a window opens, closes, is
+    drawn again, dragged, sized and brought to the front; one as large as
+    the screen covers the desktop and uncovers it; the desktop's menu
+    opens; the mouse pointer moves; a terminal starts, shows a typed key
+    and writes 100 lines. It works in Zenix Desktop (zdesk) and in Zenith,
+    on the chipset and on a graphics card.
+
+    It moves the mouse and types, so leave both alone for the minute it
+    takes, and start it where the desktop is shown: from a terminal in it,
+    or over the network. Only root may do that for a program.
+
+    Each line gives the average in milliseconds, the worst, and how many
+    pixels were drawn (in memory and on the screen together) and sent to
+    the graphics card. The last word is how it feels:
+
+        at once       under 50 ms
+        quick         under 100 ms
+        can be felt   up to 250 ms
+        slow          more
+
+OPTIONS
+    -r      one line a figure, for a program to read: "deskbench: NAME
+            AVERAGE WORST ms DRAWN PUSHED", the last two in pixels
+    -C CONSOLE
+            the console the desktop is on (1 to 10; 1 without it)
+
+EXIT STATUS
+    0, 1 when there is no desktop to measure, 2 for a usage error, 130
+    when it was stopped.
+
+NOTES
+    Figures taken in an emulator are not an Amiga's. Write down what a
+    figure was measured on, and the date.
+
+EXAMPLES
+    sudo deskbench              the desktop on console 1
+    sudo deskbench -r > before  keep the figures
+
+SEE ALSO
+    bench(1), zdesk(1)

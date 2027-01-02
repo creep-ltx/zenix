@@ -64,7 +64,8 @@ void *memmove(void *d, const void *s, size_t n)
 void *memset(void *d, int c, size_t n)
 {
     char *p = d;
-    if (n >= 8 && !((unsigned long)p & 3)) {
+    if (n >= 8) {                       /* (as memcpy: bytes until it is 4-aligned, not all the way) */
+        while ((unsigned long)p & 3) { *p++ = (char)c; n--; }
         unsigned long k = n >> 2;
         LSET(p, (u32)(unsigned char)c * 0x01010101u, k);
         n &= 3;

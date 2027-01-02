@@ -96,7 +96,7 @@
 | [d129-process-memory.md](d129-process-memory.md) | DESIGN D129's note (built 2026-12-24, from the audit's finding K-06): a program loaded in up to three blocks (code, data, stack) instead of one free piece as big as all of it, the split record `ZSPL` that `tools/mkzexe.py --split` appends and older kernels ignore, a process's regions in a table of its own (1,024 instead of 16) and `malloc`'s smaller steps; the measurements |
 | [d130-emu68-mmu.md](d130-emu68-mmu.md) | DESIGN D130's note (built 2026-12-25): memory protection on the PiStorm with an Emu68 that has the table walk: what Zenix asks of it, the probe, the limits; every other Emu68 runs without protection |
 | [d133-console-7x7.md](d133-console-7x7.md) | DESIGN D133's note (steps 1 and 2 built): MicroKnight 7 x 7 in the text consoles on a chipset screen (91 x 36): a size for each console, the drawing in groups of eight cells, the font file, the speed that is accepted |
-| [d136-bench.md](d136-bench.md) | D136: the benchmark (`bench`): its engine, its tests, what it compares with, its limits |
+| [d136-bench.md](d136-bench.md) | D136: the benchmarks (`bench`, and `deskbench` for the desktop): its engine, its tests, what it compares with, its limits |
 | [d137-zine-rtg.md](d137-zine-rtg.md) | D137: a graphics card's screens and windows (8, 16 and 32 bits a pixel) for Amiga programs in Zenith |
 | [d138-adf.md](d138-adf.md) | D138: steps 1 and 2 built: running disk images (ADF) of games and demos, with a trial of 158 disks |
 | [d139-chips-for-programs.md](d139-chips-for-programs.md) | D139: built: the blitter, hardware sprites and the joystick for ordinary programs, checked by the kernel |

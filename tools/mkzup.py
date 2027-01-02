@@ -317,7 +317,7 @@ FAMILIES = [
     ("zenith-web", "Zenith Web: the web browser (NetSurf's engine: http, https, CSS)", ""),
     ("zenith-web-js", "JavaScript for Zenith Web: its part loaded on demand (QuickJS-ng)", ""),
     ("zenith-web-js-fpu", "Zenith Web's JavaScript for the FPU: faster on 68881/2, 040/060, Emu68", ""),
-    ("bench", "bench: how fast the processor, the FPU, the memory and Zenix are", "bench"),    # D136
+    ("bench", "bench and deskbench: how fast the machine, Zenix and the desktop are", "bench deskbench"),    # D136
     ("zenix-tests", "Zenix's test programs and the start-up programs' copies", "hello spin crash badptr msgpingd msgping "
                     "socktestd socktest termtest priotest svctest sigtest ptytest gcontest dpytest nettest cryptotest boot diskd"),
 ]

@@ -328,7 +328,7 @@ card      4050     97
 dbg       1440     44
 dbgmod    3750     20
 mmu      26300    360
-embed    55250      0
+embed    55450      0
 # 2026-12-27: +300, Emu68's own ROM boards left out of the board check (cache.c, 40 bytes; the kernel may grow, lean).
 # 2026-12-27: vfs 12,650 -> 13,700, /dev and /dev/pts listed and their files' stat (one table for open, stat and lists).
 # 2026-12-28: term 18,300 -> 19,300, the second screen for full-screen programs (D14 12; cold code, the hot paths as
@@ -367,6 +367,8 @@ embed    55250      0
 # 2026-12-31 (D139 14: a screen on a program's own data in chip RAM, CON_HOLD): gcon 5,750 -> 5,800, TOTAL as it was.
 # 2026-12-31 (D69 18: a list the Copper does not come to is written at once; only on a machine with memory protection,
 # the rest gives it back): chips 7,550 -> 8,300 (8,253), TOTAL 281,850 -> 282,650; the RAM floppy's RAM disk 603 -> 602 KB for its ROOM.
-TOTAL   282650
+TOTAL   282900
 ROOM       800
 # 2027-01-01: cache + 30, Emu68 as a 68060 gets its caches turned on (D37 3).
+# 2027-01-02 (libz.c's memset aligned first: from an odd address it wrote every byte alone): the programs inside the kernel
+# file + 170, embed 55,250 -> 55,450, kernel.bin 282,852, TOTAL 282,650 -> 282,900; the RAM floppy's RAM disk 602 -> 601 KB for its ROOM.

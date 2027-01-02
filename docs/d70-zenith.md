@@ -2726,3 +2726,7 @@ Verified on the A1200 with test programs from /tmp (the editor, the terminal, th
 - ~~**The Zenith menu closed when the focused window went away**~~ (fixed 2026-12-28): the program's menus change then, which
   closes an open one of them; it closed Zenith's own too, and the next keys went to another window. Zenith's own stays open now.
 
+## As a slower processor (2027-01-02)
+
+What Zenith's windows, menus and terminal take on a PiStorm set to a 68060 of 50 MHz, and the work that came of it (a window sent to the
+card once, with its contents; the panel drawn only where it changed), is in docs/d136-bench.md section 9.

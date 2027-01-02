@@ -121,3 +121,95 @@ profile. Not done: the 68030's data cache. It is told apart by function code (MC
 into a program's memory would leave the program's own cached copy old, and it would have to be cleared at each return to
 a program; the gain is small (section 7 of D37). Instruction bursts are not modelled by Emu68, so they cannot be measured
 there.
+
+## 9. The desktop's answers: `deskbench` (2027-01-02)
+
+The partner's wish of 2026-12-29 left graphics out; on 2027-01-02 it was asked for (docs/decisions.md): how long does the
+desktop take to do what a person asks of it, with Zenith on a graphics card and zdesk on the chipset, and what is the
+slowest machine it is still pleasant on.
+
+- **It is a person with a stopwatch.** It puts mouse and key events into the console (`CON_INPUT`, root only) and owns a
+  window or two. A thing is over when the display server's counters (`DPY_STAT`: pixels, glyphs, copies, pixels sent to the
+  card) have stood still for 300 ms; the time is up to their last change. An
+  action that draws nothing is said to be not measured, never 0.0 ms. So everything counts that the action caused: the
+  program's drawing, the window manager's, the panel's.
+- **It stays out of the way**: nice 19, as it asks the counters all the time. The terminal it starts gets the normal
+  priority back (the first version forgot: the terminal's lines looked 1.5 times as slow as they are).
+- **The words** (at once under 50 ms, quick under 100, can be felt up to 250) are for a reader without a feeling for
+  milliseconds. 50 ms is about where a click and its answer stop being one thing.
+- `make UDIAG="-DZT_PROFILE -DDB_PROFILE"` builds a server and a deskbench that write where the time went to the kernel's
+  log, a block a test.
+
+### What it found, and what was done
+
+**On the chipset** the time was in chip RAM, where a write costs the same whether it is one byte or four (about 0.6 us on
+this A1200) and a read two to three times that:
+
+1. **Text in the 8 x 8 font** was written glyph by glyph, a byte a plane a line, and off an 8-pixel column read first. A run
+   is now put together in fast RAM and written four bytes at a time (`run8`, `bm_mask`), only its two ends read.
+2. **An icon with a mask** was drawn a pixel and a plane at a time, a read and a write each. Now 32 pixels of a plane at once,
+   and nothing read where the mask is full (`bm_image`).
+3. **Filling**: text waited for the blitter to finish the background under it, at 2.4 MB/s; this CPU writes 6.8 MB/s. Which is
+   faster depends on the machine, so the server fills 4 KB both ways when it first gets the screen and takes the CPU where it is
+   clearly (1.5 times) faster (`fill_measure`). On a stock A1200 the blitter stays.
+4. **`memset`** (user/libz.c, every program's) wrote byte by byte all the way from an address that is not a multiple of four.
+
+**On the card** the time was in pixels sent: a 1600 x 1200 picture of 32 bits is 7.7 MB.
+
+5. **A window was sent twice**, empty and then with its contents. The screen is now held, at most 120 ms, until the programs
+   asked to draw have drawn (`HOLD_SHORT`).
+6. **The panel** was drawn whole up to three times for every window that came or went. It now looks first and draws only the
+   third that changed, once a round (display/zenith/panel.c).
+7. Copies in memory use `move16` where both ends lie alike in a cache line (`copy32`), which they now do.
+
+Not done: the card's picture in the 68k's own byte order, which took a push from 16 to about 11 clocks a pixel here. Emu68's
+VideoCore.card and Linux's vc4 name different orders for it, and nobody has seen the picture; it waits for a look.
+
+### Measured (2027-01-02, the A1200 with the PiStorm, Emu68 z51 set to a slower CPU, memory protection on)
+
+Milliseconds, the average. Our A1200 *set to* these processors: no real accelerator's figures. Chip RAM and the card are the
+machine's own at every setting. "Before" is release 2027010201. Its two terminal rows were measured before the
+terminal had its normal priority back (above), so they look slower than they were.
+
+**zdesk on the chipset** (640 x 256, 16 colours):
+
+| | 68060/50 before | 68060/50 | 68040/40 | 68040/25 |
+|---|---|---|---|---|
+| a window of 400 x 150 opens | 166 | 49 | 78 | 107 |
+| it closes | 47 | 31 | 40 | 51 |
+| its inside drawn again | 134 | 24 | 39 | 52 |
+| dragged, a step | 9 | 9 | 10 | 11 |
+| sized, a step | 195 | 89 | 114 | 139 |
+| brought to the front | 86 | 83 | 101 | 109 |
+| one as large as the screen opens | 299 | 84 | 122 | 144 |
+| it closes | 99 | 42 | 54 | 65 |
+| the menu opens | 17 | 22 | 25 | 30 |
+| a terminal starts | 260-1593 | 146 | 846 | 330 |
+| a typed key | 2 | 15 | 4 | 6 |
+| 100 lines in the terminal | 355-449 | 170 | 341 | 494 |
+
+**Zenith on the card** (the HDMI's own 1600 x 1200 unless said):
+
+| | 68060/50 before | 68060/50 | the same, 1280 x 960 | the same, 1024 x 768, 16 bits | 68040/25 |
+|---|---|---|---|---|---|
+| a window of 400 x 150 opens | 197 | 161 | 165 | 150 | 463 |
+| it closes | 119 | 116 | 98 | 79 | 216 |
+| its inside drawn again | 60 | 58 | 59 | 56 | 190 |
+| dragged, a step | 130 | 121 | 120 | 119 | 259 |
+| sized, a step | 127 | 123 | 120 | 116 | 336 |
+| brought to the front | - | 233 | 218 | 206 | - |
+| one as large as the screen opens | 1894 | 1396 | 975 | 631 | 3418 |
+| it closes | 1824 | 1314 | 855 | 495 | 1823 |
+| the menu opens | 52 | 43 | 32 | 31 | 107 |
+| a terminal starts | 1195 | 660 | 411 | 388 | 1724 |
+| a typed key | 4 | 4 | 3 | 11 | 9 |
+| 100 lines in the terminal | 450 | 324 | 299 | 282 | 911 |
+
+**Where the limit is, so far.** zdesk answers everything everyday at once or quickly down to a 68040 of 25 MHz, where sizing a
+window can be felt. Zenith at 1600 x 1200 wants a faster processor than a 68060 of 50 MHz: windows and menus are fine, anything as large as
+the screen takes over a second. A smaller picture helps exactly there (1024 x 768: half), and the number of bits hardly does, as
+the time is in making the pixels, not in the bytes. Not measured: a 68020 and a 68030 (a start as a 68030 once hung, so somebody
+has to be at the machine), and less memory.
+
+**What would help next** in Zenith: a dragged window as a picture of its own that the Pi's hardware moves (docs/d63-pistorm-gfx.md), and the
+shadows, which cost a fifth of a drag's step.

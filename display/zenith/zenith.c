@@ -163,7 +163,7 @@ void workspace(int n)
     if (verbose)
         dprintf(1, "zenith: workspace %d\n", n);
     focus_other(0);
-    panel_draw();
+    panel_later();
 }
 static void sendto(int n)
 {
@@ -173,7 +173,7 @@ static void sendto(int n)
     w->ws = n;
     dpy_call(DPY_WM_HIDE, (u32)w->id, HIDE_WORKSPACE, 0, 0);
     focus_other(w->id);
-    panel_draw();
+    panel_later();
 }
 void minimise(int id)
 {
@@ -183,7 +183,7 @@ void minimise(int id)
     w->min = 1;
     dpy_call(DPY_WM_HIDE, (u32)id, HIDE_MINIMISE, 0, 0);
     focus_other(id);
-    panel_draw();
+    panel_later();
 }
 void unminimise(int id)
 {
@@ -199,7 +199,7 @@ void unminimise(int id)
         desk_icons();
     }
     focus_win(id);
-    panel_draw();
+    panel_later();
 }
 /* D122 (docs/d122-workbench-themes.md 3.2): iconified: hidden as a minimised window, and an icon on the desktop (the
  * program's .app icon, else "program") until a double click on it, the panel's button or Amiga+Tab brings it back */
@@ -233,7 +233,7 @@ void iconify(int id)
     if (focus_id == id)
         focus_other(id);
     desk_icons();
-    panel_draw();
+    panel_later();
     if (verbose)
         dprintf(1, "zenith: window %d iconified (icon %s)\n", id, w->iname);
 }
@@ -389,13 +389,13 @@ static int wm_event(struct dpyev *e)
         started_window(w->pid);
         if (e->arg & 0x100) {           /* there before the session: on this workspace as it is */
             focus_win(w->id);
-            panel_draw();
+            panel_later();
             return 1;
         }
         place_new(w, e);
         if (e->arg & 0x400) {           /* (D57 22.19) behind the others, not active: a program's icon */
             dpy_call(DPY_WM_SHOW, (u32)w->id, 0, 0, 0);
-            panel_draw();
+            panel_later();
             if (verbose)
                 dprintf(1, "zenith: window %d \"%s\" at the back\n", w->id, w->title);
             return 1;
@@ -403,7 +403,7 @@ static int wm_event(struct dpyev *e)
         if (e->arg & 0x200) {           /* (D57 22.6) its program keeps the keys where they are: on top, not active */
             dpy_call(DPY_WM_STACK, (u32)w->id, 0, 0, 0);
             dpy_call(DPY_WM_SHOW, (u32)w->id, 0, 0, 0);
-            panel_draw();
+            panel_later();
             if (verbose)
                 dprintf(1, "zenith: window %d \"%s\", the keys left alone\n", w->id, w->title);
             return 1;
@@ -413,7 +413,7 @@ static int wm_event(struct dpyev *e)
         dpy_call(DPY_WM_FOCUS, (u32)w->id, 0, 0, 0);
         dpy_call(DPY_WM_SHOW, (u32)w->id, 0, 0, 0);
         focus_win(w->id);
-        panel_draw();
+        panel_later();
         if (verbose)
             dprintf(1, "zenith: window %d \"%s\"\n", w->id, w->title);
         return 1;
@@ -427,14 +427,14 @@ static int wm_event(struct dpyev *e)
             desk_icons();               /* (D122: an iconified window's program ended: its icon goes) */
         if (focus_id == (int)e->win)
             focus_other(e->win);
-        panel_draw();
+        panel_later();
         return 1;
     }
     case EV_WM_TITLE: {
         struct zw *w = zw_get(e->win);
         if (w) {
             title_of(w);
-            panel_draw();
+            panel_later();
         }
         return 1;
     }
@@ -515,7 +515,7 @@ void screen_changed(void)
     panel_place();
     desk_theme();
     desk_draw(0, 0, dpy_w, dpy_h);
-    panel_draw();
+    panel_whole();
 }
 static void theme_hook(void) { screen_changed(); }
 /* (events lost: many windows closed or opened at once.) What the server has is asked: a window that went is forgotten,
@@ -849,6 +849,7 @@ int main(int argc, char **argv)
             settings_again();
         desk_step();
         launch_poll();
+        panel_due();
         panel_tick();
         cal_poll();
         reap();

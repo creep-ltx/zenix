@@ -206,7 +206,8 @@ n1=$(grep -n "^zdesk: logging out: [0-9]* windows have not closed" "$L" | head -
 check "Log out with windows that do not close: the session stays and asks (z-logout-ask.png)" $?
 grep -q "^zdesk: leaving" "$L" && grep -q "display: console 1 given back" "$L"; check "Log out again, the windows closing: zdesk leaves, the console is given back" $?
 # the Zenix menu's Shut down (the item above Log out, the last): the session ends, then halt(8) saves the disks
-grep -q "^zdesk: halt" "$L" && grep -q "The system is halted" "$L"; check "Shut down from the menu: the session ended, the machine halted" $?
+# (the line may stand after the shell's prompt, drawn again when the desktop left)
+grep -q "zdesk: halt" "$L" && grep -q "The system is halted" "$L"; check "Shut down from the menu: the session ended, the machine halted" $?
 px text 400,200,000; check "... and is text again" $?
 px workbench 100,25,68B; check "the workbench theme: the active title Workbench blue" $?
 px platinum 100,22,DDD 400,200,67A; check "the platinum theme: the active title platinum, the desktop blue" $?
