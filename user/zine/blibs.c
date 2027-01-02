@@ -2984,7 +2984,7 @@ static void show_screen(u8 *sc)
 u32 c_VideoControl(u8 *cm, u32 *tags);
 u32 c_OpenScreenTagList(const u8 *ns, const u32 *tags)
 {
-    u32 w = 0, h = 0, depth = 1, custom = 0, modes = 0, behind = 0, id = ~0u, top = 0, *err = 0, *vct = 0, pens = 1;  /* DetailPen 0, BlockPen 1 */
+    u32 w = 0, h = 0, depth = 1, custom = 0, modes = 0, behind = 0, id = ~0u, top = 0, *err = 0, *vct = 0, dpens = 0, pens = 1;  /* DetailPen 0, BlockPen 1 */
     const s16 *cols = 0;
     const u32 *cols32 = 0;
     int il = 0;
@@ -3018,6 +3018,7 @@ u32 c_OpenScreenTagList(const u8 *ns, const u32 *tags)
         if (tag == 0x80000025) depth = d;
         if (tag == 0x80000026) pens = (pens & 0xFF) | (d & 0xFF) << 8;  /* SA_DetailPen, SA_BlockPen */
         if (tag == 0x80000027) pens = (pens & 0xFF00) | (d & 0xFF);
+        if (tag == 0x8000003A) dpens = d;           /* SA_Pens */
         if (tag == 0x80000029) cols = (const s16 *)d;       /* SA_Colors, SA_Colors32, SA_VideoControl (16.68) */
         if (tag == 0x80000043) cols32 = (const u32 *)d;
         if (tag == 0x80000044) vct = (u32 *)d;
@@ -3094,6 +3095,7 @@ u32 c_OpenScreenTagList(const u8 *ns, const u32 *tags)
     *(u16 *)(sc + SC_RastPort + 34) = 0xFFFF;   /* LinePtrn: a solid line */
     sc[SC_RastPort + RP_FgPen] = sc[SC_RastPort + 27] = 0xFF;       /* and AOlPen (16.68) */
     *(u16 *)(sc + SC_DetailPen) = (u16)pens;
+    *(u32 *)(sc + TT_PENS) = dpens;     /* (for a window's frame: 16.73) */
     sc[SC_RastPort + RP_DrawMode] = 1;  /* JAM2 */
     zb_rp_font(sc + SC_RastPort);
     sc[SC_SIZEOF] = custom ? 1 : 0;     /* CloseScreen frees only planes it allocated */
@@ -3947,12 +3949,16 @@ void c_DeleteMsgPort(u8 *mp)
  * WScreen 46, RPort 50; NewWindow: LeftEdge 0, TopEdge 2, Width 4, Height 6, IDCMPFlags 10, Flags 14, Screen 30; WA_
  * tags 0x80000063 + n (WA_Left 1, WA_Top 2, WA_Flags 8, WA_ReportMouse 0x23, WA_RMBTrap 0x27) ---- */
 #define WIN_SIZEOF 136
-#define WIN_ALL (WIN_SIZEOF + MP_SIZEOF + 100 + 40)        /* its port; a RastPort and an empty BitMap for a window on no screen */
+#define WIN_ALL (WIN_SIZEOF + MP_SIZEOF + 100 + 40 + 2)    /* its port; a RastPort and an empty BitMap for a window on no screen; which one it is */
+_Static_assert(TT_WSEQ == WIN_ALL - 2, "ztui.h TT_WSEQ");
 static u32 zb_wb_listed(void);
+static u8 *pubscr;
 u32 c_OpenWindowTagList(const u8 *nw, const u32 *tags)
 {
-    u32 w = 0, h = 0, scr = 0, idcmp = 0, fl = 0, x = 0, y = 0;
+    static u16 count;
+    u32 w = 0, h = 0, scr = 0, idcmp = 0, fl = 0, x = 0, y = 0, see = 0;        /* see: a title or gadgets */
     if (nw) {
+        see = *(const u32 *)(nw + 18) | *(const u32 *)(nw + 26);
         x = *(const u16 *)nw;
         y = *(const u16 *)(nw + 2);
         w = *(const u16 *)(nw + 4);
@@ -3975,6 +3981,7 @@ u32 c_OpenWindowTagList(const u8 *nw, const u32 *tags)
             t += 2 * d;
             continue;
         }
+        if (tag == 0x8000006C || tag == 0x8000006E || tag - 0x80000081 < 4) see |= d;
         if (tag == 0x80000066) w = d;
         if (tag == 0x80000067) h = d;
         if (tag == 0x8000006A) idcmp = d;
@@ -4014,7 +4021,13 @@ u32 c_OpenWindowTagList(const u8 *nw, const u32 *tags)
     u32 sig = c_AllocSignal((u32)-1);   /* the port's own signal (a window's messages wake only its waiter) */
     mp[MP_SigBit] = (u8)(sig < 32 ? sig : 16);
     *(u32 *)(win + 86) = (u32)mp;
+    *(u16 *)(win + TT_WSEQ) = ++count;
     zi_win_open(win);
+    if ((see | (fl & 15)) && scr && scr != (u32)pubscr) {       /* something to see: tintui.library finishes it (16.73) */
+        zb_tui(~0u, 0);
+        if (zb_tt.open)
+            zb_tt.open(win, nw, tags);
+    }
     return (u32)win;
 }
 

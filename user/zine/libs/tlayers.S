@@ -160,6 +160,8 @@ tl_table:
     .globl  tl_itable
 tl_itable:
     .text
+    CF  ti_108, c_DrawBorder, 4, %a0, %a1, %d0, %d1
+    TGE 108, ti_108
     CF  ti_114, g_DrawImage, 4, %a0, %a1, %d0, %d1
     TGE 114, ti_114
     CF  ti_216, g_PrintIText, 4, %a0, %a1, %d0, %d1

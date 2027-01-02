@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* tintui.library: questions on the screen for the whole-machine mode (docs/d29-zine.md 16.73), loaded for the first one:
  * EasyRequestArgs, AutoRequest and DisplayAlert (asked by the blob, ztui.h), BuildEasyRequestArgs, SysReqHandler and
- * FreeSysRequest (in Intuition's slots), and the mouse pointer while one is up.
+ * FreeSysRequest (in Intuition's slots), and the mouse pointer. Windows with something to see: twin.c.
  *
  * A question lies on the screen shown, when it can be read there, or on a display of the library's own, run by the Copper's
  * FIRST list (COP1LC, which ZINE's own start set to ZCOP1): the second list, the program's or ZINE's, stays as it is. The CPU draws: the
@@ -14,54 +14,41 @@
  * Written from the RKRM (Libraries: Intuition's requesters and alerts, sprites), the HRM and the NDK 3.2's autodocs and include
  * files for names and numbers; never from AmigaOS code. */
 #include "zlib.h"
-#include "../ztui.h"
+#include "tintui.h"
 #include "../amigaofs.h"
 
-#define REG(o)   (*(volatile u16 *)(0xDFF000 + (o)))
 #define DMACONR  REG(0x002)
-#define INTENAR  REG(0x01C)
 #define INTREQR  REG(0x01E)
 #define COP1LC   (*(volatile u32 *)0xDFF080)
-#define DMACON   REG(0x096)
-#define INTENA   REG(0x09A)
 #define INTREQ   REG(0x09C)
 #define BPLCON2  REG(0x104)
 #define BPLCON3  REG(0x106)
-#define COLOR(n) REG(0x180 + 2 * (n))
 #define COPER    0x0010u
 #define DMAS     0x03A0u                /* master, planes, Copper, sprites */
 
-#define LMB 0x68
-#define RMB 0x69
-#define UP 0x80
-#define MOVE 0xFF                       /* (no key's code) */
 #define QUAL_LCOMMAND 0x0040
 #define IDCMP_MOUSEBUTTONS 0x008u
 #define IDCMP_RAWKEY 0x400u
 
-#define NRING 32
 #define NITEM 24
 #define NBUT 10
-#define PMAX 64                         /* the pointer's rows */
-#define SPRSZ ((PMAX + 2) * 16)
 #define LISTSZ 400
 #define GAD 44                          /* struct Gadget */
 
-struct tev { u16 code, qual; s16 x, y; };
 struct item { s16 x, y; u16 n; const char *s; };
 struct but { s16 x, y, w; u16 n; const char *s; u8 id; };
 struct st {
-    u8 own, alert, dead, pt;            /* a display of our own; an alert; a dead-end one (2: gone again); the pointer is shown */
-    u8 sx, sy, pw, gone;                /* the screen's halvings; the sprite's width in words; the program's own list 1 came */
+    u8 alert, dead, pt, gone;           /* an alert; a dead-end one (2: gone again); the pointer is shown; the program's own list 1 came */
+    struct ptr p;                       /* the pointer (own: a display of our own) */
     u16 dma;                            /* DMACONR's bits before */
-    u8 nev, nitem, nbut, known;         /* known: the colour registers' contents (2: both halves) */
+    u8 nitem, nbut, known;         /* known: the colour registers' contents (2: both halves) */
     s8 sel, drawn;                      /* the button pressed; the one drawn so */
     s16 x, y, sw, sh;                   /* the pointer, the screen's size */
     s16 ox, oy;                         /* binput.c's pointer before */
     u32 fn, miss, cmiss;
-    struct tev ring[NRING];
+    struct ring ring;
     u16 hi[32], lo[32];
-    u32 chip, chipsz, save, savesz, spr, data;
+    u32 chip, chipsz, save, savesz;
     /* where it is drawn */
     u32 pl[8], bpr;
     u32 depth;
@@ -80,7 +67,8 @@ struct st {
     u8 fake[440];                       /* a struct Screen for a window on our display */
 };
 static struct st *S;
-static struct ztui *T;
+struct ztui *tt_t;
+#define T tt_t
 static u8 *Gfx, *Int;
 static u8 busy, never;                  /* one question at a time; never: none at all */
 
@@ -92,44 +80,48 @@ static u32 X(void *b, s32 lvo, u32 d0, u32 d1, u32 a0, u32 a1)
 static u32 alloc(u32 n, u32 f) { return X(zl_sys, -198, n, f, 0, 0); }
 static void freem(u32 p, u32 n) { if (p) X(zl_sys, -210, n, 0, 0, p); }
 static u32 mem(u32 p) { return p ? X(zl_sys, -534, 0, 0, 0, p) : 0; }   /* TypeOfMem */
-static u16 irq_off(void) { u16 s = INTENAR & 0x4000; INTENA = 0x4000; return s; }
-static void irq_on(u16 s) { if (s) INTENA = 0xC000; }
+int tt_asking(void) { return S && !S->dead; }
 
 /* ---- the vertical blank's part: the ring and the pointer ---- */
-static void put(u16 code, u16 q)
+void tt_put(struct ring *r, const struct tev *e)
 {
-    struct st *s = S;
-    struct tev e = { code, q, s->x, s->y };
-    u32 n = s->nev, k = 0;
-    if (code == MOVE && n && s->ring[n - 1].code == MOVE) {
-        s->ring[n - 1] = e;
+    u32 n = r->n, k = 0;
+    if (e->code == MOVE && n && r->e[n - 1].code == MOVE && r->e[n - 1].w == e->w) {
+        r->e[n - 1] = *e;
         return;
     }
     if (n == NRING) {                   /* the oldest move goes, never a button or a key */
-        while (k < n && s->ring[k].code != MOVE)
+        while (k < n && r->e[k].code != MOVE)
             k++;
         if (k == n)
             return;
         for (n--; k < n; k++)
-            s->ring[k] = s->ring[k + 1];
+            r->e[k] = r->e[k + 1];
     }
-    s->ring[n] = e;
-    s->nev = (u8)(n + 1);
+    r->e[n] = *e;
+    r->n = n + 1;
 }
-static int take(struct tev *e)
+int tt_take(struct ring *r, struct tev *e, u32 own)
 {
-    struct st *s = S;
     u16 i = irq_off();
-    int n = s->nev;
-    if (n) {
-        *e = s->ring[0];
-        for (int k = 1; k < n; k++)
-            s->ring[k - 1] = s->ring[k];
-        s->nev = (u8)(n - 1);
+    u32 k = 0;
+    while (k < r->n && r->e[k].own != own)
+        k++;
+    int got = k < r->n;
+    if (got) {
+        *e = r->e[k];
+        for (r->n--; k < r->n; k++)
+            r->e[k] = r->e[k + 1];
     }
     irq_on(i);
-    return n;
+    return got;
 }
+static void put(u16 code, u16 q)
+{
+    struct tev e = { code, q, S->x, S->y, 0, 0 };
+    tt_put(&S->ring, &e);
+}
+#define take(e) tt_take(&S->ring, (e), 0)
 
 /* the pointer's own image, an arrow: its inside (colour 17) and its edge (18) */
 #define PROWS 14
@@ -139,26 +131,23 @@ static const u16 arrow[PROWS][2] = {
 static s16 clip(s32 v, s16 n) { return (s16)(v < 0 ? 0 : v >= n ? n - 1 : v); }
 /* the sprite's words (the HRM's SPRxPOS, SPRxCTL and data): a row is two fetches of pw words, the image in each one's first;
  * the window's own image (SetPointer: Pointer 74, PtrHeight 78, XOffset 80, YOffset 81) is copied in every frame */
-static void pointer(void)
+void tt_pointer(struct ptr *p, const u8 *win, s16 mx, s16 my)
 {
-    struct st *s = S;
-    if (!s->pt)
-        return;
-    u32 data = s->win ? P32(s->win, 74) : 0, n = PROWS, fm = s->own ? 0 : *T->sprfm, ww = fm == 0xC ? 4 : fm ? 2 : 1;
-    s32 x = s->x >> s->sx, y = s->y >> s->sy;
+    u32 data = win ? P32(win, 74) : 0, n = PROWS, fm = p->own ? 0 : *T->sprfm, ww = fm == 0xC ? 4 : fm ? 2 : 1;
+    s32 x = mx >> p->sx, y = my >> p->sy;
     if (data && ((data & 1) || !mem(data)))
         data = 0;
     if (data) {
-        n = P8(s->win, 78), x += (s8)P8(s->win, 80), y += (s8)P8(s->win, 81);
+        n = P8(win, 78), x += (s8)P8(win, 80), y += (s8)P8(win, 81);
         if (n > PMAX)
             n = PMAX;
     }
-    u16 *d = (u16 *)s->spr;
-    if (data || data != s->data || ww != s->pw) {
+    u16 *d = (u16 *)p->spr;
+    if (data || data != p->data || ww != p->pw) {
         const u16 *im = data ? (const u16 *)data + 2 : arrow[0];
         for (u32 i = 0; i < 2 * ww * (n + 1); i++)
             d[2 * ww + i] = i % ww || i >= 2 * ww * n ? 0 : im[i / ww];
-        s->data = data, s->pw = (u8)ww;
+        p->data = data, p->pw = (u8)ww;
     }
     u32 v0 = (u32)(0x2C + y), h = (u32)(0x81 + x), v1;
     if ((s32)v0 < 0)
@@ -167,6 +156,7 @@ static void pointer(void)
     d[0] = (u16)((v0 & 0xFF) << 8 | (h >> 1 & 0xFF));
     d[ww] = (u16)((v1 & 0xFF) << 8 | (v0 >> 8 & 1) << 2 | (v1 >> 8 & 1) << 1 | (h & 1));
 }
+static void pointer(void) { if (S->pt) tt_pointer(&S->p, S->win, S->x, S->y); }
 
 static void colours_back(void);
 static void cop1(u32 a, u32 b);
@@ -195,15 +185,16 @@ static void dead(void)
         DMACON = DMAS & (u16)~s->dma;
     }
     s->dead = 2;
-    T->hook = 0;
-    T->update();
+    tt_hooks();
 }
 
 static u32 hook(u32 chain)
 {
     struct st *s = S;
-    if (s->dead) {
-        dead();
+    if (!tt_asking()) {
+        if (s && s->dead == 1)
+            dead();
+        tw_frame();
         return 0;
     }
     for (int n = 0; chain && n < 64; n++, chain = P32(chain, 0)) {      /* (InputEvent: class 4, code 6, qualifier 8, x 10, y 12) */
@@ -224,8 +215,15 @@ static u32 hook(u32 chain)
     return s->alert;
 }
 
+void tt_hooks(void)
+{
+    T->hook = (S && S->dead != 2) || tw_any() ? hook : 0;
+    T->update();
+}
+
 /* ---- the beam, the Copper's first list ---- */
-static void beam(void)                  /* to the next frame, interrupts or not (100 ms at most) */
+#define beam tt_beam
+void tt_beam(void)                  /* to the next frame, interrupts or not (100 ms at most) */
 {
     u32 last = 0;
     for (u32 it = 0; it < 400000; it++) {
@@ -305,7 +303,7 @@ static void colours(void)
 static void colours_back(void)
 {
     struct st *s = S;
-    for (int i = s->own ? 0 : 17; i < 20; i == 3 ? i = 17 : i++) {
+    for (int i = s->p.own ? 0 : 17; i < 20; i == 3 ? i = 17 : i++) {
         if (s->known || !i)             /* (OCS and no screen: black; the program's own writes cannot be read there) */
             COLOR(i) = s->hi[i];
         if (s->known == 2) {
@@ -324,7 +322,7 @@ static void end(void)
     if (s->dead != 2) {
         if (s->win)
             X(Int, -72, 0, 0, (u32)s->win, 0), s->win = 0;      /* CloseWindow */
-        if (s->own && !s->gone) {
+        if (s->p.own && !s->gone) {
             cop1_reset();
             beam();
         } else if (s->save) {           /* what was under it, when it is still that screen's */
@@ -337,21 +335,22 @@ static void end(void)
                     for (int y = s->by; y < s->by + s->bh; y++, p += n)
                         zl_copy((void *)(s->pl[k] + (u32)y * s->bpr + ((u32)s->bx >> 3)), (const void *)p, n);
         }
-        if (s->pt && !s->own)
+        if (s->pt && !s->p.own)
             T->spr0(0);
         PLAIN();
-        if (s->own || (s->pt && s->depth < 5))
+        if (s->p.own || (s->pt && s->depth < 5))
             colours_back();
         DMACON = DMAS & (u16)~s->dma;
         if (!(INTENAR & COPER))
             INTREQ = COPER;
         if (s->pt)
             T->x = s->ox, T->y = s->oy;
-        T->hook = 0;
-        T->update();
+        s->dead = 2;
+        tt_hooks();
         if (s->pt)
             beam();                     /* (sprite DMA is off its words) */
     }
+    tw_ptr_gone();
     freem(s->save, s->savesz);
     freem(s->chip, s->chipsz);
     S = 0;
@@ -386,8 +385,7 @@ static int begin(void)
     S = s;
     int ok = 0;
     if (!(INTENAR & COPER)) {
-        T->hook = hook;
-        T->update();
+        tt_hooks();
         PROBE();
         INTREQ = COPER;
         DMACON = 0x8280;
@@ -566,9 +564,9 @@ static int on_screen(void)
         (c[50] == 0x1FC && (c[51] & 0x4000)))   /* (RasInfo's offsets, the ViewPort's, its user list, the top edge; HAM, two playfields...) */
         return 0;
     s32 h = P16(bm, 2), most = (T->chips[2] ? 256 : 200) << (c[41] >> 2 & 1);
-    s->sx = c[41] >> 15, s->sy = c[41] >> 2 & 1;
+    s->p.sx = c[41] >> 15, s->p.sy = c[41] >> 2 & 1;
     s->sw = (s16)P16(sc, 12), s->sh = (s16)P16(sc, 14);
-    if (s->sw > 320 << s->sx) s->sw = (s16)(320 << s->sx);
+    if (s->sw > 320 << s->p.sx) s->sw = (s16)(320 << s->p.sx);
     if (s->sh > h) s->sh = (s16)h;
     if (s->sh > most) s->sh = (s16)most;
     s->depth = P8(bm, 5) < 8 ? P8(bm, 5) : 8, s->bpr = P16(bm, 0), s->p0 = P32(bm, 8);
@@ -603,7 +601,7 @@ static int on_screen(void)
     s->chip = s->save ? alloc(s->chipsz = SPRSZ, 2 | MEMF_CLEAR) : 0;
     if (!s->chip)
         return 0;
-    s->spr = s->chip;
+    s->p.spr = s->chip;
     X(Gfx, -228, 0, 0, 0, 0);           /* WaitBlit */
     u32 p = s->save, n = (u32)s->bw >> 3;
     for (u32 k = 0; k < s->depth; k++)
@@ -612,7 +610,8 @@ static int on_screen(void)
     return 1;
 }
 
-static const u16 cols[7] = { 0xAAA, 0x000, 0xFFF, 0x68B, 0xE44, 0x000, 0xEEC };   /* a screen's first four (defcol.h) and 17-19 */
+#define cols tt_cols
+const u16 tt_cols[7] = { 0xAAA, 0x000, 0xFFF, 0x68B, 0xE44, 0x000, 0xEEC };   /* a screen's first four (defcol.h) and 17-19 */
 /* a display of our own, hires: planes for the rows by to by + rows only, a row of zeros for the others of a question's. col: an
  * alert's one colour, else 0 */
 static int own_planes(u32 rows, u32 depth)
@@ -622,8 +621,8 @@ static int own_planes(u32 rows, u32 depth)
     s->chipsz = SPRSZ + LISTSZ + 80 * (rows * depth + 1);
     if (!(s->chip = alloc(s->chipsz, 2 | MEMF_CLEAR)))
         return 0;
-    s->spr = s->chip;
-    s->own = 1, s->sx = 1, s->sy = 0, s->sw = 640, s->sh = T->chips[2] ? 256 : 200;
+    s->p.spr = s->chip;
+    s->p.own = 1, s->p.sx = 1, s->p.sy = 0, s->sw = 640, s->sh = T->chips[2] ? 256 : 200;
     s->depth = depth, s->bpr = 80;
     for (u32 k = 0; k < depth; k++)
         s->pl[k] = s->chip + SPRSZ + LISTSZ + 80 * (rows * k + 1) - 80 * (u32)s->by;
@@ -645,7 +644,7 @@ static void own_show(u32 rows, u32 col)
         top[k] = s->pl[k] + 80 * (u32)s->by;
     M(0x09C, 0x8010);
     for (int i = 0; i < 8; i++) {
-        u32 p = i || !s->pt ? 0x0B80 : s->spr;  /* (blob.h ZNULLSPR) */
+        u32 p = i || !s->pt ? 0x0B80 : s->p.spr;  /* (blob.h ZNULLSPR) */
         M(0x120 + 4 * i, p >> 16), M(0x122 + 4 * i, p);
     }
     u32 y1 = 0x2C + (col ? rows : (u32)s->sh);
@@ -718,17 +717,17 @@ static int show(u32 idcmp)
     s->pt = 1;
     u16 i = irq_off();
     T->x = s->x, T->y = s->y;
-    s->nev = 0;
+    s->ring.n = 0;
     s->alert = 0;
     pointer();
     irq_on(i);
-    if (s->own)
+    if (s->p.own)
         own_show((u32)s->bh, 0);
     else {
         if (s->depth < 5)
             for (int k = 4; k < 7; k++)
                 COLOR(13 + k) = cols[k];
-        T->spr0(s->spr);
+        T->spr0(s->p.spr);
         DMACON = 0x8020;
     }
     return 1;
@@ -911,7 +910,7 @@ static u32 alert(u32 num, u32 str, u32 rows)
             break;
     }
     u16 i = irq_off();
-    s->nev = 0;
+    s->ring.n = 0;
     s->miss = s->cmiss = 0;
     irq_on(i);
     int stop = (num & 0x80000000u) != 0;
@@ -1002,4 +1001,5 @@ void tt_start(struct ztui *t)
     for (int i = 0; i < 3; i++)
         X(zl_sys, -420, (u32)c[i].fn, 0, (u32)c[i].lvo, (u32)Int);      /* SetFunction */
     t->ask = ask;
+    tw_start(Gfx, Int);
 }

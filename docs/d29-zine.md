@@ -3171,7 +3171,7 @@ Nineteen more Aminet demos were run (2027-01-01, FS-UAE). Black or garbled on Am
 Tjo. PartyMassacre shows its text in ZINE and nothing on AmigaOS.
 Stonehenge 2017's parts P1-P5 and First Contact's main part run to their end (return code 0), P6 to its credits.
 
-### 16.73 windows, buttons and questions (design, 2027-01-02; approved the same day, docs/decisions.md; steps 1 and 2 built)
+### 16.73 windows, buttons and questions (design, 2027-01-02; approved the same day, docs/decisions.md; steps 1 to 3 built)
 
 **Why.** A dozen of the tried programs stop at, or go on without, something Intuition draws: Tear Down The Wall, Mindwarp,
 Liga3, Manos, Cosmic Pirates, The Tale of Sir Henry, Nat-Kicker, E11-Smart, xiii-Oxy, vnt-fa, HeliOS's preferences. They open a screen of
@@ -3266,7 +3266,7 @@ worked the gadgets: it could have drawn in the middle of the program's own `Text
 question could have waited for ever with the interrupts off. The program's own call replaced it.
 
 **Built: steps 1 and 2** (2027-01-02): questions, alerts and the pointer. `user/zine/libs/tintui.c`, `tintui.S`; `user/zine/ztui.h`
-is what the blob and the library share (the library gets it at its first vector, -30). Steps 3 to 6 are not built.
+is what the blob and the library share (the library gets it at its first vector, -30).
 
 *In the blob:* `zb_tui` (blob.c) loads the library for the first EasyRequestArgs, AutoRequest or DisplayAlert, or for a call that is missing
 after layers.library, never from an interrupt; without the file it says nothing and the call is answered as before. `zi_frame`
@@ -3296,10 +3296,39 @@ tests one pointer more. `FreeSprite(0)` clears the sprite's place, `SetPointer` 
 `tools/zine-emu-test.sh` (events by IND_WRITEEVENT from a vertical blank server; the planes' sum, the sprite's words, the colours and which list runs
 checked; free memory the same after as before), and there zcalls and znext with the file taken away, answered as before;
 `gcalls ask me` in `tools/zine-input-test.sh` (a typed Left Amiga+V, the emulated mouse button, Ctrl+Esc with a question up). *Seen by hand:*
-the same on the ECS A3000; E11-Smart's warning alert, answered with the left button: the demo goes on (it stopped at dos `NewLoadSeg` first: below). Mindwarp is black as before (it is for step 3). **Never run on the A1200.**
+the same on the ECS A3000; E11-Smart's warning alert, answered with the left button: the demo goes on (it stopped at dos `NewLoadSeg` first: below). **Never run on the A1200.**
 
 **dos `NewLoadSeg`** (-768, 2027-01-02) answers as `LoadSeg` (AmigaOS has no tags for it): 8 bytes of zine.blob. E11-Smart loads its second part with it
 and runs on (seen on the emulated A1200). `zexec` checks it.
+
+**Built: step 3** (2027-01-02): window frames, boolean gadgets and the pointer on the program's screens. `user/zine/libs/twin.c`
+(`tintui.h` between it and `tintui.c`); `user/zine/gframe.h` has the frame (`border_room`, `bar_gad`, `frame`), moved unchanged out of `gintui.c` and
+included by both, as `bframe.h` is: the guest runtime's file is the same to the byte. Steps 4 to 6 are not built.
+
+*In the blob:* OpenWindow looks for something to see (title, gadgets, the four gadget flags) and then calls the library; each window has its number in
+the order of opening; `SA_Pens` is kept with the screen; `idcmp()` has an IAddress and takes its message with the interrupts masked. A
+GimmeZeroZero window's `GZZMouseX`/`Y` are less its border now, also without the library. With no library loaded an event costs a test of one pointer more.
+
+*What came out otherwise than designed, and why:*
+- **`Wait`, `WaitPort`, `GetMsg` and also `SetSignal`, and `CloseWindow`, are patched by the library** (SetFunction) once it has a window, not
+  changed in the blob: a program without one pays nothing. The opener is woken by `SIGF_INTUITION`, which Wait keeps to itself.
+- **Only what a gadget or the frame may want waits in the ring:** a press in a window with gadgets or on its frame, and then all for that window until
+  it is worked. The rest goes to the program at once from the interrupt, as before, so a game with a title bar loses no time.
+- **Nothing is worked in supervisor mode, in an interrupt or under Disable**: it waits for the next call outside.
+- **Layers** come from `layers.library` (tlayers.library works only with its own), each in a LayerInfo by itself, so two windows over one another are not
+  taken for a clip. tlayers.library has `DrawBorder` through a layer now (292 bytes).
+- **A window is made to fit its screen** and moved in when it hangs over the edge.
+- **`MoveWindow` does nothing for a window with a frame** until step 5; a bare one's place is written as before.
+- **The window keeps the old look's colours** unless the screen was opened with `SA_Pens`, as on AmigaOS.
+- **What was under it** is thrown away also when the screen shows another BitMap than when it opened.
+
+*Size:* tintui.library 38,340 bytes (11,256; more than the 20 to 30 KB expected: `ggad.c` and `gimage.c` are 12 KB of it and step 4's code is
+already in), with a window 6 KB more and what lies under it; zine.blob 188,376 (187,952: 424 more). *Verified* in FS-UAE: `gcalls window` in
+`tools/zine-emu-test.sh` (17 checks by input.device's events: messages, pixels, the picture whole again, free memory as before; a bare
+window does not load the library); the same by hand on the ECS A3000, but for two that read a colour register back, which only AGA can. *Seen by
+hand:* Nat-Kicker runs and shows its picture; Liga3 loads the library and stops at `GetScreenDrawInfo` (step 5). Mindwarp and Tear Down The Wall
+stay black as before and open no window with something to see (the wall misses `S:Brick.prefs`); why is not known.
+xiii-Oxy does not fit the emulated A1200's memory in one piece, with the build before too. **Never run on the A1200.**
 
 ## 17. Questions for the owner (what ZINE should be)
 

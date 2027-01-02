@@ -208,6 +208,12 @@ void l_DoHookClipRects(u32 hook, u8 *rp, const s16 *r);     /* g47.c */
 #define GTYP_GTYPEMASK 7
 #define GTYP_SYSGADGET 0x8000
 #define GTYP_GADTOOLS 0x0100
+#ifdef ZINE_TINTUI
+#define GTYP_OUT (GTYP_SYSGADGET | GTYP_GADTOOLS)       /* ggad.c neither draws nor works these: the whole-machine mode's GadTools ones
+                                         * have another text (docs/d29-zine.md 16.73) */
+#else
+#define GTYP_OUT GTYP_SYSGADGET
+#endif
 #define IT_FrontPen 0
 #define IT_BackPen 1
 #define IT_DrawMode 2

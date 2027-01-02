@@ -2561,6 +2561,186 @@ static void check_ask(void)
     pr("gcalls: ask end\n", 0, 0, 0);
 }
 
+/* "window" (d29 16.73, the whole-machine mode): windows with something to see and their gadgets, worked by events as above */
+static u8 wt_gad[8][44];
+static u32 wt_cls, wt_ia, wt_code;
+static u8 *wt_g(int i, int next, int x, int y, int w, int h, u32 flags, u32 act, u32 type)
+{
+    u8 *g = wt_gad[i];
+    *(u32 *)g = next < 0 ? 0 : (u32)wt_gad[next];
+    *(s16 *)(g + 4) = (s16)x, *(s16 *)(g + 6) = (s16)y, *(s16 *)(g + 8) = (s16)w, *(s16 *)(g + 10) = (s16)h;
+    *(u16 *)(g + 12) = (u16)flags, *(u16 *)(g + 14) = (u16)act, *(u16 *)(g + 16) = (u16)type, *(u16 *)(g + 38) = (u16)i;
+    return g;
+}
+static int wt_pix(u32 s, int x, int y)
+{
+    const u8 *bm = (const u8 *)s + 184;
+    int p = 0;
+    for (int k = 0; k < bm[5]; k++)
+        p |= ((*(const u8 *const *)(bm + 8 + 4 * k))[y * *(const u16 *)bm + x / 8] >> (7 - (x & 7)) & 1) << k;
+    return p;
+}
+static int wt_msg(u8 *w, int frames)    /* the window's next message, its parts kept: 1, or 0 after so many frames */
+{
+    wt_cls = wt_ia = wt_code = 0;
+    for (; frames >= 0; frames--) {
+        u32 m = C(Sys, -372, _r[A0] = *(u32 *)(w + 86));
+        if (m) {
+            wt_cls = *(u32 *)(m + 20), wt_code = *(u16 *)(m + 24), wt_ia = *(u32 *)(m + 28);
+            C(Sys, -378, _r[A1] = m);
+            return 1;
+        }
+        C(Gfx, -270);
+    }
+    return 0;
+}
+static int wt_is(u8 *w, u32 cls, u32 ia) { return wt_msg(w, 80) && wt_cls == cls && (!ia || wt_ia == ia); }
+static void wt_hold(int x, int y, int x1, int y1)       /* pressed at x, y, let go 40 frames later at x1, y1 */
+{
+    as_i = 99, as_n = 0;
+    as_add(3, 2, 0xFF, 0x8000, -2000, -2000);
+    as_add(4, 2, 0xFF, 0x8000, x, y);
+    as_add(6, 2, 0x68, 0xC000, 0, 0);
+    as_add(40, 2, 0xFF, 0xC000, x1 - x, y1 - y);
+    as_add(44, 2, 0xE8, 0x8000, 0, 0);
+    as_tick = 0, as_i = 0;
+}
+static u8 *wt_open(u32 s, int x, int y, int w, int h, u32 idcmp, u32 fl, const char *title, u8 *gads)
+{
+    u32 t[] = { 0x80000064u, (u32)x, 0x80000065u, (u32)y, 0x80000066u, (u32)w, 0x80000067u, (u32)h, 0x8000006Au, idcmp, 0x8000006Bu, fl,
+                0x80000070u, s, 0x8000006Eu, (u32)title, 0x8000006Cu, (u32)gads, 0 };
+    return (u8 *)C(Int, -606, _r[A0] = 0, _r[A1] = (u32)t);
+}
+static u32 wt_lib(void) { return C(Sys, -276, _r[A0] = (u32)Sys + 378, _r[A1] = (u32)"tintui.library"); }     /* FindName, LibList */
+static void check_windows(void)
+{
+    extern void as_server(void);
+    static u8 vs[22];
+    static const u16 pens[] = { 0xFFFF };
+    static u32 st[] = { 0x80000023u, 320, 0x80000024u, 200, 0x80000025u, 2, 0x8000003Au, (u32)pens, 0 };
+    *(u32 *)(as_port + 20) = (u32)as_port + 24, *(u32 *)(as_port + 28) = (u32)as_port + 20, as_port[14] = 2;
+    *(u32 *)(as_io + 14) = (u32)as_port, *(u16 *)(as_io + 18) = 48;
+    C(Sys, -444, _r[A0] = (u32)"input.device", _r[D0] = 0, _r[A1] = (u32)as_io, _r[D1] = 0);
+    u32 s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st);
+    as_new();
+    vs[8] = 2, *(u32 *)(vs + 18) = (u32)as_server;
+    C(Sys, -168, _r[D0] = 5, _r[A1] = (u32)vs);
+    for (int k = 0; k < 2; k++) {       /* a picture of its own */
+        u32 *p = *(u32 **)((u8 *)s + 192 + 4 * k);
+        for (u32 i = 0; i < 2000; i++)
+            p[i] = i * 0x9E3779B9u + (u32)k;
+    }
+    u32 was = as_sum((u8 *)s);
+
+    /* a window with nothing to see: as always, and the library is not loaded for it */
+    u8 *w = wt_open(s, 10, 10, 100, 50, 8, 0x1800, 0, 0), *v;
+    as_click(50, 30);
+    ok("window: a bare one", w && !wt_lib() && as_sum((u8 *)s) == was && *(u32 *)(w + 50) == s + 84 && wt_is(w, 8, 0) && wt_code == 0x68 && as_spr() == 0xB80, (u32)w, wt_cls);
+    while (wt_msg(w, 10)) ;
+    C(Int, -72, _r[A0] = (u32)w);
+
+    /* a title, the close gadget, a drag bar; a boolean gadget with a border and a text, a toggle with an image, a disabled one, one of GadTools' */
+    static s16 xy[] = { 0, 0, 39, 0, 39, 11, 0, 11, 0, 0 };
+    static u8 bd[16], it[20];
+    static u16 im[20] __attribute__((aligned(4)));
+    bd[4] = 1, bd[6] = 1, bd[7] = 5, *(u32 *)(bd + 8) = (u32)xy;
+    it[0] = 2, *(s16 *)(it + 4) = 4, *(s16 *)(it + 6) = 2, *(u32 *)(it + 12) = (u32)"OK";
+    *(u16 *)(im + 2) = 16, im[3] = 4, im[4] = 1, *(u32 *)(im + 5) = (u32)(im + 10), ((u8 *)im)[14] = 1;
+    im[10] = im[13] = 0xFFFF, im[11] = im[12] = 0x8001;
+    u8 *a = wt_g(0, 1, 20, 30, 40, 12, 0, 3, 1), *b = wt_g(1, 2, 80, 30, 16, 4, 4, 0x101, 1);
+    u8 *d = wt_g(2, 3, 20, 50, 40, 12, 0x100, 1, 1), *e = wt_g(3, -1, 80, 50, 40, 12, 0, 1, 0x101);
+    (void)d, (void)e;
+    *(u32 *)(a + 18) = (u32)bd, *(u32 *)(a + 26) = (u32)it, *(u32 *)(b + 18) = (u32)im;
+    w = wt_open(s, 20, 30, 200, 100, 0x668 | 0x40, 0x100E, "One", a);
+    if (!w)
+        return;
+    u32 m0 = 0, rp = *(u32 *)(w + 50);
+    ok("window: its frame", wt_lib() && w[54] == 4 && w[55] == 11 && w[56] == 4 && w[57] == 2 && rp != s + 84 && *(u32 *)rp && wt_pix(s, 20, 30) == 2 &&
+       wt_pix(s, 219, 129) == 1 && wt_pix(s, 130, 35) == 3 && wt_pix(s, 100, 120) == 0 && *(u16 *)(w + 112) == 192, w[55], (u32)wt_pix(s, 130, 35));
+    ok("window: its gadgets drawn", wt_pix(s, 40, 60) == 1 && wt_pix(s, 79, 71) == 1 && wt_pix(s, 100, 60) == 1 && wt_pix(s, 101, 61) == 0 && wt_pix(s, 40, 80) == 1 &&
+       !wt_pix(s, 41, 80) && wt_pix(s, 45, 63) + wt_pix(s, 46, 63) > 0, (u32)wt_pix(s, 40, 60), (u32)wt_pix(s, 100, 60));
+    ((u8 *)rp)[25] = 3;
+    C(Gfx, -306, _r[A1] = rp, _r[D0] = 150, _r[D1] = 70, _r[D2] = 400, _r[D3] = 72);
+    ok("window: drawn in at its place", wt_pix(s, 170, 100) == 3 && wt_pix(s, 169, 100) == 0 && wt_pix(s, 219, 102) == 3 && as_sum((u8 *)s) != was, (u32)wt_pix(s, 170, 100), 0);
+    ok("window: the pointer", as_spr() != 0xB80 && as_col(17) == 0xE44, as_spr(), as_col(17));
+
+    wt_hold(50, 65, 52, 66);
+    int good = wt_is(w, 0x20, (u32)a), in = wt_pix(s, 60, 68);
+    u32 sig = 1u << (*(u8 **)(w + 86))[15], got = C(Sys, -318, _r[D0] = sig);      /* Wait: woken for the gadget */
+    good = good && in == 3 && got == sig && wt_is(w, 0x40, (u32)a) && wt_pix(s, 60, 68) == 0 && *(s16 *)(w + 14) == 32 && *(s16 *)(w + 12) == 36;
+    ok("window: GADGETDOWN, GADGETUP", good, wt_cls, (u32)in);
+    wt_hold(50, 65, 150, 120);
+    good = wt_is(w, 0x20, (u32)a) && wt_is(w, 8, 0) && wt_code == 0xE8 && wt_pix(s, 60, 68) == 0;
+    ok("window: let go beside it", good, wt_cls, wt_code);
+    as_click(108, 62);
+    C(Sys, -384, _r[A0] = *(u32 *)(w + 86));            /* WaitPort */
+    good = wt_is(w, 0x40, (u32)b) && (*(u16 *)(b + 12) & 0x80) && wt_pix(s, 101, 61) == 3;
+    as_click(108, 62);
+    ok("window: a toggle", good && wt_is(w, 0x40, (u32)b) && !(*(u16 *)(b + 12) & 0x80) && wt_pix(s, 101, 61) == 0, wt_cls, *(u16 *)(b + 12));
+    as_click(110, 85);
+    good = wt_is(w, 8, 0) && wt_code == 0x68 && wt_is(w, 8, 0) && wt_code == 0xE8;
+    as_click(50, 85);
+    ok("window: GadTools' and a disabled one left out", good && wt_is(w, 8, 0) && wt_code == 0x68 && wt_is(w, 8, 0) && wt_pix(s, 110, 85) == 0, wt_cls, wt_code);
+    C(Int, -186, _r[A0] = (u32)d, _r[A1] = (u32)w, _r[A2] = 0);          /* OnGadget */
+    as_click(50, 85);
+    ok("window: OnGadget", wt_is(w, 0x40, (u32)d) && !wt_pix(s, 40, 80), wt_cls, (u32)wt_pix(s, 40, 80));
+    wt_hold(28, 35, 30, 36);
+    good = wt_is(w, 0x200, 0);
+    wt_hold(28, 35, 90, 90);
+    ok("window: the close gadget", good && !wt_msg(w, 60), wt_cls, 0);
+
+    /* a second one over it, GimmeZeroZero: its inside's own coordinates; the one pressed is the active one, and has the keys */
+    u8 *g = wt_g(4, -1, 5, 6, 30, 10, 0, 1, 1);
+    *(u32 *)(g + 18) = 0;
+    v = wt_open(s, 120, 90, 160, 90, 0x668, 0x140E, "Two", g);
+    wt_msg(w, 3);
+    u32 rv = v ? *(u32 *)(v + 50) : 0;
+    ((u8 *)rv)[25] = 2;
+    C(Gfx, -324, _r[A1] = rv, _r[D0] = 0, _r[D1] = 0);
+    good = v && *(u32 *)(v + 58) && wt_pix(s, 124, 101) == 2 && wt_pix(s, 123, 101) != 2 && wt_pix(s, 110, 35) == 0 && *(u32 *)((u8 *)Int + 52) == (u32)v;
+    as_click(135, 112);
+    ok("window: GimmeZeroZero", good && wt_is(v, 0x40, (u32)g), rv, wt_cls);
+    as_click(60, 110);
+    good = wt_is(w, 8, 0) && wt_is(w, 8, 0) && *(u32 *)((u8 *)Int + 52) == (u32)w && wt_pix(s, 110, 35) == 3 && wt_pix(s, 250, 95) == 0;
+    as_key(0x20, 0);
+    ok("window: the pressed one is the active one", good && wt_is(w, 0x400, 0) && wt_code == 0x20 && !wt_msg(v, 5), wt_cls, wt_code);
+    while (wt_msg(w, 10)) ;
+    C(Int, -72, _r[A0] = (u32)v);
+    C(Int, -276, _r[A0] = (u32)w, _r[A1] = (u32)"############", _r[A2] = (u32)-1);      /* SetWindowTitles */
+    good = wt_pix(s, 52, 33) != 3 || wt_pix(s, 53, 33) != 3 || wt_pix(s, 54, 34) != 3;
+    rv = C(Int, -444, _r[A0] = (u32)w, _r[A1] = (u32)b, _r[D0] = 1);    /* RemoveGList */
+    as_click(108, 62);
+    ok("window: RemoveGList, a new title", good && rv == 1 && *(u32 *)a == (u32)d && wt_is(w, 8, 0), rv, wt_cls);
+    C(Int, -72, _r[A0] = (u32)w);
+    as_wait(2);
+    ok("window: the picture whole again", as_sum((u8 *)s) == was && as_runs() && as_spr() == 0xB80, as_sum((u8 *)s), was);
+    m0 = C(Sys, -216, _r[D1] = 0);
+
+    /* gadgets added to a bare one: its RastPort stays the screen's, they lie at the window's place */
+    w = wt_open(s, 10, 12, 100, 50, 0x48, 0x1800, 0, 0);
+    *(u32 *)(a + 0) = 0;
+    rv = C(Int, -438, _r[A0] = (u32)w, _r[A1] = (u32)a, _r[D0] = 0, _r[D1] = (u32)-1, _r[A2] = 0);      /* AddGList */
+    C(Int, -432, _r[A0] = (u32)a, _r[A1] = (u32)w, _r[A2] = 0, _r[D0] = (u32)-1);                       /* RefreshGList */
+    good = rv == 0 && *(u32 *)(w + 50) == s + 84 && wt_pix(s, 30, 42) == 1 && wt_pix(s, 69, 53) == 1;
+    as_click(40, 48);
+    ok("window: gadgets added to a bare one", good && wt_is(w, 0x40, (u32)a), rv, wt_cls);
+    C(Int, -72, _r[A0] = (u32)w);
+    w = wt_open(s, 20, 30, 200, 100, 0x40, 0x100E, "Three", a);
+    C(Int, -66, _r[A0] = s);            /* the screen first */
+    as_click(50, 65);
+    C(Int, -432, _r[A0] = (u32)a, _r[A1] = (u32)w, _r[A2] = 0, _r[D0] = (u32)-1);
+    good = w && !wt_msg(w, 40);
+    C(Int, -72, _r[A0] = (u32)w);
+    u32 m1 = C(Sys, -216, _r[D1] = 0);
+    s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st);
+    u32 m2 = C(Sys, -216, _r[D1] = 0);
+    ok("window: its screen closed first", good && m2 == m0 && m1 > m0, m0, m2);
+    C(Sys, -174, _r[D0] = 5, _r[A1] = (u32)vs);
+    C(Sys, -450, _r[A1] = (u32)as_io);
+    C(Int, -66, _r[A0] = s);
+    pr("gcalls: window end\n", 0, 0, 0);
+}
+
 int gmain(void)
 {
     __asm__ volatile("move.l 4.w,%0" : "=a"(Sys));
@@ -2569,7 +2749,7 @@ int gmain(void)
     Gfx = (void *)C(Sys, -552, _r[A1] = (u32)"graphics.library");
     if (!Dos || !Int || !Gfx)
         return 20;
-    const u8 *as = (const u8 *)C(Dos, -534);            /* GetArgStr: "over", "ask", "draw", "patch", "view", "take" or nothing */
+    const u8 *as = (const u8 *)C(Dos, -534);            /* GetArgStr: "over", "ask", "window", "draw", "patch", "view", "take" or nothing */
     if (as && as[0] == 'o') {
         check_onepic();
         check_over();
@@ -2582,6 +2762,10 @@ int gmain(void)
             ask_me();
         else
             check_ask();
+        return 0;
+    }
+    if (as && as[0] == 'w') {
+        check_windows();
         return 0;
     }
     if (as && as[0] == 'd') {

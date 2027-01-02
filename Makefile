@@ -2353,7 +2353,6 @@ $(BUILD)/zneed.uelf: $(BUILD)/zx-need.no $(BUILD)/zx-zrun.no $(ZLDEPS)
 GUESTLIBS := icon locale asl diskfont boopsi commodities iffparse workbench rexxsyslib datatypes zcon zscreen zgels cybergraphics tlayers tintui lowlevel bsdsocket
 ZLCF := -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall
 $(BUILD)/zlibs/iffparse.library: ZLOWN := -ffixed-a4    # its hooks find the caller's A4, as AmigaOS's leaves it (d57 28)
-$(BUILD)/zlibs/tintui.library: user/zine/ztui.h user/zine/amigaofs.h
 $(BUILD)/zlibs/%.library: user/zine/libs/%.c user/zine/libs/%.S user/zine/bprop.h user/zine/bframe.h user/zine/bscroll.h user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i display/penmap.h tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zlibs
 	$(CC) $(ZLCF) $(ZLOWN) -c $< -o $(BUILD)/zlibs/$*-c.o $(DEPTO) $(BUILD)/zlibs/$*-c.o.dep
@@ -2379,6 +2378,22 @@ $(BUILD)/zlibs/tlayers.library: $(TLOBJS) user/zine/libs/tlayers.S user/zine/lib
 	$(CC) $(ASFLAGS) -Iuser/zine/libs user/zine/libs/tlayers.S -o $(BUILD)/zlibs/tl-s.o
 	$(TOOLPREFIX)ld -r -S --gc-sections -e _start -u tl_table -T user/zine/libs/libs.ld $(BUILD)/zlibs/tl-s.o $(TLOBJS) $(LIBGCC) -o $(BUILD)/zlibs/tlayers.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/tlayers.o $@
+# questions, windows and gadgets for the whole-machine mode (d29 16.73): the window mode's ggad.c and gimage.c once more, as above
+TTOBJS := $(BUILD)/zlibs/tt-tintui.o $(BUILD)/zlibs/tt-twin.o $(BUILD)/zlibs/tt-zlibc.o $(BUILD)/zlibs/tt-ggad.o $(BUILD)/zlibs/tt-gimage.o
+TTHDRS := $(TLHDRS) user/zine/libs/tintui.h
+define TTOBJ
+	@mkdir -p $(BUILD)/zlibs
+	$(CC) $(ZLCF) -DZINE_NOCX -DZINE_TINTUI -ffunction-sections -fdata-sections -c $< -o $@
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $@
+endef
+$(BUILD)/zlibs/tt-ggad.o $(BUILD)/zlibs/tt-gimage.o: $(BUILD)/zlibs/tt-%.o: user/zine/%.c $(TTHDRS) | $(BUILD)
+	$(TTOBJ)
+$(BUILD)/zlibs/tt-tintui.o $(BUILD)/zlibs/tt-twin.o $(BUILD)/zlibs/tt-zlibc.o: $(BUILD)/zlibs/tt-%.o: user/zine/libs/%.c $(TTHDRS) | $(BUILD)
+	$(TTOBJ)
+$(BUILD)/zlibs/tintui.library: $(TTOBJS) user/zine/libs/tintui.S user/zine/libs/libs.ld $(TTHDRS) tools/mkhunktest.py | $(BUILD)
+	$(CC) $(ASFLAGS) -Iuser/zine/libs user/zine/libs/tintui.S -o $(BUILD)/zlibs/tt-s.o
+	$(TOOLPREFIX)ld -r -S --gc-sections -e _start -u tz_table -T user/zine/libs/libs.ld $(BUILD)/zlibs/tt-s.o $(TTOBJS) $(LIBGCC) -o $(BUILD)/zlibs/tintui.o
+	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/tintui.o $@
 # the runtime's devices from files (17.6: clipboard.device), built as the libraries are
 GUESTDEVS := clipboard console gameport
 $(BUILD)/zlibs/%.device: user/zine/libs/%.c user/zine/libs/%.S user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)

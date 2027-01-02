@@ -564,7 +564,7 @@ void gx_border_gads(struct gw *g)
 void gx_gad_draw(struct gw *g, u8 *gad)
 {
     u16 t = P16(gad, GG_Type), f = P16(gad, GG_Flags);
-    if (t & GTYP_SYSGADGET)
+    if (t & GTYP_OUT)
         return;
     if (gt_is(gad)) {
         gt_draw(g, gad);
@@ -737,7 +737,7 @@ int gx_gad_button(struct gw *g, int down, int px, int py, u32 qual)
     u8 *gad = 0;
     u8 *q = (u8 *)P32(g->w, WD_FirstGadget);
     for (int k = 0; q && !gad && k < 512; k++, q = (u8 *)P32(q, GG_Next))
-        if (!(P16(q, GG_Type) & GTYP_SYSGADGET) && !(P16(q, GG_Flags) & GFLG_DISABLED) && hit(g, q, px, py) &&
+        if (!(P16(q, GG_Type) & GTYP_OUT) && !(P16(q, GG_Flags) & GFLG_DISABLED) && hit(g, q, px, py) &&
             (gtype(q) != GTYP_CUSTOMGADGET || cg_hit(g, q, px, py)))
             gad = q;
     if (g->agad && g->amode == AM_STR && g->agad != gad)

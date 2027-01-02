@@ -84,7 +84,9 @@ static u8 *pool;                        /* the IntuiMessages (IDCMP), allocated 
 void c_Delay(u32 ticks);                /* blibs.c */
 
 static void update(void);
-struct ztui zb_tt = { .update = update, .spr0 = zg_spr0, .shown = &Z.shown, .sprfm = &zg_sprfm, .on = &zt_on, .chips = &Z.aga };
+static void idcmp(u8 *w, u32 cls, u16 code, u16 q, int once, u32 ia);
+struct ztui zb_tt = { .update = update, .spr0 = zg_spr0, .shown = &Z.shown, .sprfm = &zg_sprfm, .on = &zt_on, .chips = &Z.aga,
+                      .activate = zi_activate, .idcmp = idcmp, .key = zk_convert, .wins = wins, .nwin = &nwin, .stk = &Z.stack_top };
 #define px zb_tt.x                      /* the pointer on the active window's screen */
 #define py zb_tt.y
 #define frames zb_tt.n
@@ -242,31 +244,37 @@ void zi_win_close(u8 *w)
 }
 
 /* an IntuiMessage to the window's port when it asks for the class; once: at most one not yet replied (MOUSEMOVE,
- * INTUITICKS, as intuition does) */
-static void idcmp(u8 *w, u32 cls, u16 code, u16 q, int once)
+ * INTUITICKS, as intuition does); ia: its IAddress, 0 the previous keys. (From the interrupt, and from tintui.library in the
+ * program's own call: 16.73) */
+static void idcmp(u8 *w, u32 cls, u16 code, u16 q, int once, u32 ia)
 {
     u8 *port = (u8 *)W32(w, 86);
     if (!(W32(w, 82) & cls) || !port || !pool)
         return;
     u8 *m = 0;
+    u16 s = zt_dis();
     for (int k = 0; k < NMSG; k++) {
         u8 *p = pool + k * MSGSIZE;
         if (p[8] == 6) {
             if (!m)
                 m = p;
-        } else if (once && W32(p, 20) == cls && W32(p, 44) == (u32)w)
-            return;
+        } else if (once && W32(p, 20) == cls && W32(p, 44) == (u32)w) {
+            m = 0;
+            break;
+        }
     }
+    if (m)
+        zmemset(m, 0, MSGSIZE);         /* (taken) */
+    zt_en(s);
     if (!m)
         return;                         /* the program replies none: the event is dropped */
-    zmemset(m, 0, MSGSIZE);
     *(u16 *)(m + 18) = 52;              /* mn_Length */
     W32(m, 20) = cls;
     *(u16 *)(m + 24) = code;
     *(u16 *)(m + 26) = q;
     for (int i = 0; i < 4; i++)
         m[56 + i] = prevk[i];
-    W32(m, 28) = (u32)(m + 56);         /* IAddress: the previous keys (RAWKEY), as MapRawKey's ie_EventAddress */
+    W32(m, 28) = ia ? ia : (u32)(m + 56);       /* IAddress: the previous keys (RAWKEY), as MapRawKey's ie_EventAddress */
     if (cls == IDCMP_MOUSEMOVE && (W32(w, 82) & IDCMP_DELTAMOVE)) {
         W16(m, 32) = 0, W16(m, 34) = 0;
     } else {
@@ -411,9 +419,9 @@ static void intuition(u32 chain)
     s16 sw = scr ? W16(scr, 12) : 320, sh = scr ? W16(scr, 14) : 200;
     if (w != told && w == seen) {       /* not in the frame it opened in: many ask for their messages just after */
         if (told)
-            idcmp(told, IDCMP_INACTIVEWINDOW, 0, qual, 0);
+            idcmp(told, IDCMP_INACTIVEWINDOW, 0, qual, 0, 0);
         if (w)
-            idcmp(w, IDCMP_ACTIVEWINDOW, 0, qual, 0);
+            idcmp(w, IDCMP_ACTIVEWINDOW, 0, qual, 0, 0);
         told = w;
     }
     seen = w;
@@ -427,13 +435,19 @@ static void intuition(u32 chain)
             u32 k = zk_convert(e->code, e->qual, b);
             if (ncon && k)
                 zb_con_input(b, k);
-            if (w) {
+            if (w && !(zb_tt.ev && zb_tt.ev(e))) {
                 if (k == 1 && (W32(w, 82) & IDCMP_VANILLAKEY))
-                    idcmp(w, IDCMP_VANILLAKEY, b[0], e->qual, 0);
+                    idcmp(w, IDCMP_VANILLAKEY, b[0], e->qual, 0, 0);
                 else
-                    idcmp(w, IDCMP_RAWKEY, e->code, e->qual, 0);
+                    idcmp(w, IDCMP_RAWKEY, e->code, e->qual, 0, 0);
             }
         } else if (e->cls == IECLASS_RAWMOUSE) {
+            if (zb_tt.ev) {             /* (a press makes the window under the pointer the active one: 16.73) */
+                u32 took = zb_tt.ev(e);
+                w = active();
+                if (took)
+                    continue;
+            }
             if (e->x || e->y) {
                 px = (s16)(px + e->x), py = (s16)(py + e->y);
                 px = px < 0 ? 0 : px >= sw ? (s16)(sw - 1) : px;
@@ -441,29 +455,29 @@ static void intuition(u32 chain)
                 if (w) {
                     W16(w, 14) = (s16)(px - W16(w, 4)), W16(w, 12) = (s16)(py - W16(w, 6));
                     if (W32(w, 24) & WFLG_REPORTMOUSE)
-                        idcmp(w, IDCMP_MOUSEMOVE, 0, e->qual, 1);
+                        idcmp(w, IDCMP_MOUSEMOVE, 0, e->qual, 1, 0);
                 }
             }
             u16 c = e->code & 0x7F;
             if (w && c == IECODE_LBUTTON)
-                idcmp(w, IDCMP_MOUSEBUTTONS, e->code, e->qual, 0);
+                idcmp(w, IDCMP_MOUSEBUTTONS, e->code, e->qual, 0, 0);
             else if (w && c == IECODE_RBUTTON) {
                 if (W32(w, 24) & WFLG_RMBTRAP)
-                    idcmp(w, IDCMP_MOUSEBUTTONS, e->code, e->qual, 0);
+                    idcmp(w, IDCMP_MOUSEBUTTONS, e->code, e->qual, 0, 0);
                 else if (e->code & IECODE_UP)
-                    idcmp(w, IDCMP_MENUPICK, MENUNULL, e->qual, 0);     /* no menus drawn: nothing chosen */
+                    idcmp(w, IDCMP_MENUPICK, MENUNULL, e->qual, 0, 0);     /* no menus drawn: nothing chosen */
             }
         }
     }
     if (w) {
         W16(w, 14) = (s16)(px - W16(w, 4)), W16(w, 12) = (s16)(py - W16(w, 6));
-        W16(w, 108) = W16(w, 14), W16(w, 110) = W16(w, 12);
+        W16(w, 108) = (s16)(W16(w, 14) - w[54]), W16(w, 110) = (s16)(W16(w, 12) - w[55]);      /* (inside its borders) */
         if (scr)
             W16(scr, 18) = px, W16(scr, 16) = py;
         u8 *ib = (u8 *)Z.lib[3];
         W16(ib, ZO_IntuitionBase_MouseX) = px, W16(ib, ZO_IntuitionBase_MouseY) = py;
         if (frames % 5 == 0)            /* about ten a second */
-            idcmp(w, IDCMP_INTUITICKS, 0, qual, 1);
+            idcmp(w, IDCMP_INTUITICKS, 0, qual, 1, 0);
     }
 }
 
