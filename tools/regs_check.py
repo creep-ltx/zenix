@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
 """regs_check.py LOG [RUN [short]]: gregs's lines in LOG (the RUNth run of it, from 1) against tools/tests/zine/gregs.txt, AmigaOS 3.2.1's:
-every register AmigaOS keeps (k) must be kept. Prints what is lost; status 1 then, or when lines are missing (D57 29.5)."""
+every register AmigaOS keeps (k) must be kept, and one it leaves the answer in (d) must have it (Phoenix takes AllocMem's from a1;
+AddHead and Insert give no answer and are left out of that). Prints what is lost; status 1 then, or when lines are missing (D57 29.5)."""
 import os
 import re
 import sys
@@ -25,8 +26,8 @@ if len(got) != len(want) or bad:
     sys.exit(f"gregs: {len(got)} of {len(want)} lines {bad}")
 lost = 0
 for (name, w), (_, g) in zip(want, got):
-    r = [n for n, a, b in zip(("d0", "d1", "a0", "a1"), w, g) if a == "k" and b != "k"]
+    r = [n for n, a, b in zip(("d0", "d1", "a0", "a1"), w, g) if a == "k" and b != "k" or a == "d" and b != "d" and name.strip() not in ("AddHead", "Insert")]
     if r:
         lost += 1
-        print(f"{name.strip()} loses {' '.join(r)}")
+        print(f"{name.strip()}: not as AmigaOS: {' '.join(r)}")
 sys.exit(1 if lost else 0)

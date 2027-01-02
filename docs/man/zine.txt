@@ -196,6 +196,8 @@ DESCRIPTION
     gadgets do nothing, and menus and GadTools gadgets are not shown;
     ZINE says so after the program. This takes some 55 KB of fast RAM,
     and only a program that opens such a window pays it.
+    There is no Workbench in this mode: a window the program opens on it
+    is not seen, and ZINE says so after the program.
 
     ZINE also has utility.library and the math libraries (mathffp,
     mathtrans, mathieeesingbas/-singtrans, mathieeedoubbas/-doubtrans,

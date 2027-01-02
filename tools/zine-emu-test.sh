@@ -211,6 +211,7 @@ the pressed one is the active one
 RemoveGList, a new title
 the picture whole again
 gadgets added to a bare one
+a small one draws at its place
 its screen closed first
 END
 echo "$log" | grep -aq '^window-rc=0' && ok "gcalls window ends with status 0" || no "gcalls window: $(echo "$log" | grep -a '^window-rc')"
@@ -218,6 +219,7 @@ echo "$log" | grep -aq '^window-rc=0' && ok "gcalls window ends with status 0" |
 while read -r t; do
     echo "$log" | grep -aq "^gcalls: fields: $t ok\$" && ok "a window's gadgets: $t" || no "a window's gadgets: $t: $(echo "$log" | grep -a "^gcalls: fields: $t\|^ZINE: gcalls" | tail -2)"
 done <<'END'
+a frame for each WaitTOF
 a string gadget
 a number, Tab, Right Amiga+X and Q
 ActivateGadget, and its window's turn over

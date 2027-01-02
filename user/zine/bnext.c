@@ -878,7 +878,7 @@ void c_WaitBOVP(const u8 *vp)
 {
     u32 end = 0x2C + (vp && c_TypeOfMem((u32)vp) ? *(const u16 *)(vp + 26) : 256);
     for (u32 it = 0; it < 4000000u; it++) {
-        u32 l = ((u32)(VPOSR & 1) << 8) | (VHPOSR >> 8);
+        u32 l = zb_line();
         if (l >= end || l < 0x10)
             return;
     }

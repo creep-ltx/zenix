@@ -888,7 +888,12 @@ zs_AllocVec:
     CF  zs_SetRGB4, c_SetRGB4, 5, %a0, %d0, %d1, %d2, %d3
     CF  zs_LoadRGB4, c_LoadRGB4, 3, %a0, %a1, %d0
     CFK zs_InitBitMap, %d0/%a0-%a1, c_InitBitMap, 4, %a0, %d0, %d1, %d2
-    CFK zs_AllocRaster, %d1, c_AllocRaster, 2, %d0, %d1
+    CFK zs_AllocRaster_c, %d1, c_AllocRaster, 2, %d0, %d1
+    .globl  zs_AllocRaster
+zs_AllocRaster:                         /* (the block in a1, as AllocMem) */
+    bsr.s   zs_AllocRaster_c
+    move.l  %d0,%a1
+    rts
     CFK zs_FreeRaster, %d0, c_FreeRaster, 3, %a0, %d0, %d1
     CF  zs_FreeBitMap, c_FreeBitMap, 1, %a0
     CF  zs_InitRastPort, c_InitRastPort, 1, %a1

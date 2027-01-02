@@ -527,7 +527,12 @@ gs_AllocVec:
     CF  gs_AreaEllipse, g_AreaEllipse, 5, %a1, %d0, %d1, %d2, %d3
     CF  gs_DrawEllipse, g_DrawEllipse, 5, %a1, %d0, %d1, %d2, %d3
     CF  gs_InitTmpRas, g_InitTmpRas, 3, %a0, %a1, %d0
-    CFK gs_AllocRaster, %d1, g_AllocRaster, 2, %d0, %d1
+    CFK gs_AllocRaster_c, %d1, g_AllocRaster, 2, %d0, %d1
+    .globl  gs_AllocRaster
+gs_AllocRaster:                         /* (the block in a1, as AllocMem) */
+    bsr.s   gs_AllocRaster_c
+    move.l  %d0,%a1
+    rts
     CFK gs_FreeRaster, %d0, g_FreeRaster, 3, %a0, %d0, %d1
     CF  gs_SetOutlinePen, g_SetOutlinePen, 2, %a0, %d0
     CF  gs_GetOutlinePen, g_GetOutlinePen, 1, %a0

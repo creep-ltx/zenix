@@ -730,7 +730,7 @@ static int locate(const char *name, u32 *ent, int *r, int *nodev)
  * 50 million looks besides (a program that rewrote the beam's counter, or stopped it) */
 static int ide_wait(u8 mask, u8 want, int err)
 {
-    u32 frames = 0, looks = 0, line = (*(volatile u16 *)0xDFF006 >> 8) | (*(volatile u16 *)0xDFF004 & 1) << 8;
+    u32 frames = 0, looks = 0, line = zb_line();
     for (;;) {
         u8 st = IDEREG(7);
         if (!(st & 0x80)) {
@@ -739,7 +739,7 @@ static int ide_wait(u8 mask, u8 want, int err)
             if ((st & mask) == want)
                 return 0;
         }
-        u32 l = (*(volatile u16 *)0xDFF006 >> 8) | (*(volatile u16 *)0xDFF004 & 1) << 8;
+        u32 l = zb_line();
         if ((l < line && ++frames > 1600) || ++looks > 50000000u)
             return -1;
         line = l;
@@ -2601,7 +2601,7 @@ void c_DisownBlitter(void)
 
 u32 c_VBeamPos(void)
 {
-    return ((u32)(VPOSR & 1) << 8) | (VHPOSR >> 8);
+    return zb_line();
 }
 
 /* the next vertical blank, by the beam (works with interrupts off): the line number goes down; 100 ms at most */
@@ -4059,13 +4059,15 @@ void c_DeleteMsgPort(u8 *mp)
 #define WIN_ALL (WIN_SIZEOF + MP_SIZEOF + 100 + 40 + 2)    /* its port; a RastPort and an empty BitMap for a window on no screen; which one it is */
 _Static_assert(TT_WSEQ == WIN_ALL - 2, "ztui.h TT_WSEQ");
 static u32 zb_wb_listed(void);
-static u8 *pubscr;
+static u8 *pubscr, told_wb;
 u32 c_OpenWindowTagList(const u8 *nw, const u32 *tags)
 {
     static u16 count;
     u32 w = 0, h = 0, scr = 0, idcmp = 0, fl = 0, x = 0, y = 0, see = 0;        /* see: a title or gadgets */
+    u8 pen[2] = { 255, 255 };           /* DetailPen, BlockPen; 255: the screen's */
     if (nw) {
         see = *(const u32 *)(nw + 18) | *(const u32 *)(nw + 26);
+        pen[0] = nw[8], pen[1] = nw[9];
         x = *(const u16 *)nw;
         y = *(const u16 *)(nw + 2);
         w = *(const u16 *)(nw + 4);
@@ -4096,6 +4098,7 @@ u32 c_OpenWindowTagList(const u8 *nw, const u32 *tags)
         if (tag == 0x80000064) x = d;
         if (tag == 0x80000065) y = d;
         if (tag == 0x8000006B) fl = d;
+        if (tag - 0x80000068 < 2) pen[tag & 1] = (u8)d;
         if (tag == 0x80000086) fl = d ? fl | 0x200 : fl & ~0x200u;          /* WFLG_REPORTMOUSE */
         if (tag == 0x8000008A) fl = d ? fl | 0x10000 : fl & ~0x10000u;      /* WFLG_RMBTRAP */
     }
@@ -4122,6 +4125,8 @@ u32 c_OpenWindowTagList(const u8 *nw, const u32 *tags)
     *(u16 *)(win + 6) = (u16)y;
     *(u32 *)(win + 24) = fl & ~0x2000u; /* WFLG_WINDOWACTIVE: binput.c's to set */
     *(u32 *)(win + 46) = scr;
+    for (int i = 0; i < 2; i++)         /* an old proportional gadget is drawn with them */
+        win[98 + i] = pen[i] != 255 ? pen[i] : scr ? ((const u8 *)scr)[SC_DetailPen + i] : (u8)i;
     *(u32 *)(win + 82) = idcmp;
     u8 *mp = win + WIN_SIZEOF;
     initport(mp);
@@ -4130,11 +4135,15 @@ u32 c_OpenWindowTagList(const u8 *nw, const u32 *tags)
     *(u32 *)(win + 86) = (u32)mp;
     *(u16 *)(win + TT_WSEQ) = ++count;
     zi_win_open(win);
-    if ((see | (fl & 15)) && scr && scr != (u32)pubscr) {       /* something to see: tintui.library finishes it (16.73) */
+    const u16 *sc = (const u16 *)(scr + SC_Width);
+    see |= fl & 15;
+    if (scr && scr != (u32)pubscr && (see || (zb_tt.open && (x | y || w < sc[0] || h < sc[1])))) {
+        /* something to see, or smaller than its screen with the library there already: tintui.library finishes it (16.73) */
         zb_tui(~0u, 0);
         if (zb_tt.open)
             zb_tt.open(win, nw, tags);
-    }
+    } else if (see && !told_wb++)
+        say3("ZINE: ", Z.blk->name, " opens a window on the Workbench, which this mode has not: it is not seen\n");
     return (u32)win;
 }
 

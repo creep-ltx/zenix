@@ -627,8 +627,9 @@ static void one(const struct tev *e)
     int x = e->x - t->x, y = e->y - t->y;
     u32 fl = P32(w, WD_Flags);
     S16(w, WD_MouseX) = (s16)x, S16(w, WD_MouseY) = (s16)y;
-    /* the newest requester has it all, but for the release of what the window holds; one not shown holds the window still */
-    if (P32(w, WD_FirstRequest) && !(e->code == (LMB | UP) && (g->agad || g->press || g->swallow))) {
+    /* the newest requester has it all, but for the release of what the window holds, and its close gadget, which works as on
+     * AmigaOS; one not shown holds the window still */
+    if (P32(w, WD_FirstRequest) && !(e->code == (LMB | UP) && (g->agad || g->press || g->swallow)) && !(e->code == LMB && fg_at(t, x, y) == 1)) {
         if (!(g = gx_req_find(g, (const u8 *)P32(w, WD_FirstRequest))))
             return;
         t = (struct tw *)g, x -= g->rx, y -= g->ry;

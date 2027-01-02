@@ -62,18 +62,24 @@ void *memset(void *d, int c, unsigned long n) { return zmemset(d, c, n); }
 void *memcpy(void *d, const void *s, unsigned long n) { return zmemcpy(d, s, n); }
 
 /* ---- timing by the beam (8.3: nothing of ZINE's uses a CIA timer, which belong to the program) ---- */
-static u32 line(void)
+/* the beam's line: VPOSR and VHPOSR as one long, which is still two reads of the chips. Between them line 255 can end, and the two
+ * together were line 0: a wait for the frame's end was over in its middle, on a fast CPU every time. So once more at a line whose
+ * low 8 bits are 0 */
+u32 zb_line(void)
 {
-    return ((u32)(VPOSR & 1) << 8) | (VHPOSR >> 8);
+    u32 v = *(volatile u32 *)0xDFF004;
+    if (!(v & 0xFF00))
+        v = *(volatile u32 *)0xDFF004;
+    return v >> 8 & 0x1FF;
 }
 
 /* n beam lines (64 us each in a 15 kHz mode); a beam that does not move ends the wait after a bounded number of
  * reads (each a chip-bus access: well over a second on any machine) */
 void zb_wait_lines(u32 n)
 {
-    u32 last = line(), seen = 0;
+    u32 last = zb_line(), seen = 0;
     for (u32 it = 0; seen < n && it < 4000000u; it++) {
-        u32 l = line();
+        u32 l = zb_line();
         if (l != last) {
             last = l;
             seen++;
@@ -86,9 +92,9 @@ void zb_wait_lines(u32 n)
 void zb_waitblit(void)
 {
     (void)DMACONR;
-    u32 last = line(), seen = 0;
+    u32 last = zb_line(), seen = 0;
     for (u32 it = 0; (DMACONR & 0x4000) && seen < 7800 && it < 4000000u; it++) {
-        u32 l = line();
+        u32 l = zb_line();
         if (l != last) {
             last = l;
             seen++;
@@ -472,7 +478,7 @@ void zw_look(u32 off, u32 pc, u32 sr)
     static u16 held, waited, right;
     static u8 owed, own, no3;
     static u32 last;
-    u32 lv = off / 4 - 24, l = line();
+    u32 lv = off / 4 - 24, l = zb_line();
     u8 s = CIAA(CIA_SDR);
     if (lv == 2)
         owed = 0;                       /* (its handler answers the keyboard) */
