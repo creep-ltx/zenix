@@ -99,6 +99,14 @@ shot window
 wait k3-42 40
 shot again
 wait c-rc=[0-9] 60
+send (sleep 25; echo k4-$((40+2)); sleep 5; pkill -x scummvm) & scummvm; echo d-rc=$?\r
+wait k4-42 60
+shot auto
+wait d-rc=[0-9] 60
+send (sleep 25; echo k5-$((40+2)); sleep 5; pkill -x scummvm) & scummvm -F; echo f-rc=$?\r
+wait k5-42 60
+shot forced
+wait f-rc=[0-9] 60
 EOS
     run card fsuae/a1200-020-fast.fs-uae "cpu=68040-NOMMU;fast_memory=4096;$FAST;graphics_card=picasso-ii+;graphics_card_memory=2048;window_width=800;window_height=600;zoom=auto"
     grep -a -q 'a window instead' "$L"; [ $? = 1 ]; check "card: -f gives a screen of its own beside the card's desktop" $?
@@ -106,6 +114,9 @@ EOS
     grid window card-window; check "card: Alt+Return: in a window on the card" $?
     grid room card-again; check "card: Alt+Return: the screen again" $?
     grep -a -q '^c-rc=0' "$L"; check "card: Ctrl+Q ends it, status 0" $?
+    grid launcher card-auto; check "card: without an option: in a window on the card's desktop" $?
+    grid launcher2 card-forced; check "card: -F: in a window too" $?
+    [ "$(grep -a -c '^[df]-rc=0' "$L")" = 2 ]; check "card: a signal ends it, status 0" $?
 }
 lost_run() {
     [ -f "$ZENIX_SKY/sky.dnr" ] || { echo "SKIP lost: no game files (ZENIX_SKY)"; return; }

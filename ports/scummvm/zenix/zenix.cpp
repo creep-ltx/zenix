@@ -100,7 +100,7 @@ public:
 			/* ScummVM sets this from its settings at every start and after every game: "off" nobody chose means as the
 			 * desktop is; -f, -F and Alt+Return hold until the settings are changed */
 			int set = ConfMan.hasKey("fullscreen", "scummvm") ? ConfMan.getBool("fullscreen", "scummvm") : -1;
-			if (ConfMan.hasKey("fullscreen", "transient"))
+			if (ConfMan.hasKey("fullscreen", Common::ConfigManager::kTransientDomain))
 				_chosen = on;
 			else if (set != _set && _set != -2)
 				_chosen = -1;

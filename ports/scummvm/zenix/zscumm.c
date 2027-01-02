@@ -123,6 +123,11 @@ static int open_screen(void)
 }
 static volatile sig_atomic_t told;          /* a signal asks for the end: as the window's close gadget; a second one ends it */
 static void end(int s) { signal(s, SIG_DFL), told = 1; }
+static int deepdesk(void)                   /* (dpy_depth says 4 on a card too: the desktop's 16 pens) */
+{
+    struct dpycaps c;
+    return dpy_caps(&c) >= 0 && (c.flags & DPYCAP_PIXFMT);
+}
 int zp_open(const char *t, int w, int h, int how, int high)
 {
     static int up;
@@ -138,7 +143,7 @@ int zp_open(const char *t, int w, int h, int how, int high)
     pw = w, ph = h, tall = high;
     strlcpy(title, t, sizeof title);
     if (how == ZP_AUTO)
-        how = dpy_depth > 8 ? ZP_WINDOW : ZP_SCREEN;
+        how = deepdesk() ? ZP_WINDOW : ZP_SCREEN;
     int r = how == ZP_WINDOW ? open_window() : open_screen();
     if (r < 0) {                            /* the other way, before giving up */
         int q = how == ZP_WINDOW ? open_screen() : open_window();

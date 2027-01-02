@@ -145,8 +145,10 @@ seconds (`ZENIX_SCUMMVM_STATS=1` says these numbers at the end). Such a 68060 ha
   seconds, three while the game starts and four at a change of scene.
 - At the PiStorm's full speed: one gap, at the start.
 - Memory with the game running: 3.7 MB.
-- Not measured: a screen of its own on the real machine (the A1200's display server refused it beside the card's desktop that day, not
-  yet explained), a 68030, a real 68060.
+- A screen of its own beside the card's desktop opens on the A1200 (seen with release 2027010205: the display server says a program's screen is in
+  front). That release also took one when nobody asked: the server tells a program four bit planes on a card too (the desktop's 16 pens), so
+  ScummVM now asks what the server can draw (DPY_CAPS); and `-F` was not heard, its options being looked for under a wrong name.
+- Not measured: a 68030, a real 68060.
 
 ## 10. The review
 

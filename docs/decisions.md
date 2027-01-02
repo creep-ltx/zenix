@@ -765,3 +765,16 @@ Asked together, with a recommendation for each and the order; the answer to "Do 
 3. **Simple windows, buttons and yes/no questions for Amiga programs that have the whole machine** (`zine -t`), design first in docs/d29-zine.md.
 4. **AHI sound for Amiga programs in ZINE, then a native ScummVM**, with only the Beneath a Steel Sky engine to begin with (docs/d140-scummvm.md);
    after number 3. AHI gets a design first. (AHI for window mode: built the same day, docs/d141-ahi.md.)
+
+## 2027-01-02: the chipset desktop's overhaul (partner)
+
+Asked for the same day: "the chipset desktop needs a big overhaul, it has been neglected and it looks so dated"; a flat look, "with Nord colors
+maybe", that "must look good on PAL hi-res"; scroll bars with buttons, cycle buttons that open a list; "And make it modular, so that we
+can add, edit, the toolkit."; as quick on an A1200 with a 68030 as on a PiStorm. Three drawn looks were shown (640 x 256, 16 colours, the
+desktop's own small font), and the question was "Should I build zdesk with B (dark Nord) as the standard look, and A and C as themes you
+can choose?" The answer: "Yes yes yes! Now it's starting to look nice and cozy."
+
+1. **Dark Nord is zdesk's standard look**; light Nord and a Workbench look (grey and blue, raised) come with it as themes.
+2. **One small control library for the chipset desktop's programs**: button, cycle button with its list, check box, radio buttons, slider,
+   scroll bar with arrows, list, text field, tabs; each a file of its own, drawn from the theme, usable from the keyboard.
+3. The programs move to it one at a time; a design note first.
