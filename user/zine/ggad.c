@@ -11,7 +11,6 @@
 
 #define AM_BOOL 1
 #define AM_PROP 2
-#define AM_STR 3
 #define AM_GT 4
 #define AM_CUST 5                       /* a BOOPSI gadget (GTYP_CUSTOMGADGET) is active (16.4) */
 #define GM_HITTEST 0

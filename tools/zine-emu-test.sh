@@ -27,7 +27,7 @@ ok() { echo "PASS $1"; }
 no() { echo "FAIL $1"; pass=0; }
 log=$(tr -d '\r' < $L)
 n=$(echo "$log" | grep -ac '^zine: back after [0-9]* s (0)')
-[ "$n" = 71 ] && ok "every session came back (the kernel's 'back' line 71 times)" || no "the kernel's 'back' line $n times, not 71 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zwb, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, the UTF-8 name, znext, zview, zrow, zintsrv, zlibs, zwrite, zcase twice, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zdetach, zsound, gcalls draw, ggels, gcalls gadget, gregs, gcalls ask, gcalls window)"
+[ "$n" = 72 ] && ok "every session came back (the kernel's 'back' line 72 times)" || no "the kernel's 'back' line $n times, not 72 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zwb, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, the UTF-8 name, znext, zview, zrow, zintsrv, zlibs, zwrite, zcase twice, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zdetach, zsound, gcalls draw, ggels, gcalls gadget, gregs, gcalls ask, gcalls window, gcalls fields)"
 echo "$log" | grep -aq '^count=20 ok=20' && ok "the console's shell ran zine twenty times and went on" || no "the console's loop: $(echo "$log" | grep -a '^count=')"
 # the best of three readings each: the process before may still be taken apart (some 9 KB)
 best() { echo "${3:-$log}" | grep -a "^$1 RAM free" | sed -n "$2p" | tr -dc '0-9\n' | sort -n | tail -1; }
@@ -214,6 +214,19 @@ gadgets added to a bare one
 its screen closed first
 END
 echo "$log" | grep -aq '^window-rc=0' && ok "gcalls window ends with status 0" || no "gcalls window: $(echo "$log" | grep -a '^window-rc')"
+# step 4: string and proportional gadgets
+while read -r t; do
+    echo "$log" | grep -aq "^gcalls: fields: $t ok\$" && ok "a window's gadgets: $t" || no "a window's gadgets: $t: $(echo "$log" | grep -a "^gcalls: fields: $t\|^ZINE: gcalls" | tail -2)"
+done <<'END'
+a string gadget
+a number, Tab, Right Amiga+X and Q
+ActivateGadget, and its window's turn over
+a knob dragged
+a page
+NewModifyProp, ModifyProp
+the picture and the memory as before
+END
+echo "$log" | grep -aq '^fields-rc=0' && ok "gcalls fields ends with status 0" || no "gcalls fields: $(echo "$log" | grep -a '^fields-rc')"
 echo "$log" | grep -aq '^zine-null-done' || no "the script did not reach its end"
 # audit 2026-12-24 ZINE-01: the same stray write without memory protection: the kernel's own sum finds it
 echo "$log" | grep -aq "^zine: Zenix's memory was changed while the Amiga program had the machine" &&

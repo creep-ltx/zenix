@@ -2612,25 +2612,35 @@ static u8 *wt_open(u32 s, int x, int y, int w, int h, u32 idcmp, u32 fl, const c
     return (u8 *)C(Int, -606, _r[A0] = 0, _r[A1] = (u32)t);
 }
 static u32 wt_lib(void) { return C(Sys, -276, _r[A0] = (u32)Sys + 378, _r[A1] = (u32)"tintui.library"); }     /* FindName, LibList */
-static void check_windows(void)
+static u8 wt_vs[22];
+static const u16 wt_pens[] = { 0xFFFF };
+static u32 wt_st[] = { 0x80000023u, 320, 0x80000024u, 200, 0x80000025u, 2, 0x8000003Au, (u32)wt_pens, 0 };
+static u32 wt_begin(void)               /* a screen with a picture of its own, the events' server */
 {
     extern void as_server(void);
-    static u8 vs[22];
-    static const u16 pens[] = { 0xFFFF };
-    static u32 st[] = { 0x80000023u, 320, 0x80000024u, 200, 0x80000025u, 2, 0x8000003Au, (u32)pens, 0 };
     *(u32 *)(as_port + 20) = (u32)as_port + 24, *(u32 *)(as_port + 28) = (u32)as_port + 20, as_port[14] = 2;
     *(u32 *)(as_io + 14) = (u32)as_port, *(u16 *)(as_io + 18) = 48;
     C(Sys, -444, _r[A0] = (u32)"input.device", _r[D0] = 0, _r[A1] = (u32)as_io, _r[D1] = 0);
-    u32 s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st);
+    u32 s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)wt_st);
     as_new();
-    vs[8] = 2, *(u32 *)(vs + 18) = (u32)as_server;
-    C(Sys, -168, _r[D0] = 5, _r[A1] = (u32)vs);
-    for (int k = 0; k < 2; k++) {       /* a picture of its own */
+    wt_vs[8] = 2, *(u32 *)(wt_vs + 18) = (u32)as_server;
+    C(Sys, -168, _r[D0] = 5, _r[A1] = (u32)wt_vs);
+    for (int k = 0; k < 2; k++) {
         u32 *p = *(u32 **)((u8 *)s + 192 + 4 * k);
         for (u32 i = 0; i < 2000; i++)
             p[i] = i * 0x9E3779B9u + (u32)k;
     }
-    u32 was = as_sum((u8 *)s);
+    return s;
+}
+static void wt_end(u32 s)
+{
+    C(Sys, -174, _r[D0] = 5, _r[A1] = (u32)wt_vs);
+    C(Sys, -450, _r[A1] = (u32)as_io);
+    C(Int, -66, _r[A0] = s);
+}
+static void check_windows(void)
+{
+    u32 s = wt_begin(), was = as_sum((u8 *)s);
 
     /* a window with nothing to see: as always, and the library is not loaded for it */
     u8 *w = wt_open(s, 10, 10, 100, 50, 8, 0x1800, 0, 0), *v;
@@ -2732,13 +2742,97 @@ static void check_windows(void)
     good = w && !wt_msg(w, 40);
     C(Int, -72, _r[A0] = (u32)w);
     u32 m1 = C(Sys, -216, _r[D1] = 0);
-    s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st);
+    s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)wt_st);
     u32 m2 = C(Sys, -216, _r[D1] = 0);
     ok("window: its screen closed first", good && m2 == m0 && m1 > m0, m0, m2);
-    C(Sys, -174, _r[D0] = 5, _r[A1] = (u32)vs);
-    C(Sys, -450, _r[A1] = (u32)as_io);
-    C(Int, -66, _r[A0] = s);
+    wt_end(s);
     pr("gcalls: window end\n", 0, 0, 0);
+}
+/* "fields": string and proportional gadgets */
+static int wt_str(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a == *b; }
+static void check_fields(void)
+{
+    u32 s = wt_begin(), was = as_sum((u8 *)s);
+    static char b0[16] = "Hello", b1[8] = "42", u0[16];
+    static u32 s0[9], s1[9], kn[2][5];
+    static u16 p0[11], p1[11];
+    u8 *a = wt_g(0, 1, 20, 30, 64, 8, 0x200, 3, 4), *b = wt_g(1, 2, 20, 50, 48, 8, 0x200, 0x801, 4);
+    u8 *p = wt_g(2, 3, 100, 30, 60, 10, 0, 0xB, 3), *q = wt_g(3, 4, 100, 50, 12, 40, 0, 1, 3), *z = wt_g(4, -1, 140, 60, 40, 8, 0x100, 1, 4);
+    s0[0] = (u32)b0, s0[1] = (u32)u0, *(u16 *)((u8 *)s0 + 10) = 16;
+    s1[0] = (u32)b1, *(u16 *)((u8 *)s1 + 10) = 8;
+    p0[0] = 3, p0[3] = 0x4000, p1[0] = 0x15, p1[4] = 0x4000;
+    *(u32 *)(a + 34) = (u32)s0, *(u32 *)(b + 34) = (u32)s1, *(u32 *)(z + 34) = (u32)s1;
+    *(u32 *)(p + 34) = (u32)p0, *(u32 *)(q + 34) = (u32)p1, *(u32 *)(p + 18) = (u32)kn[0], *(u32 *)(q + 18) = (u32)kn[1];
+    u32 m0 = C(Sys, -216, _r[D1] = 0);
+    u8 *w = wt_open(s, 20, 30, 200, 100, 0x478, 0x100E, "Fields", a), *v;
+    if (!w)
+        return;
+    as_click(95, 62);                   /* in the text's box, behind its end */
+    int good = wt_is(w, 0x20, (u32)a), cur = wt_pix(s, 81, 61);
+    as_key(0x32, 0);                    /* x */
+    as_wait(30);
+    good = good && cur == 3 && !wt_msg(w, 3) && wt_str(b0, "Hellox");
+    as_key(0x41, 0);                    /* Backspace */
+    as_wait(30);
+    as_key(0x4F, 0);                    /* Left */
+    as_wait(30);
+    C(Sys, -372, _r[A0] = *(u32 *)(w + 86));
+    good = good && wt_str(b0, "Hello") && *(u16 *)((u8 *)s0 + 8) == 4;
+    as_key(0x44, 0);                    /* Return */
+    ok("fields: a string gadget", good && wt_is(w, 0x40, (u32)a) && wt_code == 0 && wt_pix(s, 81, 61) == 0 && !(*(u16 *)(a + 12) & 0x80), (u32)cur, wt_cls);
+    while (wt_msg(w, 10)) ;
+    as_click(85, 82);
+    wt_msg(w, 40);
+    as_key(0x07, 0);                    /* 7 */
+    as_wait(30);
+    wt_msg(w, 0);
+    as_key(0x32, 0);                    /* x: no digit */
+    as_wait(30);
+    wt_msg(w, 0);
+    as_key(0x42, 0);                    /* Tab: on to the next one */
+    good = wt_is(w, 0x40, (u32)b) && wt_code == 9 && wt_str(b1, "427") && s1[7] == 427 && *(u16 *)(a + 12) & 0x80;
+    as_key(0x32, 0x80);                 /* Right Amiga+X: empty */
+    as_wait(30);
+    good = good && !wt_msg(w, 3) && !b0[0];
+    as_key(0x10, 0x80);                 /* and Right Amiga+Q: as it was */
+    as_wait(30);
+    good = good && !wt_msg(w, 3) && wt_str(b0, "Hello");
+    ok("fields: a number, Tab, Right Amiga+X and Q", good, s1[7], wt_cls);
+    as_click(60, 120);                  /* beside: it ends without a word */
+    good = wt_is(w, 8, 0) && wt_code == 0x68 && !(*(u16 *)(a + 12) & 0x80) && wt_is(w, 8, 0);
+    good = good && C(Int, -462, _r[A0] = (u32)b, _r[A1] = (u32)w, _r[A2] = 0) && !C(Int, -462, _r[A0] = (u32)z, _r[A1] = (u32)w, _r[A2] = 0) &&
+           !C(Int, -462, _r[A0] = (u32)p, _r[A1] = (u32)w, _r[A2] = 0) && *(u16 *)(b + 12) & 0x80;
+    v = wt_open(s, 200, 150, 60, 30, 0x400, 0x1800, 0, 0);
+    as_click(215, 165);                 /* another window's turn */
+    as_wait(40);
+    wt_msg(w, 0);
+    ok("fields: ActivateGadget, and its window's turn over", good && v && !(*(u16 *)(b + 12) & 0x80), *(u16 *)(b + 12), *(u16 *)(a + 12));
+    C(Int, -72, _r[A0] = (u32)v);
+    while (wt_msg(w, 10)) ;
+
+    good = wt_pix(s, 124, 64) == 1 && wt_pix(s, 137, 64) == 1 && wt_pix(s, 138, 64) == 0 && *(s16 *)((u8 *)kn[0] + 4) == 14;
+    wt_hold(126, 64, 210, 64);
+    good = good && wt_is(w, 0x20, (u32)p) && p0[0] & 0x100;
+    good = good && wt_is(w, 0x10, (u32)p) && p0[1] == 0xFFFF;
+    good = good && wt_is(w, 0x40, (u32)p) && !(p0[0] & 0x100) && wt_pix(s, 126, 64) == 0 && wt_pix(s, 170, 64) == 1;
+    ok("fields: a knob dragged", good, p0[1], wt_cls);
+    while (wt_msg(w, 10)) ;
+    as_click(125, 115);                 /* below the knob: a page down */
+    good = wt_is(w, 0x40, (u32)q) && p1[2] && p1[2] == p1[8];
+    as_click(125, 82);                  /* above it: back */
+    ok("fields: a page", good && wt_is(w, 0x40, (u32)q) && p1[2] == 0, p1[2], p1[8]);
+    C(Int, -468, _r[A0] = (u32)p, _r[A1] = (u32)w, _r[A2] = 0, _r[D0] = 3, _r[D1] = 0, _r[D2] = 0, _r[D3] = 0x8000, _r[D4] = 0xFFFF, _r[D5] = 1);
+    good = p0[1] == 0 && p0[3] == 0x8000 && wt_pix(s, 124, 64) == 1 && wt_pix(s, 148, 64) == 1 && wt_pix(s, 170, 64) == 0;
+    C(Int, -156, _r[A0] = (u32)p, _r[A1] = (u32)w, _r[A2] = 0, _r[D0] = 3, _r[D1] = 0xFFFF, _r[D2] = 0, _r[D3] = 0x8000, _r[D4] = 0xFFFF);
+    ok("fields: NewModifyProp, ModifyProp", good && wt_pix(s, 124, 64) == 0 && wt_pix(s, 170, 64) == 1, p0[1], p0[3]);
+    C(Int, -72, _r[A0] = (u32)w);
+    u32 m1 = C(Sys, -216, _r[D1] = 0), now = as_sum((u8 *)s);
+    w = wt_open(s, 20, 30, 200, 100, 0x478, 0x100E, "Again", a);
+    C(Int, -72, _r[A0] = (u32)w);
+    u32 m2 = C(Sys, -216, _r[D1] = 0);
+    ok("fields: the picture and the memory as before", now == was && m1 == m2 && m0 > m1 && m0 - m1 < 120000, m1, m2);
+    wt_end(s);
+    pr("gcalls: fields end\n", 0, 0, 0);
 }
 
 int gmain(void)
@@ -2766,6 +2860,10 @@ int gmain(void)
     }
     if (as && as[0] == 'w') {
         check_windows();
+        return 0;
+    }
+    if (as && as[0] == 'f') {
+        check_fields();
         return 0;
     }
     if (as && as[0] == 'd') {

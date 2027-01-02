@@ -111,5 +111,7 @@ send mv /lib/zine/libs/tintui.away /lib/zine/libs/tintui.library; zine -t /tests
 wait ask-rc= 120
 send zine -t /tests/zine/gcalls window; echo window-rc=$?\r
 wait window-rc= 120
+send zine -t /tests/zine/gcalls fields; echo fields-rc=$?\r
+wait fields-rc= 120
 send date; echo zine-null-done\r
 wait zine-null-done 20

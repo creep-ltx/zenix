@@ -81,6 +81,7 @@ tz_CloseWindow:
 tz_table:
     .text
     TZ  42, tw_AddGadget, 3, %a0, %a1, %d0
+    TZ  156, tw_NewModifyProp, 8, %a0, %a1, %a2, %d0, %d1, %d2, %d3, %d4       /* ModifyProp */
     TZ  168, tw_MoveWindow, 3, %a0, %d0, %d1
     TZ  174, g_OffGadget, 3, %a0, %a1, %a2
     TZ  186, g_OnGadget, 3, %a0, %a1, %a2
@@ -91,6 +92,8 @@ tz_table:
     TZ  438, tw_AddGList, 5, %a0, %a1, %d0, %d1, %a2
     TZ  444, g_RemoveGList, 3, %a0, %a1, %d0
     TZ  456, tw_RefreshWindowFrame, 1, %a0
+    TZ  462, tw_ActivateGadget, 3, %a0, %a1, %a2
+    TZ  468, tw_NewModifyProp, 8, %a0, %a1, %a2, %d0, %d1, %d2, %d3, %d4       /* NewModifyProp (and how many gadgets: one) */
     .section .rodata.tztable,"a"
     .long   0, 0
     .text

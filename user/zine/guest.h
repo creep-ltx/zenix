@@ -306,6 +306,7 @@ struct gw {
     u8 *port;                           /* the UserPort the runtime made (0: the program's own, or none) */
     u8 *agad;                           /* the gadget the left button holds, or the active string gadget */
     u8 amode;                           /* what agad is doing (ggad.c) */
+#define AM_STR 3                        /* ... a string gadget */
     u8 inside;                          /* the pointer is over agad (a boolean's highlight) */
     s16 ax, ay;                         /* where the press was, and the knob's offset in it */
     u32 arep;                           /* the next repeat (a held arrow), in ticks */

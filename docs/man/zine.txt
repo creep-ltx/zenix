@@ -188,13 +188,13 @@ DESCRIPTION
     says so after the program.
 
     A window of the program's that has a title, a close gadget or
-    gadgets of its own is drawn with its frame, and its buttons work:
-    the mouse pointer is shown, and a press goes to the window under it,
-    which becomes the active one. Windows stay where they are (the drag
-    bar, depth, zoom and size gadgets do nothing), and menus and GadTools
-    gadgets are not shown; ZINE says so after the program. This takes
-    some 50 KB of fast RAM, and only a program that opens such a window
-    pays it.
+    gadgets of its own is drawn with its frame, and its buttons, text
+    fields and sliders work: the mouse pointer is shown, and a press
+    goes to the window under it, which becomes the active one. Windows
+    stay where they are (the drag bar, depth, zoom and size gadgets do
+    nothing), and menus and GadTools gadgets are not shown; ZINE says
+    so after the program. This takes some 50 KB of fast RAM, and only a
+    program that opens such a window pays it.
 
     ZINE also has utility.library and the math libraries (mathffp,
     mathtrans, mathieeesingbas/-singtrans, mathieeedoubbas/-doubtrans,

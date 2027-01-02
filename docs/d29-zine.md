@@ -3171,7 +3171,7 @@ Nineteen more Aminet demos were run (2027-01-01, FS-UAE). Black or garbled on Am
 Tjo. PartyMassacre shows its text in ZINE and nothing on AmigaOS.
 Stonehenge 2017's parts P1-P5 and First Contact's main part run to their end (return code 0), P6 to its credits.
 
-### 16.73 windows, buttons and questions (design, 2027-01-02; approved the same day, docs/decisions.md; steps 1 to 3 built)
+### 16.73 windows, buttons and questions (design, 2027-01-02; approved the same day, docs/decisions.md; steps 1 to 4 built)
 
 **Why.** A dozen of the tried programs stop at, or go on without, something Intuition draws: Tear Down The Wall, Mindwarp,
 Liga3, Manos, Cosmic Pirates, The Tale of Sir Henry, Nat-Kicker, E11-Smart, xiii-Oxy, vnt-fa, HeliOS's preferences. They open a screen of
@@ -3303,7 +3303,7 @@ and runs on (seen on the emulated A1200). `zexec` checks it.
 
 **Built: step 3** (2027-01-02): window frames, boolean gadgets and the pointer on the program's screens. `user/zine/libs/twin.c`
 (`tintui.h` between it and `tintui.c`); `user/zine/gframe.h` has the frame (`border_room`, `bar_gad`, `frame`), moved unchanged out of `gintui.c` and
-included by both, as `bframe.h` is: the guest runtime's file is the same to the byte. Steps 4 to 6 are not built.
+included by both, as `bframe.h` is: the guest runtime's file is the same to the byte.
 
 *In the blob:* OpenWindow looks for something to see (title, gadgets, the four gadget flags) and then calls the library; each window has its number in
 the order of opening; `SA_Pens` is kept with the screen; `idcmp()` has an IAddress and takes its message with the interrupts masked. A
@@ -3329,6 +3329,20 @@ window does not load the library); the same by hand on the ECS A3000, but for tw
 hand:* Nat-Kicker runs and shows its picture; Liga3 loads the library and stops at `GetScreenDrawInfo` (step 5). Mindwarp and Tear Down The Wall
 stay black as before and open no window with something to see (the wall misses `S:Brick.prefs`); why is not known.
 xiii-Oxy does not fit the emulated A1200's memory in one piece, with the build before too. **Never run on the A1200.**
+
+**Built: step 4** (2027-01-02): string and proportional gadgets, `ActivateGadget`, `ModifyProp`, `NewModifyProp`. `ggad.c` does them as in the window mode
+(typing, Return, Tab to the next, Right Amiga+X and Q, numbers; a knob dragged, a page for a click beside it, FOLLOWMOUSE); `twin.c` gives the calls.
+Steps 5 and 6 are not built.
+- **`ActivateGadget` answers 0** unless the window is the active one, the gadget is an enabled string gadget and no other is held, as its autodoc says (the
+  window mode does not look at the window).
+- **A string gadget ends when its window is no longer the active one**, without a message.
+- A GadTools gadget given to `ModifyProp` has its numbers changed and is not drawn.
+
+*Size:* tintui.library 39,080 bytes (740 more), zine.blob the same. *Verified* in FS-UAE: `gcalls fields` in `tools/zine-emu-test.sh` (7 checks), by hand on the
+ECS A3000 too. *The programs again*, on the emulated A1200, side by side with the build before 16.73: sixteen that open windows. Three ask for
+something to see: Tankkk has its window's frame, title and pointer now and its text in the window instead of beside it, S-Ball the pointer, AlphaQuad
+stops at `SizeWindow` (step 5) as before. The other 13 do not load the library, and end and look as before
+(AGA_Puzzle black and Phoenix crashing, as before). **Never run on the A1200.**
 
 ## 17. Questions for the owner (what ZINE should be)
 

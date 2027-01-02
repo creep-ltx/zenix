@@ -97,7 +97,7 @@ struct tw {
     u32 save, savesz, p0;               /* what was under it; its screen's first plane then */
     s16 x, y;                           /* its place on the screen */
     u8 bare;                            /* a window taken in for its gadgets: no frame, its RastPort the screen's */
-    u8 act;                             /* its frame is drawn as the active one's */
+    u8 act;                             /* the active one when last worked (its frame is drawn so) */
     u8 rel[32];                         /* for ggad.c: a GimmeZeroZero window's inside, in the window's own coordinates */
     u8 dri[DRI_SIZEOF];
     u16 pens[13];
@@ -522,7 +522,7 @@ void tw_frame(void)
 {
     u32 s = 0;
     for (struct tw *t = list; t; t = t->next) {
-        if (!t->bare && t->act != ((P32(t->g.w, WD_Flags) & WFLG_WINDOWACTIVE) != 0))
+        if (t->act != ((P32(t->g.w, WD_Flags) & WFLG_WINDOWACTIVE) != 0))
             wake(t->task);
         if ((u32)t->g.scr == *T->shown)
             s = *T->shown;
@@ -626,14 +626,17 @@ static void work(void)
     u32 task = me(), last = 0;
     for (struct tw *t = list; t; t = t->next) {
         int on = (P32(t->g.w, WD_Flags) & WFLG_WINDOWACTIVE) != 0;
-        if (!t->bare && t->task == task && t->act != on) {
+        if (t->task == task && t->act != on) {
             t->act = (u8)on;
-            if (screen_open(t->g.scr))
+            if (!t->bare && screen_open(t->g.scr))
                 frame(&t->g);
         }
     }
     while (tt_take(&R->ring, &e, task))
         one(&e), last = e.w;
+    for (struct tw *t = list; t; t = t->next)   /* a string gadget ends with its window's turn */
+        if (t->task == task && !t->act && t->g.agad && t->g.amode == AM_STR && screen_open(t->g.scr))
+            gx_gad_end(&t->g);
     struct tw *t = last ? find((u8 *)last) : 0;
     if (t)
         S16(t->g.w, WD_MouseX) = (s16)(T->x - t->x), S16(t->g.w, WD_MouseY) = (s16)(T->y - t->y);
@@ -714,7 +717,7 @@ static void take_in(u8 *w)
             t = tw_new(w);
     if (!t)
         return;
-    t->bare = 1;
+    t->bare = 1, t->act = (P32(w, WD_Flags) & WFLG_WINDOWACTIVE) != 0;
     t->x = S16(w, WD_LeftEdge), t->y = S16(w, WD_TopEdge), t->g.cw = P16(w, WD_Width), t->g.ch = P16(w, WD_Height);
     t->g.layer = layer(t, (u32)t->x, (u32)t->y, (u32)(t->x + t->g.cw - 1), (u32)(t->y + t->g.ch - 1), 1);
     if (t->g.layer) {
@@ -731,6 +734,21 @@ u32 tw_AddGList(u8 *w, u8 *gad, u16 pos, s16 num, u8 *req)
     return g_AddGList(w, gad, pos, num, req);
 }
 u32 tw_AddGadget(u8 *w, u8 *gad, u16 pos) { return tw_AddGList(w, gad, pos, 1, 0); }
+/* only in the active window and while no other kind of gadget is held, as the autodoc says */
+u32 g_ActivateGadget(u8 *gad, u8 *w, u8 *req);
+u32 tw_ActivateGadget(u8 *gad, u8 *w, u8 *req)
+{
+    struct gw *g = gx_gw_of(w);
+    if (!g || !gad || P16(gad, GG_Type) & GTYP_OUT || (P16(gad, GG_Type) & GTYP_GTYPEMASK) != GTYP_STRGADGET ||
+        !(P32(w, WD_Flags) & WFLG_WINDOWACTIVE) || g->press || (g->agad && g->amode != AM_STR))
+        return 0;
+    return g_ActivateGadget(gad, w, req);
+}
+void g_NewModifyProp(u8 *gad, u8 *w, u8 *req, u16 fl, u16 hp, u16 vp, u16 hb, u16 vb);
+void tw_NewModifyProp(u8 *gad, u8 *w, u8 *req, u16 fl, u16 hp, u16 vp, u16 hb, u16 vb)  /* (GadTools' own: not drawn) */
+{
+    g_NewModifyProp(gad, gad && P16(gad, GG_Type) & GTYP_OUT ? 0 : w, req, fl, hp, vp, hb, vb);
+}
 void tw_SetWindowTitles(u8 *w, u32 t, u32 st)   /* -1: as it is */
 {
     struct gw *g = gx_gw_of(w);
