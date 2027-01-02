@@ -136,9 +136,14 @@ send rm /etc/zdesk/bar; : > /tmp/c; zdesk -theme workbench > /tmp/z2.log 2>&1 &\
 sleep 6
 send dpytest -f /tmp/c > /tmp/d2.log 2>&1 &\r
 sleep 3
-send echo win A 200 80 4 >> /tmp/c\r
+send echo win W 200 80 4 >> /tmp/c\r
 sleep 3
 shot workbench
+send echo info W >> /tmp/c; sleep 1; gcontest keys 66 31 b1 e6; sleep 2; echo info W >> /tmp/c; sleep 1; echo zm-$((40+2))\r
+wait zm-42 30
+shot zoomed
+send gcontest keys 66 31 b1 e6; sleep 2; echo info W >> /tmp/c; sleep 1; cat /tmp/d2.log; echo zn-$((40+2))\r
+wait zn-42 30
 send echo closeok >> /tmp/c\r
 sleep 2
 send gcontest keys 66 40 c0 e6\r
@@ -169,7 +174,7 @@ tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/
 ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "${DPY_CONF:-fsuae/a1200-020-fast.fs-uae}" "$OUT/run.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=600 timeout -k 20 900 python3 tools/shot.py "$OUT/run.fs-uae" "$OUT/script.txt" "$OUT/z" >/dev/null 2>&1
 L=$OUT/serial.txt; tr -d '\r' < "$OUT/z.serial.log" > "$L"
-for s in columns wins dragged menuclick about aboutgone heldmenu twoterms typed ws2 before-logout logout-ask text workbench platinum; do
+for s in columns wins dragged menuclick about aboutgone heldmenu twoterms typed ws2 before-logout logout-ask text workbench zoomed platinum; do
     [ -f "$OUT/z-$s.png" ] || { echo "FAIL no screenshot $s (see $OUT/z.serial.log)"; exit 1; }
 done
 python3 tools/colour-test.py columns "$OUT/z-columns.png" > "$OUT/geom"; rc=$?; check "the text console's geometry ($(head -1 "$OUT/geom"))" $rc
@@ -210,6 +215,10 @@ grep -q "^zdesk: leaving" "$L" && grep -q "display: console 1 given back" "$L"; 
 grep -q "zdesk: halt" "$L" && grep -q "The system is halted" "$L"; check "Shut down from the menu: the session ended, the machine halted" $?
 px text 400,200,000; check "... and is text again" $?
 px workbench 100,25,68B; check "the workbench theme: the active title Workbench blue" $?
+# maximised (the partner, 2027-01-02: "it leaves gaps on the left and sticks outside the screen on the right"): the inside from edge to edge
+m=$(grep -a "^dpytest: info W" "$L" | tail -3 | cut -d' ' -f4-9 | tr '\n' ';'); IFS=';' read -r m0 m1 m2 <<< "$m"; read -r _ _ mw _ mx _ <<< "$m1"
+[ "$mw,$mx" = "640,0" ] && [ -n "$m0" ] && [ "$m0" = "$m2" ]; check "maximised with the workbench theme's wide borders: the inside 640 wide from the left edge (${m1:-none}), and back as it was ($m2)" $?
+px zoomed 1,200,AAA 638,200,AAA 320,245,AAA; check "... the window's own colour to both edges" $?
 px platinum 100,22,DDD 400,200,67A; check "the platinum theme: the active title platinum, the desktop blue" $?
 grep "^dpytest: time\|^dpytest: mem\|^chip RAM free\|^fast RAM free\| displayd$\| zdesk$\| term$" "$L" | head -12
 exit $((1 - pass))

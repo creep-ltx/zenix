@@ -971,6 +971,8 @@ static void onscreen(const struct win *w, int iw, int ih, int *x, int *y)
     edges(&top, &bot);
     int xmin = DEEP_BM(&scr) ? 0 : ((bl(w) + 7) & ~7) - bl(w), xmax = xalign(w, scr.w - iw - br(w) - bl(w));
     int ymax = bot - bt(w) - ih - bb(w);        /* the whole frame above the bottom edge */
+    if (iw + bl(w) + br(w) > scr.w)
+        xmin = -bl(w);                  /* (no room for the side borders, maximised: the inside from the left edge, the borders outside) */
     if (*x > xmax) *x = xmax;
     if (*x < xmin) *x = xmin;
     if (*y > ymax) *y = ymax;

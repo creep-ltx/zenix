@@ -360,8 +360,8 @@ static void zoom(int id)
         w->zoomed = 0;
     } else {
         w->ox = in.x; w->oy = in.y; w->ow = in.w; w->oh = in.h;
-        int iw = dpy_w - th.st.left - th.st.right, ih = dpy_h - bar_h - th.st.top - th.st.bottom;
-        dpy_call(DPY_WM_PLACE, (u32)id, (u32)bar_h, (u32)iw << 16 | (u32)ih, 0);
+        int iw = dpy_w, ih = dpy_h - bar_h - th.st.top - th.st.bottom;
+        dpy_call(DPY_WM_PLACE, (u32)id, (u32)(unsigned short)-th.st.left << 16 | (u32)bar_h, (u32)iw << 16 | (u32)ih, 0);   /* the whole width: the side borders are outside */
         w->zoomed = 1;
     }
 }

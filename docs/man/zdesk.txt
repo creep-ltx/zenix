@@ -33,7 +33,8 @@ DESCRIPTION
     a 68040, 68060 or the PiStorm, as the theme or the CPU says); the
     close gadget asks the program to close it, the minimise gadget hides
     it (it stays in the bar's window list, dimmed), the zoom gadget fills
-    the screen below the bar and back.
+    the screen below the bar and back (the window's inside from edge to
+    edge, its side borders outside the screen).
 
     Workspaces: nine. Left Amiga+1..9 shows one, Left Amiga+Shift+1..9
     sends the active window to one.
